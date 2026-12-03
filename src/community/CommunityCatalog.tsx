@@ -191,8 +191,8 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
         {action('Retry listings', () => setRevision(v => v + 1))}
       </View>
       : !entries.length ? <View style={styles.empty}>
-      <EditorialImage kind={category} style={styles.emptyPhoto} label={`Promotional ${category.toLowerCase()} image; no actual listings available`} />
-      <Text style={styles.sectionTitle}>No {category.toLowerCase()} listings found.</Text>
+      <EditorialImage kind={category} style={styles.emptyPhoto} label={`Illustration for student-posted ${category.toLowerCase()}`} />
+      <Text style={styles.sectionTitle}>No student-posted {category.toLowerCase()} found.</Text>
       <Text style={styles.muted}>{search.trim() || city.trim() ? 'No community listings match these filters. External results are shown separately above.' : 'Approved community listings will appear here. External results are shown separately above when available.'}</Text>
       {cityInput.trim() ? action('Show all community cities', () => setCity('')) : null}
       {action('Browse Housing instead', onHousing)}

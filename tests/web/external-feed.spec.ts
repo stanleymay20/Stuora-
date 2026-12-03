@@ -121,7 +121,7 @@ test('event search and city filters are visible and real external results remain
   await page.getByLabel('Search events listings', { exact: true }).fill('concert');
   await expect.poll(() => requests.some(r => r.kind === 'events' && r.city === 'Halle' && r.query === 'concert')).toBe(true);
   await expect(page.getByRole('link', { name: /Student concert fixture/ })).toBeVisible();
-  await expect(page.getByText('No events listings found.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No student-posted events found.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear city filter', exact: true }).click();
   await expect(page.getByText('Choose a city using the filter above to see external events.')).toBeVisible();
 });

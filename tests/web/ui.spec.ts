@@ -133,7 +133,7 @@ test('community catalogs do not imply fake posts and offer a safe path', async (
   await backend(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Browse Trips', exact: true }).click();
-  await expect(page.getByText('No trips listings found.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No student-posted trips found.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Browse Housing instead' })).toBeVisible();
   await page.getByRole('button', { name: 'Browse Housing instead' }).click();
   await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeVisible();
@@ -181,7 +181,7 @@ test('community categories open browsing and Trips offers the train planner', as
   await expect(page.getByRole('button', { name: 'Browse Housing', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Browse Marketplace', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Browse Jobs', exact: true }).click();
-  await expect(page.getByText('No jobs listings found.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No student-posted jobs found.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Browse Housing instead' }).click();
   await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeVisible();
 });
@@ -251,7 +251,7 @@ test('generated editorial images are bundled and displayed without replacing rea
   await expect(page.getByText('No housing listings found.', { exact: true })).toBeVisible();
   await expect(page.getByText('No marketplace listings found.', { exact: true })).toBeAttached();
   await page.getByRole('button', { name: 'Browse Trips', exact: true }).click();
-  await expect(page.getByText('No trips listings found.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No student-posted trips found.', { exact: true })).toBeVisible();
   const tripArtwork = page.locator('img[src*="editorial"]');
   await expect.poll(() => tripArtwork.first().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
 });
@@ -307,7 +307,7 @@ test('user-selected photos replace original category thumbnails and remain bundl
   const banner = page.locator('img[src*="events-community."]').first();
   await expect(banner).toBeVisible();
   await expect.poll(() => banner.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
-  await expect(page.getByText('No events listings found.', { exact: true })).toBeVisible();
+  await expect(page.getByText('No student-posted events found.', { exact: true })).toBeVisible();
 });
 
 test('all Stuora web destinations load from shareable URLs and retain their page identity on refresh', async ({ page }) => {

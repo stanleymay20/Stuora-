@@ -428,7 +428,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
             </View>
             <Text style={styles.formLabel}>What are you posting?</Text>
             <View style={styles.wrapRow}>
-              {categories.filter((item) => item.name !== 'People').map((item) => (
+              {categories.filter((item) => item.name === 'Housing' || item.name === 'Marketplace' || (access === 'student' && item.name !== 'People')).map((item) => (
                 <Pressable accessibilityRole="button" accessibilityLabel={`Post ${item.name}`} key={item.name} onPress={() => { if (item.name === 'Housing' || item.name === 'Marketplace') setDraftType(item.name); else goToCategory(item.name); }}>
                   <Pill active={draftType === item.name}>{item.name}</Pill>
                 </Pressable>
