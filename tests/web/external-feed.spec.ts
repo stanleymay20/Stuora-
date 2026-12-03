@@ -101,3 +101,27 @@ test('external jobs: a forged or unsafe provider reply is shown as an error, nev
   await expect(page.getByText('External sources returned an unexpected response.', { exact: false })).toBeVisible();
   await expect(page.getByRole('link', { name: /Werkstudent Data Science/ })).toHaveCount(0);
 });
+
+test('event search and city filters are visible and real external results remain distinct from community empty state', async ({ page }) => {
+  await backend(page);
+  await page.route('**/rest/v1/listings?*', route => route.fulfill({ json: [] }));
+  const requests: any[] = [];
+  await page.route('**/functions/v1/external-data', route => {
+    const body = route.request().postDataJSON(); requests.push(body);
+    return route.fulfill({ json: { sources: [provider], items: [{
+      id: 'ticketmaster:fixture-ux', source: 'ticketmaster', title: 'Student concert fixture',
+      subtitle: 'Venue', location: 'Halle', startsAt: '2027-01-03T19:00:00Z', postedAt: null,
+      url: 'https://www.ticketmaster.de/event/fixture'
+    }] } });
+  });
+  await account(page); await signin(page);
+  await page.getByText('Home', { exact: true }).click();
+  await page.getByRole('button', { name: 'Browse Events', exact: true }).first().click();
+  await page.getByLabel('Filter listings by city').fill('Halle');
+  await page.getByLabel('Search events listings', { exact: true }).fill('concert');
+  await expect.poll(() => requests.some(r => r.kind === 'events' && r.city === 'Halle' && r.query === 'concert')).toBe(true);
+  await expect(page.getByRole('link', { name: /Student concert fixture/ })).toBeVisible();
+  await expect(page.getByText('No events listings found.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Clear city filter', exact: true }).click();
+  await expect(page.getByText('Choose a city using the filter above to see external events.')).toBeVisible();
+});

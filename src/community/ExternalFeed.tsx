@@ -17,7 +17,7 @@ export default function ExternalFeed({ kind, city, search, refreshKey = 0 }: { k
       <Text accessibilityRole="header" style={styles.title}>More {kind} from external sources</Text>
       <Text style={styles.muted}>These come from the providers named on each entry, not from Stuora students. Opening one takes you to the provider’s site.</Text>
       {!session ? <Text style={styles.muted}>Sign in to see external {kind}.</Text>
-        : !isPlausibleCity(cityName) ? <Text style={styles.muted}>Choose a city to see external {kind}.</Text>
+        : !isPlausibleCity(cityName) ? <Text style={styles.muted}>Choose a city using the filter above to see external {kind}.</Text>
         : <ExternalFeedRequest key={JSON.stringify([session.user.id, kind, cityName, query])} kind={kind} city={cityName} query={query} refreshKey={refreshKey} />}
     </View>
   );
@@ -65,7 +65,7 @@ function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind
         </Pressable>
       ) : null}
       {linkError ? <Text accessibilityRole="alert" style={styles.error}>The provider’s website couldn’t be opened.</Text> : null}
-      {reply?.items.map(item => {
+      {(kind === 'events' ? [...(reply?.items ?? [])].sort((a,b) => (a.startsAt ? Date.parse(a.startsAt) : Infinity) - (b.startsAt ? Date.parse(b.startsAt) : Infinity) || a.id.localeCompare(b.id)) : reply?.items ?? []).map(item => {
         const source = reply.sources.find(src => src.id === item.source);
         return (
           <View key={item.id} style={styles.item}>

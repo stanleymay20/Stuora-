@@ -178,7 +178,7 @@ function SearchField({ value, onChangeText, placeholder, onSubmit, onClear, clea
         </Pressable>
       ) : null}
       {onSubmit ? (
-        <Pressable accessibilityRole="button" accessibilityLabel="Search housing listings" onPress={onSubmit} style={({ pressed }) => [styles.searchSubmit, pressed && styles.pressed]}>
+        <Pressable accessibilityRole="button" accessibilityLabel={label ?? placeholder} onPress={onSubmit} style={({ pressed }) => [styles.searchSubmit, pressed && styles.pressed]}>
           <Text style={styles.searchSubmitText}>Search</Text>
         </Pressable>
       ) : null}
@@ -196,6 +196,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const [tab, setTab] = useState<Tab>(initialWebDestination.tab);
   const [category, setCategory] = useState<Category>(initialWebDestination.category);
   const [search, setSearch] = useState('');
+  const [homeSearchCategory, setHomeSearchCategory] = useState<Exclude<Category, 'Groups'>>('Housing');
   const [botOpen, setBotOpen] = useState(false);
   const cityStorageKey = 'stuora.selected-city.' + (session?.user.id ?? 'guest');
   const citySelectionVersion = useRef(0);
@@ -347,7 +348,10 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
               <Text style={[styles.heroTitle, isDesktop ? styles.heroTitleDesktop : styles.heroTitleMobile, width < 360 && styles.heroTitleNarrow]}>Find your people.{"\n"}Find your place.{"\n"}Make the most of student life.</Text>
               <Text style={styles.heroText}>Housing, things, trips, jobs and student communities — all in one trusted local network.</Text>
               <View style={styles.heroSearchWrap}>
-                <SearchField value={search} onChangeText={setSearch} label="Search housing listings" placeholder="Search housing listings…" onSubmit={() => { setCategory('Housing'); setTab('explore'); }} />
+                <View style={styles.wrapRow} accessibilityLabel="Choose search category">
+                  {(['Housing','Marketplace','Events','Trips','Jobs','People'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Search in ${item}`} accessibilityState={{selected: homeSearchCategory === item}} onPress={() => setHomeSearchCategory(item)}><Pill active={homeSearchCategory === item}>{item}</Pill></Pressable>)}
+                </View>
+                <SearchField value={search} onChangeText={setSearch} label={homeSearchCategory === 'People' ? 'Search people by name' : `Search ${homeSearchCategory.toLowerCase()} listings`} placeholder={`Search ${homeSearchCategory.toLowerCase()}…`} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
               </View>
             </View>
           </View>
@@ -402,7 +406,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
               </Pressable>
             ))}
           </ScrollView>
-          {category === 'Housing' || category === 'Marketplace' || category === 'People' ? (
+          {category !== 'Groups' ? (
             <View style={styles.exploreSearchPanel}>
               <Text style={styles.exploreSearchLabel}>{category === 'People' ? 'Find people by name' : `Search ${category.toLowerCase()} listings`}</Text>
               <SearchField value={search} onChangeText={setSearch} onClear={() => setSearch('')} clearLabel={`Clear ${category.toLowerCase()} search`} label={category === 'People' ? 'Search people by name' : `Search ${category.toLowerCase()} listings`} placeholder={`Search ${category.toLowerCase()}…`} />
@@ -419,13 +423,13 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
               <View style={styles.formIcon}><Icon name="plus" color={BRAND.purple} size={26} /></View>
               <View style={styles.formHeaderCopy}>
                 <Text style={styles.pageTitle}>Create on Stuora</Text>
-                <Text style={styles.pageSubtitle}>Create a Housing or Marketplace listing saved to your account.</Text>
+                <Text style={styles.pageSubtitle}>Choose what to create. Activities open their own reviewed publishing workflow.</Text>
               </View>
             </View>
             <Text style={styles.formLabel}>What are you posting?</Text>
             <View style={styles.wrapRow}>
-              {categories.filter((item) => item.name === 'Housing' || item.name === 'Marketplace').map((item) => (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Post ${item.name}`} key={item.name} onPress={() => { if (item.name === 'Housing' || item.name === 'Marketplace') setDraftType(item.name); }}>
+              {categories.filter((item) => item.name !== 'People').map((item) => (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Post ${item.name}`} key={item.name} onPress={() => { if (item.name === 'Housing' || item.name === 'Marketplace') setDraftType(item.name); else goToCategory(item.name); }}>
                   <Pill active={draftType === item.name}>{item.name}</Pill>
                 </Pressable>
               ))}
@@ -433,7 +437,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
             <ListingWorkspace key={`${draftType}-${session?.user.id ?? 'public'}`} category={draftType} mode="create" onAccount={() => setTab('profile')} onMessage={openListingConversation} />
             <View style={styles.noteCard}>
               <Text style={styles.noteTitle}>Stuora quality rule</Text>
-              <Text style={styles.noteText}>Features must work end-to-end. Saved Housing and Marketplace listings can upload real photos. Trips, Jobs and Events publishing and participation remain unavailable until separately verified.</Text>
+              <Text style={styles.noteText}>Housing and Marketplace use their listing form. Events, Trips and eligible employer or partner Jobs are submitted for review in their category. Photo uploads and group files depend on the enabled safety controls.</Text>
             </View>
           </View>
         </ScrollView>
