@@ -61,7 +61,7 @@ export function ActivityComposer({ category, city, onSignIn, onPublished }: {
           {field('capacity',kind === 'trip' ? 'Capacity (2–100)' : 'Capacity (1–100)')}</>}
       <Button label="Publish" disabled={busy} onPress={() => void publish()} />
       <Button label="Cancel" disabled={busy} onPress={() => { setOpen(false); setMessage(''); }} />
-    </> : <Button label={'Post a ' + kind} onPress={() => {
+    </> : <Button label={kind === 'event' ? 'Post an event' : `Post a ${kind}`} onPress={() => {
       if (!session) { onSignIn(); return; }
       setDraft({city}); setMessage(''); setOpen(true);
     }} />}

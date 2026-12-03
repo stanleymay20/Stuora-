@@ -11,6 +11,10 @@ const env = Deno.env.toObject();
 const url = env.SUPABASE_URL, anonKey = env.SUPABASE_ANON_KEY, serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !anonKey || !serviceKey) throw new Error("stuora-assistant is missing Supabase configuration");
 const origins = allowedOrigins(env.STUORA_ALLOWED_WEB_ORIGINS);
+// Verified staging preview of the student UX release (PR 53).
+if (url === "https://uptjcspizukpjcoayhtn.supabase.co") {
+  origins.add("https://stuora-preview-hndf9n8v9-stanleymay20s-projects.vercel.app");
+}
 const providers = [groqProvider(env), cloudflareProvider(env)].filter((p): p is LlmProvider => p !== null);
 const enabled = env.STUORA_AI_ASSISTANT === "enabled" && providers.length > 0;
 // Boot diagnostic: which switches are present (booleans/counts only, never values).
