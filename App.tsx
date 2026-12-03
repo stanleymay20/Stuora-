@@ -351,7 +351,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                 <View style={styles.wrapRow} accessibilityLabel="Choose search category">
                   {(['Housing','Marketplace','Events','Trips','Jobs','People'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Search in ${item}`} accessibilityState={{selected: homeSearchCategory === item}} onPress={() => setHomeSearchCategory(item)}><Pill active={homeSearchCategory === item}>{item}</Pill></Pressable>)}
                 </View>
-                <SearchField value={search} onChangeText={setSearch} label={homeSearchCategory === 'People' ? 'Search people by name' : `Search ${homeSearchCategory.toLowerCase()} listings`} placeholder={`Search ${homeSearchCategory.toLowerCase()}…`} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
+                <SearchField value={search} onChangeText={setSearch} label={homeSearchCategory === 'People' ? 'Search people by name' : `Search ${homeSearchCategory.toLowerCase()} listings`} placeholder={homeSearchCategory === 'People' ? 'Search people…' : `Search ${homeSearchCategory.toLowerCase()} listings…`} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
               </View>
             </View>
           </View>
