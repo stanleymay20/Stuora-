@@ -66,7 +66,7 @@ function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind
       ) : null}
       {linkError ? <Text accessibilityRole="alert" style={styles.error}>The provider’s website couldn’t be opened.</Text> : null}
       {(kind === 'events' ? [...(reply?.items ?? [])].sort((a,b) => (a.startsAt ? Date.parse(a.startsAt) : Infinity) - (b.startsAt ? Date.parse(b.startsAt) : Infinity) || a.id.localeCompare(b.id)) : reply?.items ?? []).map(item => {
-        const source = reply.sources.find(src => src.id === item.source);
+        const source = reply?.sources.find(src => src.id === item.source);
         return (
           <View key={item.id} style={styles.item}>
             <Pressable accessibilityRole="link" accessibilityLabel={`${item.title}, from ${item.source}, opens external site`}
