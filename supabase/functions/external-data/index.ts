@@ -18,6 +18,7 @@ const origins = allowedOrigins(env.STUORA_ALLOWED_WEB_ORIGINS);
 if (url === "https://uptjcspizukpjcoayhtn.supabase.co") {
   // Reviewed immutable web preview for PR 53, commit 2bb5650.
   origins.add("https://stuora-preview-hndf9n8v9-stanleymay20s-projects.vercel.app");
+  origins.add("https://stuora-preview-qe1sr0zhf-stanleymay20s-projects.vercel.app");
   for (const origin of allowedOrigins(env.STUORA_STAGING_WEB_ORIGIN)) origins.add(origin);
 }
 const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
