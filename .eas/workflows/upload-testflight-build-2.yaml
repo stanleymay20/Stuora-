@@ -1,0 +1,15 @@
+name: Upload Stuora 0.1.7 (2) to internal TestFlight
+on:
+  push:
+    branches: ['release/internal-testflight-0.1.7-build-2']
+    paths: ['.eas/workflows/upload-testflight-build-2.yaml']
+  workflow_dispatch: {}
+jobs:
+  upload:
+    type: testflight
+    environment: preview
+    params:
+      build_id: 8ef2696d-9c83-4aeb-87ba-0046d19173cd
+      profile: testflight
+      submit_beta_review: false
+      changelog: Test city selection, local events and student sign-in against staging.
