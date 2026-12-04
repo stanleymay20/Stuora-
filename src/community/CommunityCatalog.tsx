@@ -88,7 +88,8 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   const [more, setMore] = useState(false);
   const [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
-  const [cityInput, setCity] = useState<string>('');
+  const [cityOverride, setCity] = useState<string | null>(null);
+  const cityInput = cityOverride ?? preferredCity;
   const search = useDebouncedValue(searchInput, 300);
   const city = useDebouncedValue(cityInput, 300);
   useEffect(() => { setPages(1); setSelected(null); }, [category, search, city]);
@@ -170,14 +171,19 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
       </Pressable>
       {plannerError ? <Text accessibilityRole="alert">The journey planner could not open. Try again.</Text> : null}
     </View> : null}
-    {features.externalFeeds && category !== 'Trips'
-      ? <ExternalFeed kind={category === 'Jobs' ? 'jobs' : 'events'} city={city.trim() || preferredCity} search={search} refreshKey={revision} /> : null}
     <View style={styles.info}>
-      <Text style={styles.sectionTitle}>Live community {category.toLowerCase()}</Text>
-      <ActivityComposer category={category} city={cityInput || preferredCity} onSignIn={onSignIn} onPublished={() => setRevision(v => v + 1)} />
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Find {category.toLowerCase()}</Text>
+      <Text style={styles.muted}>The city and search filters apply to both community and external results. External sources require a city.</Text>
       <TextInput value={cityInput} onChangeText={setCity} accessibilityLabel="Filter listings by city" placeholder="Filter by city" placeholderTextColor="#646B80" style={styles.cityInput} />
       {cityInput.trim() ? action('Clear city filter', () => setCity('')) : null}
       {action('Refresh listings', () => setRevision(v => v + 1))}
+    </View>
+    {category !== 'Trips' ? features.externalFeeds
+      ? <ExternalFeed kind={category === 'Jobs' ? 'jobs' : 'events'} city={city.trim()} search={search} refreshKey={revision} />
+      : <View style={styles.info}><Text accessibilityRole="header" style={styles.sectionTitle}>External {category.toLowerCase()}</Text><Text style={styles.muted}>External sources are not enabled in this build. Community listings are separate.</Text></View> : null}
+    <View style={styles.info}>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>Live community {category.toLowerCase()}</Text>
+      <ActivityComposer category={category} city={cityInput} onSignIn={onSignIn} onPublished={() => setRevision(v => v + 1)} />
     </View>
     {busy ? <ActivityIndicator accessibilityLabel={`Loading ${category.toLowerCase()}`} />
       : error ? <View style={styles.panel}>
@@ -185,9 +191,10 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
         {action('Retry listings', () => setRevision(v => v + 1))}
       </View>
       : !entries.length ? <View style={styles.empty}>
-      <EditorialImage kind={category} style={styles.emptyPhoto} label={`Promotional ${category.toLowerCase()} image; no actual listings available`} />
-      <Text style={styles.sectionTitle}>No {category.toLowerCase()} listings found.</Text>
-      <Text style={styles.muted}>When community members publish real listings, they will appear here. Nothing is simulated.</Text>
+      <EditorialImage kind={category} style={styles.emptyPhoto} label={`Illustration for student-posted ${category.toLowerCase()}`} />
+      <Text style={styles.sectionTitle}>No student-posted {category.toLowerCase()} found.</Text>
+      <Text style={styles.muted}>{search.trim() || city.trim() ? 'No community listings match these filters. External results are shown separately above.' : 'Approved community listings will appear here. External results are shown separately above when available.'}</Text>
+      {cityInput.trim() ? action('Show all community cities', () => setCity('')) : null}
       {action('Browse Housing instead', onHousing)}
     </View> : <View style={styles.grid}>{entries.map(item =>
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${item.title}`} key={item.id}
@@ -220,7 +227,7 @@ const styles = StyleSheet.create({
   meta: { gap: 4 },
   muted: { color: '#757D91', fontSize: 12, lineHeight: 18, textAlign: 'center' },
   disclosure: { color: '#6245B1', fontSize: 12, backgroundColor: '#F1EDFF', borderRadius: 10, padding: 12, lineHeight: 18 },
-  action: { backgroundColor: '#7048FF', borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
+  action: { backgroundColor: '#7048FF', minHeight: 44, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
   actionText: { color: '#FFFFFF', fontWeight: '800', fontSize: 12 },
   link: { color: '#7048FF', fontWeight: '800', fontSize: 12 },
 });
