@@ -6,10 +6,8 @@ on:
   workflow_dispatch: {}
 jobs:
   upload:
-    type: testflight
+    type: submit
     environment: preview
     params:
       build_id: 8ef2696d-9c83-4aeb-87ba-0046d19173cd
       profile: testflight
-      submit_beta_review: false
-      changelog: Test city selection, local events and student sign-in against staging.
