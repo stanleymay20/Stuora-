@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Stuora",
+    "name": "GISMATE",
     "slug": "stuora",
     "scheme": "stuora",
     "version": "0.1.7",
@@ -10,7 +10,7 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Stuora to access photos you choose for student listings.",
+          "photosPermission": "Allow GISMATE to access photos you choose for listings.",
           "cameraPermission": false,
           "microphonePermission": false
         }
@@ -52,8 +52,8 @@
     "web": {
       "bundler": "metro",
       "favicon": "./assets/stuora-favicon.png",
-      "name": "Stuora",
-      "shortName": "Stuora",
+      "name": "GISMATE",
+      "shortName": "GISMATE",
       "themeColor": "#17152F"
     },
     "icon": "./assets/generated-stuora/icon.png",
