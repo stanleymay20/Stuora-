@@ -36,23 +36,23 @@ test('profile creation, editing, privacy, reload persistence and logout', async 
   await page.getByText('You', { exact: true }).click();
   await expect(page.getByRole('switch', { name: 'Profile discoverable' })).toHaveAttribute('aria-checked', 'false');
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
   await page.reload();
   await page.getByText('You', { exact: true }).click();
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
 });
 
 test('confirmation-required signup never shows a signed-in account', async ({ page }) => {
   await backend(page); await account(page);
   await page.getByRole('button', { name: 'New here? Create an account' }).click();
-  await page.getByLabel('Email', { exact: true }).fill('new@gisma-student.com');
+  await page.getByLabel('Email', { exact: true }).fill('new@example.invalid');
   await page.getByLabel('Password', { exact: true }).fill('signup-password');
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
   await expect(page.getByText('Confirm that you are at least 16 and accept the terms of use to create an account.')).toBeVisible();
   await page.getByRole('checkbox', { name: 'I am at least 16 years old' }).click();
   await page.getByRole('checkbox', { name: 'I accept the terms of use and have read the privacy notice' }).click();
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
-  await expect(page.getByText(/Check your email and confirm your account, then return to Stuora./)).toBeVisible();
+  await expect(page.getByText(/Check your email and confirm your account, then return to GISMATE./)).toBeVisible();
   await expect(page.getByLabel('Display name')).toHaveCount(0);
 });
 
@@ -64,9 +64,9 @@ test('Stuora resend-confirmation is available after signup and rate-limits accid
   await page.getByRole('checkbox', { name: 'I am at least 16 years old' }).click();
   await page.getByRole('checkbox', { name: 'I accept the terms of use and have read the privacy notice' }).click();
   await page.getByRole('button', { name: 'Create account', exact: true }).click();
-  await expect(page.getByText(/Check your email and confirm your account, then return to Stuora./)).toBeVisible();
+  await expect(page.getByText(/Check your email and confirm your account, then return to GISMATE./)).toBeVisible();
   await page.getByRole('button', { name: 'Resend confirmation email' }).click();
-  await expect(page.getByText(/If your account is awaiting confirmation, check your inbox for a new Stuora email\./)).toBeVisible();
+  await expect(page.getByText(/If your account is awaiting confirmation, check your inbox for a new GISMATE email\./)).toBeVisible();
   expect(api.confirmationsResent()).toBe(1);
   await page.getByRole('button', { name: 'Resend confirmation email' }).click();
   await expect(page.getByText('Please wait a minute before requesting another confirmation email.')).toBeVisible();
@@ -148,7 +148,7 @@ test('signing out cancels a stalled profile read and its timeout', async ({ page
   await account(page); await signin(page);
   await expect.poll(() => held).toBe(true);
   await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
   release(); await expect.poll(() => settled).toBe(true);
   await page.clock.fastForward(15001);
   await expect(page.getByText(/Could not load your profile/)).toHaveCount(0);
