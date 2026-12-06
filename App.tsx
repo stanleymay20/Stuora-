@@ -1,5 +1,5 @@
 import ArrivalGuide from './src/ArrivalGuide';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import AccountPanel from './src/account/AccountPanel';
@@ -20,6 +20,8 @@ import { isPlausibleCity } from './src/ai/botCore';
 import { features } from './src/backend/features';
 import { cityAttribution, lookupCity, type CityCandidate, ServiceError } from './src/backend/externalData';
 import {
+  BackHandler,
+  KeyboardAvoidingView,
   Platform,
   Image,
   Linking,
@@ -32,6 +34,8 @@ import {
   TextInput,
   useWindowDimensions,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 
 type Tab = 'home' | 'explore' | 'create' | 'messages' | 'profile' | 'legal';
@@ -75,6 +79,8 @@ const BRAND = {
   line: '#E9EAF1',
   soft: '#FAFAFD',
   purple: '#7048FF',
+  // Text on purpleSoft must reach WCAG AA 4.5:1; #7048FF on #EEE9FF is only 4.37:1.
+  purpleText: '#5B34E6',
   purpleSoft: '#EEE9FF',
   cyan: '#22B7F1',
   green: '#1BA56F',
@@ -82,23 +88,23 @@ const BRAND = {
   white: '#FFFFFF',
 };
 
-const categories: { name: Category; emoji: string; tint: string }[] = [
-  { name: 'Housing', emoji: '🏠', tint: '#E9F8ED' },
-  { name: 'Marketplace', emoji: '🛍️', tint: '#FFF0F3' },
-  { name: 'Trips', emoji: '🧳', tint: '#E9F7FF' },
-  { name: 'Jobs', emoji: '💼', tint: '#FFF4E8' },
-  { name: 'Events', emoji: '🎟️', tint: '#FFF0F5' },
-  { name: 'People', emoji: '👥', tint: '#F1EEFF' },
-  { name: 'Groups', emoji: '🫂', tint: '#F1EEFF' },
+const categories: { name: Category }[] = [
+  { name: 'Housing' },
+  { name: 'Marketplace' },
+  { name: 'Trips' },
+  { name: 'Jobs' },
+  { name: 'Events' },
+  { name: 'People' },
+  { name: 'Groups' },
 ];
 
 // Three primary discovery spaces, following the professor's handwritten sketch.
 // Every existing category remains accessible through its original URL and backend.
-type DiscoverySection = { id: 'uni' | 'life' | 'business'; title: string; summary: string; emoji: string; categories: Category[] };
+type DiscoverySection = { id: 'uni' | 'life' | 'business'; title: string; summary: string; categories: Category[] };
 const discoverySections: DiscoverySection[] = [
-  { id: 'uni', title: 'Uni', summary: 'University groups, classmates and study circles', emoji: '🎓', categories: ['Groups'] },
-  { id: 'life', title: 'Life', summary: 'People, events and trips beyond the classroom', emoji: '🧭', categories: ['People', 'Events', 'Trips'] },
-  { id: 'business', title: 'Business', summary: 'Marketplace, housing and student jobs', emoji: '💼', categories: ['Marketplace', 'Housing', 'Jobs'] },
+  { id: 'uni', title: 'Uni', summary: 'University groups, classmates and study circles', categories: ['Groups'] },
+  { id: 'life', title: 'Life', summary: 'People, events and trips beyond the classroom', categories: ['People', 'Events', 'Trips'] },
+  { id: 'business', title: 'Business', summary: 'Marketplace, housing and student jobs', categories: ['Marketplace', 'Housing', 'Jobs'] },
 ];
 function discoverySectionFor(category: Category): DiscoverySection {
   return discoverySections.find(section => section.categories.includes(category)) ?? discoverySections[0];
@@ -142,7 +148,7 @@ function DiscoverySectionPanel({ section, onOpen, desktop }: { section: Discover
   return (
     <View testID={`section-${section.id}`} style={[styles.discoverySectionPanel, desktop && styles.discoverySectionPanelDesktop]}>
       <View style={styles.discoverySectionHeader}>
-        <Text style={styles.discoverySectionIcon}>{section.emoji}</Text>
+        <View style={styles.discoverySectionIcon}><Icon name={section.id} size={22} color={BRAND.purpleText} /></View>
         <View style={styles.discoverySectionHeading}>
           <Text style={styles.discoverySectionTitle}>{section.title}</Text>
           <Text style={styles.discoverySectionSummary}>{section.summary}</Text>
@@ -191,7 +197,9 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   // Student-posted listings, photos and groups are for signed-in GISMA students only.
   const access = catalogueAccess(session);
   const { width, height } = useWindowDimensions();
-  const isDesktop = width >= 960;
+  // 768 px: portrait iPads get the wide layout instead of a stretched phone layout.
+  const isDesktop = width >= 768;
+  const isTablet = isDesktop && width < 1100;
   const [initialWebDestination] = useState(readWebDestination);
   const [tab, setTab] = useState<Tab>(initialWebDestination.tab);
   const [category, setCategory] = useState<Category>(initialWebDestination.category);
@@ -294,6 +302,50 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const [preferredConversationId, setPreferredConversationId] = useState<string | null>(null);
 
   useEffect(() => { exploreScrollRef.current?.scrollTo({ y: 0, animated: false }); }, [category]);
+
+  // Native back navigation (Android hardware back, also used by in-app back controls).
+  // The web build keeps using browser history above.
+  type Place = { tab: Tab; category: Category; draftType: PostCategory; legal: LegalDocument };
+  const history = useRef<Place[]>([]);
+  const lastPlace = useRef<Place>({ tab, category, draftType, legal: legalDocument });
+  const restoring = useRef(false);
+  useEffect(() => {
+    const next: Place = { tab, category, draftType, legal: legalDocument };
+    const prev = lastPlace.current;
+    const changed = prev.tab !== next.tab || (next.tab === 'explore' && prev.category !== next.category) || (next.tab === 'legal' && prev.legal !== next.legal) || (next.tab === 'create' && prev.draftType !== next.draftType);
+    if (changed && !restoring.current) history.current = [...history.current.slice(-19), prev];
+    restoring.current = false;
+    lastPlace.current = next;
+  }, [tab, category, draftType, legalDocument]);
+  const goBack = useCallback((): boolean => {
+    if (botOpen) { setBotOpen(false); return true; }
+    const prev = history.current.pop();
+    if (prev) {
+      restoring.current = true;
+      setTab(prev.tab); setCategory(prev.category); setDraftType(prev.draftType); setLegalDocument(prev.legal); setSearch('');
+      return true;
+    }
+    if (tab !== 'home') { setTab('home'); return true; }
+    return false;
+  }, [botOpen, tab]);
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', goBack);
+    return () => subscription.remove();
+  }, [goBack]);
+
+  // The floating Stuora Bot steps aside while the student scrolls down through content.
+  const [botTucked, setBotTucked] = useState(false);
+  const lastScrollY = useRef(0);
+  const onContentScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const y = event.nativeEvent.contentOffset.y;
+    const delta = y - lastScrollY.current;
+    if (y < 80) setBotTucked(false);
+    else if (delta > 6) setBotTucked(true);
+    else if (delta < -6) setBotTucked(false);
+    lastScrollY.current = y;
+  }, []);
+  useEffect(() => { setBotTucked(false); lastScrollY.current = 0; }, [tab, category]);
   const openListingConversation = (conversationId: string) => { setPreferredConversationId(conversationId); setTab('messages'); };
 
   const categoryCopy: Record<Category, string> = {
@@ -333,9 +385,9 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   ];
 
   const content = (
-    <View style={styles.contentFrame}>
+    <KeyboardAvoidingView style={styles.contentFrame} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
       {tab === 'home' && (
-        <ScrollView testID="home-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true}>
+        <ScrollView testID="home-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
           <View style={[styles.hero, isDesktop ? styles.heroDesktop : styles.heroMobile, width < 360 && styles.heroNarrow]}>
             {/* Global student platform: never imply a particular city when none was selected. */}
             <View pointerEvents="none" style={styles.heroOrbOne} />
@@ -345,17 +397,31 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
             ) : null}
             <View style={styles.heroCopy}>
               <Text style={styles.eyebrow}>STUDENT LIFE, CONNECTED</Text>
-              <Text style={[styles.heroTitle, isDesktop ? styles.heroTitleDesktop : styles.heroTitleMobile, width < 360 && styles.heroTitleNarrow]}>Find your people.{"\n"}Find your place.{"\n"}Make the most of student life.</Text>
+              <Text style={[styles.heroTitle, isDesktop ? styles.heroTitleDesktop : styles.heroTitleMobile, width < 360 && styles.heroTitleNarrow]}>{isDesktop ? 'Find your people.\nFind your place.\nMake the most of student life.' : 'Find your people.\nFind your place.'}</Text>
               <Text style={styles.heroText}>Housing, things, trips, jobs and student communities — all in one trusted local network.</Text>
-              <View style={styles.heroSearchWrap}>
-                <View style={styles.wrapRow} accessibilityLabel="Choose search category">
-                  {(['Housing','Marketplace','Events','Trips','Jobs','People'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Search in ${item}`} accessibilityState={{selected: homeSearchCategory === item}} onPress={() => setHomeSearchCategory(item)}><Pill active={homeSearchCategory === item}>{item}</Pill></Pressable>)}
+              {access === 'student' ? (
+                <View style={styles.heroSearchWrap}>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow} accessibilityLabel="Choose search category">
+                    {(['Housing','Marketplace','Events','Trips','Jobs','People'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Search in ${item}`} accessibilityState={{selected: homeSearchCategory === item}} onPress={() => setHomeSearchCategory(item)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}><Pill active={homeSearchCategory === item}>{item}</Pill></Pressable>)}
+                  </ScrollView>
+                  <SearchField value={search} onChangeText={setSearch} label={homeSearchCategory === 'People' ? 'Search people by name' : `Search ${homeSearchCategory.toLowerCase()} listings`} placeholder={homeSearchCategory === 'People' ? 'Search people…' : `Search ${homeSearchCategory.toLowerCase()} listings…`} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
                 </View>
-                <SearchField value={search} onChangeText={setSearch} label={homeSearchCategory === 'People' ? 'Search people by name' : `Search ${homeSearchCategory.toLowerCase()} listings`} placeholder={homeSearchCategory === 'People' ? 'Search people…' : `Search ${homeSearchCategory.toLowerCase()} listings…`} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
-              </View>
+              ) : (
+                <Pressable accessibilityRole="button" accessibilityLabel="Sign in with your GISMA email" onPress={() => setTab('profile')} style={({ pressed }) => [styles.heroSignIn, pressed && styles.pressed]}>
+                  <Text style={styles.heroSignInText}>Sign in with your GISMA email</Text>
+                </Pressable>
+              )}
             </View>
           </View>
 
+          {/* Signed-in students see real listings before the category tiles. */}
+          {access === 'student' ? <>
+          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>Community housing</Text><Pressable accessibilityRole="button" accessibilityLabel="See all housing" onPress={() => goToCategory('Housing')} style={styles.seeAllHitArea}><Text style={styles.linkText}>See all</Text></Pressable></View>
+          <ListingWorkspace key={`home-${session?.user.id ?? 'public'}`} category="Housing" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Housing')} />
+
+          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>Marketplace</Text><Pressable accessibilityRole="button" accessibilityLabel="See all marketplace" onPress={() => goToCategory('Marketplace')} style={styles.seeAllHitArea}><Text style={styles.linkText}>See all</Text></Pressable></View>
+          <ListingWorkspace key={`home-market-${session?.user.id ?? 'public'}`} category="Marketplace" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Marketplace')} />
+          </> : null}
           <ArrivalGuide key={access === 'student' ? `student-${session?.user.id}` : 'guest'} studentId={access === 'student' ? session?.user.id : undefined} onSignIn={() => setTab('profile')} />
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Browse by category</Text>
@@ -364,30 +430,23 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           <View testID="three-discovery-sections" style={styles.discoverySections}>
             {discoverySections.map(section => <DiscoverySectionPanel key={section.id} section={section} desktop={isDesktop} onOpen={goToCategory} />)}
           </View>
-
-          {access !== 'student' ? <StudentCatalogueGate access={access} onAccount={() => setTab('profile')} /> : <>
-          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>Community housing</Text><Pressable accessibilityRole="button" accessibilityLabel="See all housing" onPress={() => goToCategory('Housing')} style={styles.seeAllHitArea}><Text style={styles.linkText}>See all</Text></Pressable></View>
-          <ListingWorkspace key={`home-${session?.user.id ?? 'public'}`} category="Housing" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Housing')} />
-
-          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>Marketplace</Text><Pressable accessibilityRole="button" accessibilityLabel="See all marketplace" onPress={() => goToCategory('Marketplace')} style={styles.seeAllHitArea}><Text style={styles.linkText}>See all</Text></Pressable></View>
-          <ListingWorkspace key={`home-market-${session?.user.id ?? 'public'}`} category="Marketplace" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Marketplace')} />
-          </>}
+          {access !== 'student' ? <StudentCatalogueGate access={access} onAccount={() => setTab('profile')} /> : null}
           <LegalLinks onNavigate={openLegal} />
         </ScrollView>
       )}
 
       {tab === 'explore' && (
-        <ScrollView ref={exploreScrollRef} testID="explore-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true}>
-          <View style={styles.categorySpotlight}>
+        <ScrollView ref={exploreScrollRef} testID="explore-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
+          <View style={[styles.categorySpotlight, !isDesktop && styles.categorySpotlightMobile]}>
             <View style={styles.categorySpotlightText}>
               <Text style={styles.spotlightEyebrow}>STUORA / {category.toUpperCase()}</Text>
-              <Text style={styles.pageTitle}>{category}</Text>
+              <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{category}</Text>
               <Text style={styles.pageSubtitle}>{categoryCopy[category]}</Text>
               {(category === 'Housing' || category === 'Marketplace') ? (
                 <Text style={styles.spotlightPostingNote}>Free to post · Real student listings only</Text>
               ) : null}
             </View>
-            <EditorialImage kind={category === 'Groups' ? 'Community' : category} style={[styles.categorySpotlightPhoto, !isDesktop && styles.categorySpotlightPhotoMobile]} label={`Stuora ${category} editorial image; actual posts come from the database`} />
+            {isDesktop ? <EditorialImage kind={category === 'Groups' ? 'Community' : category} style={styles.categorySpotlightPhoto} label={`Stuora ${category} editorial image; actual posts come from the database`} /> : null}
           </View>
           <View testID="discovery-section-switcher" style={styles.discoverySectionSwitcher}>
             {discoverySections.map(section => (
@@ -395,20 +454,23 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                 accessibilityState={{ selected: discoverySectionFor(category).id === section.id }}
                 onPress={() => goToCategory(section.categories[0])}
                 style={[styles.discoverySectionSwitch, discoverySectionFor(category).id === section.id && styles.discoverySectionSwitchActive]}>
+                <Icon name={section.id} size={18} color={discoverySectionFor(category).id === section.id ? BRAND.purpleText : BRAND.muted} />
                 <Text style={[styles.discoverySectionSwitchLabel, discoverySectionFor(category).id === section.id && styles.discoverySectionSwitchLabelActive]}>{section.title}</Text>
               </Pressable>
             ))}
           </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
-            {categories.map((item) => (
-              <Pressable accessibilityRole="button" accessibilityLabel={`Browse ${item.name}`} accessibilityState={{ selected: category === item.name }} key={item.name} onPress={() => { setCategory(item.name); setSearch(''); }}>
-                <Pill active={category === item.name}>{item.name}</Pill>
-              </Pressable>
-            ))}
-          </ScrollView>
-          {category !== 'Groups' ? (
+          {/* Only the categories of the chosen section, so the two rows never disagree. */}
+          {discoverySectionFor(category).categories.length > 1 ? (
+            <View style={styles.wrapRow}>
+              {discoverySectionFor(category).categories.map((name) => (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Browse ${name}`} accessibilityState={{ selected: category === name }} key={name} onPress={() => { setCategory(name); setSearch(''); }} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}>
+                  <Pill active={category === name}>{name}</Pill>
+                </Pressable>
+              ))}
+            </View>
+          ) : null}
+          {category !== 'Groups' && access === 'student' ? (
             <View style={styles.exploreSearchPanel}>
-              <Text style={styles.exploreSearchLabel}>{category === 'People' ? 'Find people by name' : `Search ${category.toLowerCase()} listings`}</Text>
               <SearchField value={search} onChangeText={setSearch} onClear={() => setSearch('')} clearLabel={`Clear ${category.toLowerCase()} search`} label={category === 'People' ? 'Search people by name' : `Search ${category.toLowerCase()} listings`} placeholder={`Search ${category.toLowerCase()}…`} />
             </View>
           ) : null}
@@ -417,28 +479,35 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
       )}
 
       {tab === 'create' && (
-        <ScrollView testID="create-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, styles.formPage]} keyboardShouldPersistTaps="handled">
+        <ScrollView testID="create-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, styles.formPage]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <View style={styles.formCard}>
             <View style={styles.formHeader}>
               <View style={styles.formIcon}><Icon name="plus" color={BRAND.purple} size={26} /></View>
               <View style={styles.formHeaderCopy}>
-                <Text style={styles.pageTitle}>Create on Stuora</Text>
-                <Text style={styles.pageSubtitle}>Choose what to create. Activities open their own reviewed publishing workflow.</Text>
+                <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>Create on Stuora</Text>
+                <Text style={styles.pageSubtitle}>Posting is free for GISMA students.</Text>
               </View>
             </View>
-            <Text style={styles.formLabel}>What are you posting?</Text>
+            <Text style={styles.formLabel}>Post a listing</Text>
             <View style={styles.wrapRow}>
-              {categories.filter((item) => item.name === 'Housing' || item.name === 'Marketplace' || (access === 'student' && item.name !== 'People')).map((item) => (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Post ${item.name}`} key={item.name} onPress={() => { if (item.name === 'Housing' || item.name === 'Marketplace') setDraftType(item.name); else goToCategory(item.name); }}>
-                  <Pill active={draftType === item.name}>{item.name}</Pill>
+              {(['Housing', 'Marketplace'] as const).map((name) => (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Post ${name}`} accessibilityState={{ selected: draftType === name }} key={name} onPress={() => setDraftType(name)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}>
+                  <Pill active={draftType === name}>{name}</Pill>
                 </Pressable>
               ))}
             </View>
             <ListingWorkspace key={`${draftType}-${session?.user.id ?? 'public'}`} category={draftType} mode="create" onAccount={() => setTab('profile')} onMessage={openListingConversation} />
-            <View style={styles.noteCard}>
-              <Text style={styles.noteTitle}>Stuora quality rule</Text>
-              <Text style={styles.noteText}>Housing and Marketplace use their listing form. Events, Trips and eligible employer or partner Jobs are submitted for review in their category. Photo uploads and group files depend on the enabled safety controls.</Text>
-            </View>
+            {access === 'student' ? <>
+              <Text style={styles.formLabel}>Start an activity</Text>
+              <Text style={styles.noteText}>Events, trips, jobs and groups open in Explore, where you can post them for review.</Text>
+              <View style={styles.wrapRow}>
+                {(['Events', 'Trips', 'Jobs', 'Groups'] as const).map((name) => (
+                  <Pressable accessibilityRole="button" accessibilityLabel={`Post ${name}`} key={name} onPress={() => goToCategory(name)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}>
+                    <Pill>{name} →</Pill>
+                  </Pressable>
+                ))}
+              </View>
+            </> : null}
           </View>
         </ScrollView>
       )}
@@ -446,7 +515,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
       {tab === 'messages' && <MessageWorkspace key={session?.user.id ?? 'public'} onAccount={() => setTab('profile')} preferredConversationId={preferredConversationId} />}
 
       {tab === 'profile' && (
-        <ScrollView testID="profile-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, styles.profilePage]} showsVerticalScrollIndicator={true}>
+        <ScrollView testID="profile-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, styles.profilePage]} showsVerticalScrollIndicator={true} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
           <AccountPanel onLegal={openLegal} />
         </ScrollView>
       )}
@@ -456,7 +525,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           <LegalPage document={legalDocument} onNavigate={openLegal} />
         </ScrollView>
       )}
-    </View>
+    </KeyboardAvoidingView>
   );
 
   return (
@@ -465,8 +534,8 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
       <View style={styles.appShell}>
         {isDesktop ? (
           <View style={styles.desktopShell}>
-            <View style={styles.desktopNavigation}>
-              <BrandMark />
+            <View style={[styles.desktopNavigation, isTablet && styles.desktopNavigationTablet]}>
+              <BrandMark compact={isTablet} />
               <View style={styles.desktopNavLinks}>
                 {desktopNav.map(item => (
                   <Pressable
@@ -475,7 +544,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                     accessibilityLabel={item.label === 'You' ? 'Open your profile' : `Open ${item.label}`}
                     accessibilityState={{ selected: tab === item.key }}
                     onPress={() => setTab(item.key)}
-                    style={({ pressed }) => [styles.desktopNavItem, tab === item.key && styles.desktopNavItemActive, pressed && styles.pressed]}
+                    style={({ pressed }) => [styles.desktopNavItem, isTablet && styles.desktopNavItemTablet, tab === item.key && styles.desktopNavItemActive, pressed && styles.pressed]}
                   >
                     <Icon name={item.icon} size={19} color={tab === item.key ? BRAND.purple : BRAND.muted} />
                     <Text style={[styles.desktopNavText, tab === item.key && styles.desktopNavTextActive]}>{item.label}</Text>
@@ -489,11 +558,11 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                 </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel="Open Student Savings" onPress={onOpenSavings} style={({ pressed }) => [styles.savingsNav, pressed && styles.pressed]}>
                   <Text style={styles.savingsNavIcon}>€</Text>
-                  <Text style={styles.savingsNavText}>Student Savings</Text>
+                  <Text style={styles.savingsNavText}>{isTablet ? 'Savings' : 'Student Savings'}</Text>
                 </Pressable>
                 <Pressable accessibilityRole="button" accessibilityLabel="Create listing" onPress={() => setTab('create')} style={[styles.desktopCreate, tab === 'create' && styles.desktopCreateActive]}>
                   <Icon name="plus" size={18} color={BRAND.white} />
-                  <Text style={styles.desktopCreateText}>Create</Text>
+                  {isTablet ? null : <Text style={styles.desktopCreateText}>Create</Text>}
                 </Pressable>
               </View>
             </View>
@@ -523,13 +592,13 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
         {/* Keep the launcher above mobile bottom navigation, away from forms and private messages. */}
         <FloatingStuoraBot
           desktop={isDesktop}
-          visible={!botOpen && (tab === 'home' || tab === 'explore')}
+          visible={!botOpen && !botTucked && (tab === 'home' || tab === 'explore')}
           onPress={() => setBotOpen(true)}
         />
       </View>
       <StuoraBotOverlay open={botOpen} preferredCity={preferredCity} onClose={() => setBotOpen(false)} onNavigate={goToCategory} />
       <Modal visible={cityPickerOpen} transparent animationType="fade" onRequestClose={() => setCityPickerOpen(false)}>
-        <View style={styles.cityModalBackdrop}>
+        <KeyboardAvoidingView style={styles.cityModalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.cityModalCard}>
             <Text style={styles.cityModalTitle}>Choose your student city</Text>
             <Text style={styles.cityModalExplanation}>Choose a city to filter genuine student listings. This uses your selection or saved profile, not GPS tracking.</Text>
@@ -551,11 +620,11 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                 </Pressable>
               </View>
             ) : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="Show all cities"
+              onPress={() => setSelectedCity('__all__')} style={({ pressed }) => [styles.cityAllOption, pressed && styles.pressed]}>
+              <Text style={styles.cityAllOptionText}>Show listings from all cities</Text>
+            </Pressable>
             <View style={styles.cityActions}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Show all cities"
-                onPress={() => setSelectedCity('__all__')} style={styles.cityActionSecondary}>
-                <Text style={styles.cityActionSecondaryText}>All cities</Text>
-              </Pressable>
               <Pressable accessibilityRole="button" accessibilityLabel="Cancel city selection"
                 onPress={() => setCityPickerOpen(false)} style={styles.cityActionSecondary}>
                 <Text style={styles.cityActionSecondaryText}>Cancel</Text>
@@ -570,7 +639,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                 onPress={saveCity} style={styles.cityActionPrimary}><Text style={styles.cityActionPrimaryText}>Save city</Text></Pressable>
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -583,13 +652,15 @@ const styles = StyleSheet.create({
   appShell: { flex: 1, minHeight: 0, backgroundColor: BRAND.soft },
   desktopShell: { flex: 1, minHeight: 0 },
   desktopMain: { flex: 1, minHeight: 0, backgroundColor: BRAND.soft },
+  desktopNavigationTablet: { paddingHorizontal: 16, gap: 10 },
+  desktopNavItemTablet: { paddingHorizontal: 10 },
   desktopNavigation: { backgroundColor: BRAND.white, borderBottomWidth: 1, borderBottomColor: BRAND.line, paddingHorizontal: 28, minHeight: 74, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 22 },
   desktopNavLinks: { flexDirection: 'row', alignItems: 'center', gap: 7, flex: 1, justifyContent: 'center' },
-  desktopNavItem: { minHeight: 43, paddingHorizontal: 15, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  desktopNavItem: { minHeight: 44, paddingHorizontal: 15, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 8 },
   desktopNavItemActive: { backgroundColor: BRAND.purpleSoft },
   desktopNavText: { color: BRAND.muted, fontSize: 13, fontWeight: '700' },
-  desktopNavTextActive: { color: BRAND.purple, fontWeight: '900' },
-  desktopCreate: { backgroundColor: BRAND.purple, paddingVertical: 11, paddingHorizontal: 17, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 7 },
+  desktopNavTextActive: { color: BRAND.purpleText, fontWeight: '900' },
+  desktopCreate: { backgroundColor: BRAND.purple, minHeight: 44, minWidth: 44, justifyContent: 'center', paddingVertical: 11, paddingHorizontal: 14, borderRadius: 12, flexDirection: 'row', alignItems: 'center', gap: 7 },
   desktopCreateActive: { backgroundColor: '#5931E8' },
   desktopCreateText: { color: BRAND.white, fontWeight: '900', fontSize: 13 },
   sidebar: { width: 230, backgroundColor: BRAND.white, borderRightWidth: 1, borderRightColor: BRAND.line, paddingHorizontal: 18, paddingTop: 22, paddingBottom: 18 },
@@ -609,13 +680,13 @@ const styles = StyleSheet.create({
   desktopTopTitle: { color: BRAND.ink, fontSize: 17, fontWeight: '900' },
   desktopTopSub: { color: BRAND.subtle, fontSize: 11, marginTop: 2 },
   desktopTopActions: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-  savingsNav: { borderRadius: 12, backgroundColor: BRAND.purpleSoft, flexDirection: 'row', gap: 5, paddingVertical: 11, paddingHorizontal: 12, alignItems: 'center' },
-  savingsNavIcon: { fontWeight: '900', color: BRAND.purple, fontSize: 15 },
-  savingsNavText: { fontWeight: '800', color: BRAND.purple, fontSize: 12 },
-  mobileSavings: { borderRadius: 11, backgroundColor: BRAND.purpleSoft, paddingHorizontal: 11, paddingVertical: 10 },
-  mobileSavingsText: { color: BRAND.purple, fontSize: 12, fontWeight: '800' },
+  savingsNav: { borderRadius: 12, backgroundColor: BRAND.purpleSoft, flexDirection: 'row', gap: 5, minHeight: 44, paddingVertical: 11, paddingHorizontal: 12, alignItems: 'center' },
+  savingsNavIcon: { fontWeight: '900', color: BRAND.purpleText, fontSize: 15 },
+  savingsNavText: { fontWeight: '800', color: BRAND.purpleText, fontSize: 13 },
+  mobileSavings: { borderRadius: 12, backgroundColor: BRAND.purpleSoft, paddingHorizontal: 11, minHeight: 44, justifyContent: 'center' },
+  mobileSavingsText: { color: BRAND.purpleText, fontSize: 13, fontWeight: '800' },
   mobileTopBar: { minHeight: 64, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: BRAND.white, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: BRAND.line, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  mobileTopActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  mobileTopActions: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   contentFrame: { flex: 1, minHeight: 0 },
   pageScroll: { flex: 1, minHeight: 0 },
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: 9 },
@@ -626,8 +697,8 @@ const styles = StyleSheet.create({
   logoLetter: { color: BRAND.white, fontSize: 24, fontWeight: '900', fontStyle: 'italic', zIndex: 3 },
   logoLetterCompact: { fontSize: 18 },
   brandName: { color: BRAND.ink, fontSize: 26, fontWeight: '900', letterSpacing: -1.2 },
-  locationChip: { backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, paddingHorizontal: 11, paddingVertical: 8, borderRadius: 999, maxWidth: 150 },
-  locationChipMobile: { backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, paddingHorizontal: 7, paddingVertical: 8, borderRadius: 999, maxWidth: 94, minHeight: 36, justifyContent: 'center' },
+  locationChip: { backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, paddingHorizontal: 12, minHeight: 44, justifyContent: 'center', borderRadius: 999, maxWidth: 150 },
+  locationChipMobile: { backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, paddingHorizontal: 12, borderRadius: 999, maxWidth: 110, minWidth: 44, minHeight: 44, justifyContent: 'center' },
   cityModalBackdrop: { flex: 1, backgroundColor: 'rgba(17,22,47,0.35)', alignItems: 'center', justifyContent: 'center', padding: 18 },
   cityModalCard: { backgroundColor: BRAND.white, borderRadius: 20, padding: 22, width: '100%', maxWidth: 450, gap: 13 },
   cityModalTitle: { fontSize: 21, fontWeight: '900', color: BRAND.ink },
@@ -639,14 +710,16 @@ const styles = StyleSheet.create({
   cityCandidateName: { fontSize: 14, fontWeight: '800', color: BRAND.ink },
   cityCandidateMeta: { fontSize: 12, color: BRAND.muted },
   cityAttribution: { fontSize: 11, color: BRAND.muted, textDecorationLine: 'underline', paddingVertical: 6 },
-  cityActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
-  cityActionSecondary: { paddingHorizontal: 12, paddingVertical: 12, borderRadius: 11, backgroundColor: BRAND.purpleSoft },
-  cityActionSecondaryText: { fontSize: 12, fontWeight: '800', color: BRAND.purple },
-  cityActionPrimary: { paddingHorizontal: 15, paddingVertical: 12, borderRadius: 11, backgroundColor: BRAND.purple },
-  cityActionPrimaryText: { fontSize: 12, fontWeight: '800', color: BRAND.white },
-  locationChipText: { color: BRAND.ink, fontSize: 11, fontWeight: '800' },
+  cityAllOption: { minHeight: 44, justifyContent: 'center' },
+  cityAllOptionText: { fontSize: 14, fontWeight: '800', color: BRAND.purpleText, textDecorationLine: 'underline' },
+  cityActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
+  cityActionSecondary: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: BRAND.line, backgroundColor: BRAND.white },
+  cityActionSecondaryText: { fontSize: 14, fontWeight: '800', color: BRAND.ink },
+  cityActionPrimary: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', borderRadius: 12, backgroundColor: BRAND.purple },
+  cityActionPrimaryText: { fontSize: 14, fontWeight: '800', color: BRAND.white },
+  locationChipText: { color: BRAND.ink, fontSize: 13, fontWeight: '800' },
   notificationButton: { width: 36, height: 36, borderRadius: 12, backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, alignItems: 'center', justifyContent: 'center' },
-  miniAvatar: { width: 36, height: 36, borderRadius: 12, backgroundColor: BRAND.purple, alignItems: 'center', justifyContent: 'center' },
+  miniAvatar: { width: 44, height: 44, borderRadius: 14, backgroundColor: BRAND.purple, alignItems: 'center', justifyContent: 'center' },
   miniAvatarText: { color: BRAND.white, fontWeight: '900' },
   page: { width: '100%', padding: 16, paddingBottom: 112, gap: 16 },
   pageDesktop: { maxWidth: 1440, alignSelf: 'center', paddingHorizontal: 36, paddingVertical: 28, paddingBottom: 192 },
@@ -655,51 +728,53 @@ const styles = StyleSheet.create({
   mobileHeading: { color: BRAND.ink, fontSize: 23, lineHeight: 28, fontWeight: '900', letterSpacing: -0.7, maxWidth: 260, marginTop: 3 },
   hero: { backgroundColor: BRAND.ink, borderRadius: 24, padding: 22, overflow: 'hidden', minHeight: 190, justifyContent: 'space-between' },
   heroDesktop: { minHeight: 292, padding: 34, flexDirection: 'row', alignItems: 'center' },
-  heroMobile: { minHeight: 312, padding: 20, justifyContent: 'flex-end' },
-  heroNarrow: { padding: 16, minHeight: 280 },
+  heroMobile: { minHeight: 0, padding: 18, justifyContent: 'flex-end' },
+  heroNarrow: { padding: 16 },
+  heroSignIn: { marginTop: 16, alignSelf: 'flex-start', minHeight: 48, paddingHorizontal: 18, borderRadius: 14, backgroundColor: BRAND.white, justifyContent: 'center' },
+  heroSignInText: { color: BRAND.ink, fontSize: 15, fontWeight: '900' },
   heroCopy: { flex: 1, maxWidth: 670, zIndex: 2 },
   heroOrbOne: { position: 'absolute', width: 260, height: 260, borderRadius: 130, backgroundColor: '#2B376D', right: -70, top: -120, opacity: 0.72 },
   heroOrbTwo: { position: 'absolute', width: 180, height: 180, borderRadius: 90, backgroundColor: '#4C2B8A', right: 120, bottom: -135, opacity: 0.55 },
-  eyebrow: { color: '#B9AAFF', fontSize: 11, fontWeight: '900', letterSpacing: 1.3, marginBottom: 8 },
+  eyebrow: { color: '#B9AAFF', fontSize: 12, fontWeight: '900', letterSpacing: 1.3, marginBottom: 8 },
   heroTitle: { color: BRAND.white, fontSize: 31, lineHeight: 36, fontWeight: '900', letterSpacing: -1.2 },
   heroTitleDesktop: { fontSize: 34, lineHeight: 40 },
   heroTitleMobile: { fontSize: 24, lineHeight: 29, letterSpacing: -0.6 },
   heroTitleNarrow: { fontSize: 21, lineHeight: 26 },
   heroText: { color: '#D3D7E7', marginTop: 11, fontSize: 14, lineHeight: 21, maxWidth: 540 },
-  heroSearchWrap: { marginTop: 18, width: '100%', maxWidth: 570 },
+  heroSearchWrap: { marginTop: 14, width: '100%', maxWidth: 570, gap: 8 },
   heroCityCard: { alignSelf: 'flex-start', backgroundColor: '#202A55', borderWidth: 1, borderColor: '#34406F', borderRadius: 20, padding: 16, minWidth: 142, alignItems: 'center', zIndex: 2, marginTop: 18 },
   heroCityIcon: { fontSize: 34 },
   heroCityTitle: { color: BRAND.white, fontSize: 16, fontWeight: '900', marginTop: 7 },
   heroCitySub: { color: '#B9C0DA', fontSize: 10, marginTop: 2 },
   searchBox: { backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, borderRadius: 14, paddingHorizontal: 11, minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 8 },
-  searchSubmit: { backgroundColor: BRAND.purple, borderRadius: 10, paddingHorizontal: 13, paddingVertical: 9, alignItems: 'center', justifyContent: 'center' },
-  searchSubmitText: { color: BRAND.white, fontWeight: '800', fontSize: 12 },
-  searchClear: { paddingHorizontal: 10, paddingVertical: 9, borderRadius: 10, backgroundColor: BRAND.purpleSoft },
-  searchClearText: { color: BRAND.purple, fontSize: 12, fontWeight: '800' },
+  searchSubmit: { backgroundColor: BRAND.purple, borderRadius: 10, paddingHorizontal: 13, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  searchSubmitText: { color: BRAND.white, fontWeight: '800', fontSize: 13 },
+  searchClear: { paddingHorizontal: 10, minHeight: 44, justifyContent: 'center', borderRadius: 10, backgroundColor: BRAND.purpleSoft },
+  searchClearText: { color: BRAND.purpleText, fontSize: 13, fontWeight: '800' },
   exploreSearchPanel: { gap: 8 },
   exploreSearchLabel: { color: BRAND.inkSoft, fontSize: 13, fontWeight: '800' },
   searchIcon: { fontSize: 21, color: BRAND.muted },
-  searchInput: { flex: 1, color: BRAND.ink, fontSize: 14 },
+  searchInput: { flex: 1, alignSelf: 'stretch', minHeight: 48, color: BRAND.ink, fontSize: 15 },
   sectionHeader: { gap: 2 },
   sectionHeaderInline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   seeAllHitArea: { minWidth: 48, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
   sectionTitle: { color: BRAND.ink, fontSize: 19, fontWeight: '900', letterSpacing: -0.35 },
-  sectionHint: { color: BRAND.subtle, fontSize: 11, marginTop: 2 },
+  sectionHint: { color: BRAND.subtle, fontSize: 13, marginTop: 2 },
   categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   discoverySections: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   discoverySectionPanel: { width: '100%', backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, borderRadius: 20, padding: 12, gap: 12 },
   discoverySectionPanelDesktop: { width: '31.5%', flexGrow: 1, minWidth: 290 },
   discoverySectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  discoverySectionIcon: { width: 40, textAlign: 'center', fontSize: 26 },
+  discoverySectionIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: BRAND.purpleSoft, alignItems: 'center', justifyContent: 'center' },
   discoverySectionHeading: { flex: 1 },
   discoverySectionTitle: { color: BRAND.ink, fontSize: 17, fontWeight: '900' },
-  discoverySectionSummary: { color: BRAND.muted, fontSize: 11, lineHeight: 16, marginTop: 2 },
+  discoverySectionSummary: { color: BRAND.muted, fontSize: 13, lineHeight: 18, marginTop: 2 },
   discoverySectionCategories: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   discoverySectionSwitcher: { flexDirection: 'row', gap: 7 },
-  discoverySectionSwitch: { flex: 1, borderRadius: 12, borderWidth: 1, borderColor: BRAND.line, paddingVertical: 12, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', minHeight: 45 },
+  discoverySectionSwitch: { flex: 1, flexDirection: 'row', gap: 6, borderRadius: 12, borderWidth: 1, borderColor: BRAND.line, backgroundColor: BRAND.white, paddingVertical: 10, paddingHorizontal: 5, alignItems: 'center', justifyContent: 'center', minHeight: 48 },
   discoverySectionSwitchActive: { backgroundColor: BRAND.purpleSoft, borderColor: '#DDD4FF' },
-  discoverySectionSwitchLabel: { color: BRAND.muted, fontSize: 11, fontWeight: '800', textAlign: 'center' },
-  discoverySectionSwitchLabelActive: { color: BRAND.purple },
+  discoverySectionSwitchLabel: { color: BRAND.muted, fontSize: 14, fontWeight: '800', textAlign: 'center' },
+  discoverySectionSwitchLabelActive: { color: BRAND.purpleText },
   categoryTileGrouped: { flexBasis: '30%', flexGrow: 1 },
   categoryTile: { flexGrow: 0, flexBasis: '22%', backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, borderRadius: 17, paddingBottom: 12, alignItems: 'center', gap: 8, overflow: 'hidden', shadowColor: '#10162F', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.04, shadowRadius: 8, elevation: 1 },
   categoryTileNarrow: { flexBasis: '30%', flexGrow: 1 },
@@ -711,7 +786,7 @@ const styles = StyleSheet.create({
   heroCommunityPhoto: { position: 'absolute', right: 20, top: 28, width: 248, height: 230, borderRadius: 18, borderWidth: 2, borderColor: '#FFFFFF', opacity: 0.96 },
   categoryIcon: { width: 43, height: 43, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   categoryEmoji: { fontSize: 21 },
-  categoryName: { color: BRAND.ink, fontWeight: '800', fontSize: 11 },
+  categoryName: { color: BRAND.ink, fontWeight: '800', fontSize: 13 },
   cardsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   desktopCardWrap: { width: '31.9%' },
   mobileCardWrap: { width: '48.1%' },
@@ -735,20 +810,24 @@ const styles = StyleSheet.create({
   trustDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: BRAND.green },
   badge: { color: BRAND.green, fontSize: 9, fontWeight: '800' },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
-  pill: { alignSelf: 'flex-start', backgroundColor: '#F1F2F6', paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, marginRight: 7, marginBottom: 7, borderWidth: 1, borderColor: '#F1F2F6' },
+  // The Pressable around a Pill is the touch target: at least 44 × 44.
+  pillHit: { minHeight: 44, minWidth: 44, justifyContent: 'center', marginRight: 6, marginBottom: 4 },
+  pill: { alignSelf: 'flex-start', backgroundColor: '#F1F2F6', paddingHorizontal: 14, minHeight: 38, justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: '#F1F2F6' },
   pillActive: { backgroundColor: BRAND.purpleSoft, borderColor: '#DDD4FF' },
-  pillText: { color: BRAND.muted, fontSize: 10, fontWeight: '800' },
-  pillTextActive: { color: BRAND.purple },
-  linkText: { color: BRAND.purple, fontWeight: '900', fontSize: 11 },
+  pillText: { color: BRAND.muted, fontSize: 13, fontWeight: '800' },
+  pillTextActive: { color: BRAND.purpleText },
+  linkText: { color: BRAND.purpleText, fontWeight: '900', fontSize: 14 },
   chipsRow: { paddingVertical: 2 },
   pageHeadingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  categorySpotlightMobile: { padding: 14, borderRadius: 18 },
   categorySpotlight: { backgroundColor: BRAND.white, borderRadius: 22, borderWidth: 1, borderColor: BRAND.line, padding: 17, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 7, overflow: 'hidden' },
   categorySpotlightText: { flex: 1, gap: 5 },
-  spotlightEyebrow: { color: BRAND.purple, fontSize: 10, fontWeight: '900', letterSpacing: 1 },
+  spotlightEyebrow: { color: BRAND.purpleText, fontSize: 12, fontWeight: '900', letterSpacing: 1 },
   spotlightCreate: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 10, borderRadius: 12, backgroundColor: BRAND.purple, paddingVertical: 10, paddingHorizontal: 13 },
   spotlightCreateText: { color: BRAND.white, fontWeight: '800', fontSize: 12 },
-  spotlightPostingNote: { marginTop: 10, color: BRAND.purple, fontWeight: '800', fontSize: 12 },
+  spotlightPostingNote: { marginTop: 6, color: BRAND.purpleText, fontWeight: '800', fontSize: 13 },
   pageTitle: { color: BRAND.ink, fontSize: 29, fontWeight: '900', letterSpacing: -0.8 },
+  pageTitleMobile: { fontSize: 24 },
   pageSubtitle: { color: BRAND.muted, fontSize: 13, lineHeight: 19, marginTop: 2 },
   createTopButton: { backgroundColor: BRAND.purple, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10 },
   createTopButtonText: { color: BRAND.white, fontWeight: '900', fontSize: 12 },
@@ -768,7 +847,7 @@ const styles = StyleSheet.create({
   formIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: BRAND.purpleSoft, alignItems: 'center', justifyContent: 'center' },
   formIconText: { color: BRAND.purple, fontSize: 24, fontWeight: '900' },
   formHeaderCopy: { flex: 1 },
-  formLabel: { color: BRAND.ink, fontWeight: '800', marginTop: 4, fontSize: 12 },
+  formLabel: { color: BRAND.ink, fontWeight: '800', marginTop: 4, fontSize: 14 },
   field: { backgroundColor: BRAND.soft, color: BRAND.ink, borderWidth: 1, borderColor: BRAND.line, borderRadius: 13, paddingHorizontal: 13, paddingVertical: 13, fontSize: 14, outlineStyle: Platform.OS === 'web' ? 'none' : undefined } as any,
   wrapRow: { flexDirection: 'row', flexWrap: 'wrap' },
   primaryButton: { marginTop: 5, backgroundColor: BRAND.purple, minHeight: 50, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
@@ -776,7 +855,7 @@ const styles = StyleSheet.create({
   primaryButtonText: { color: BRAND.white, fontSize: 14, fontWeight: '900' },
   noteCard: { marginTop: 8, padding: 15, backgroundColor: '#FFF9E8', borderRadius: 15, borderWidth: 1, borderColor: '#F4E7AF' },
   noteTitle: { color: BRAND.ink, fontWeight: '900', marginBottom: 4 },
-  noteText: { color: BRAND.muted, lineHeight: 19, fontSize: 12 },
+  noteText: { color: BRAND.muted, lineHeight: 19, fontSize: 13 },
   messagesPage: { flex: 1, flexDirection: 'row', backgroundColor: BRAND.white, margin: 28, borderRadius: 20, overflow: 'hidden', borderWidth: 1, borderColor: BRAND.line },
   messagesPageMobile: { flexDirection: 'column', margin: 0, borderRadius: 0, borderWidth: 0, backgroundColor: BRAND.soft },
   threadPane: { width: 330, borderRightWidth: 1, borderRightColor: BRAND.line, padding: 16, backgroundColor: BRAND.white },
@@ -825,14 +904,14 @@ const styles = StyleSheet.create({
   menuRowLast: { borderBottomWidth: 0 },
   menuText: { color: BRAND.ink, fontWeight: '700', fontSize: 12 },
   chevron: { color: BRAND.subtle, fontSize: 20 },
-  bottomNav: { backgroundColor: BRAND.white, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: BRAND.line, paddingHorizontal: 8, paddingTop: 7, paddingBottom: Platform.OS === 'ios' ? 17 : 9, flexDirection: 'row' },
-  navButton: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 47, gap: 2 },
+  bottomNav: { backgroundColor: BRAND.white, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: BRAND.line, paddingHorizontal: 8, paddingTop: 6, paddingBottom: 6, flexDirection: 'row' },
+  navButton: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 52, gap: 2 },
   navIconWrap: { width: 29, height: 29, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   navIconActive: { backgroundColor: BRAND.purpleSoft },
   navIconCreate: { width: 43, height: 43, borderRadius: 22, backgroundColor: BRAND.purple, marginTop: -16, shadowColor: '#6D4AFF', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.24, shadowRadius: 8, elevation: 5 },
   navIcon: { color: BRAND.muted, fontWeight: '900', fontSize: 17 },
   navIconCreateText: { color: BRAND.white, fontSize: 24 },
-  navLabel: { color: BRAND.muted, fontSize: 9, fontWeight: '800' },
-  navLabelActive: { color: BRAND.purple },
+  navLabel: { color: BRAND.muted, fontSize: 12, fontWeight: '800' },
+  navLabelActive: { color: BRAND.purpleText },
   pressed: { opacity: 0.72 },
 });

@@ -234,9 +234,10 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
         {profile.bio ? <Text style={styles.passportBio}>{profile.bio}</Text> : null}
       </View>
     </View> : null}
-    {!session ? <View style={styles.welcome}><View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: '#252354' }]} /><View pointerEvents="none" style={styles.welcomeAura} /><View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(17,22,47,0.35)' }]} /><View style={{ zIndex: 1 }}><StuoraMark size={58} /></View><Text style={styles.welcomeTitle}>Stuora</Text><Text style={styles.welcomeSubtitle}>Student life, all in one place.</Text></View> : null}
+    {/* A small brand row keeps the sign-in form on the first screen of a phone. */}
+    {!session ? <View style={styles.welcome}><StuoraMark size={36} /><Text style={styles.welcomeSubtitle}>Student life, all in one place.</Text></View> : null}
     <Text accessibilityRole="header" style={styles.heading}>{session ? 'Your Stuora Passport' : forgot ? 'Reset your password' : signup ? 'Create your Stuora account' : 'Welcome to Stuora'}</Text>
-    <Text style={styles.description}>{session ? 'Your profile is saved to your account and available across devices.' : forgot ? 'Enter your account email. We will send a secure recovery link if an account exists.' : 'Sign in with your GISMA student email. Core student features are free.'}</Text>
+    <Text style={styles.description}>{session ? 'Saved to your account and used on every device.' : forgot ? 'Enter your account email. We will send a secure recovery link if an account exists.' : 'Sign in with your GISMA student email. Core student features are free.'}</Text>
     {(issue || error) ? <Text accessibilityRole="alert" style={styles.error}>{issue || error}</Text> : null}
     {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
     {!session ? <>
@@ -263,7 +264,8 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       </>}
     </> : <>
       <Text style={styles.description}>{session.user.email}</Text>
-      <Text style={styles.trust}>{studentAccessLabel(session, profile?.student_status)}</Text>
+      {/* The access line already sits in the profile header once a profile exists. */}
+      {!profile ? <Text style={styles.trust}>{studentAccessLabel(session, null)}</Text> : null}
       {legacyDiscovery ? (
         <View style={styles.banner} testID="legacy-discovery-banner">
           <Text style={styles.bannerText}>Your profile was set to appear in the student directory before Stuora asked for your confirmation. It is hidden until you choose.</Text>
@@ -274,22 +276,23 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
         </View>
       ) : null}
       {profileLoading ? <ActivityIndicator /> : error ? button('Retry profile', reloadProfile) : <>
-        <Text style={styles.label}>{profile ? 'Edit your profile' : 'Build your profile'}</Text>
+        <Text style={styles.sectionLabel}>{profile ? 'Edit your profile' : 'Build your profile'}</Text>
         <Text style={styles.label}>Display name</Text>
         <TextInput accessibilityLabel="Display name" maxLength={80} value={name} onChangeText={setName} editable={!busy} style={styles.input} />
         <Text style={styles.label}>City</Text>
         <TextInput accessibilityLabel="City" placeholder="Enter your actual city" maxLength={120} value={city} onChangeText={setCity} editable={!busy} style={styles.input} />
         <Text style={styles.label}>Bio (optional)</Text>
         <TextInput accessibilityLabel="Bio" maxLength={600} multiline value={bio} onChangeText={setBio} editable={!busy} style={[styles.input, styles.bio]} />
-        <Pressable accessibilityRole="switch" aria-checked={discoverable} accessibilityState={{ checked: discoverable, disabled: busy }} accessibilityLabel="Profile discoverable" disabled={busy} onPress={() => setDiscoverable(v => !v)}><Text style={styles.link}>{discoverable ? '✓' : '○'} Let signed-in students discover my profile</Text></Pressable>
+        <Pressable accessibilityRole="switch" aria-checked={discoverable} accessibilityState={{ checked: discoverable, disabled: busy }} accessibilityLabel="Profile discoverable" disabled={busy} onPress={() => setDiscoverable(v => !v)} style={styles.switchRow}><View style={[styles.switchTrack, discoverable && styles.switchTrackOn]}><View style={[styles.switchThumb, discoverable && styles.switchThumbOn]} /></View><Text style={styles.switchText}>Let signed-in students discover my profile</Text></Pressable>
         <Text style={styles.description}>Your profile is private by default. Only enable discovery if you want signed-in students to see your display name, city and bio. Your email is never shown in the directory.</Text>
         {button(profile ? 'Save profile' : 'Create profile', () => void save())}
       </>}
-      {button('Sign out', () => void logout())}
       <ModerationNotices userId={session.user.id} />
       {isModerator ? <ModerationQueue /> : null}
       {isModerator ? <ActivityReviewQueue /> : null}
       <AccountDataControls />
+      {/* Sign out is a plain row, apart from Save, so it is not pressed by mistake. */}
+      <Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={busy} onPress={() => void logout()} style={({ pressed }) => [styles.signOut, busy && styles.disabled, pressed && styles.pressed]}><Text style={styles.signOutText}>Sign out</Text></Pressable>
     </>}
     {onLegal ? <LegalLinks onNavigate={onLegal} /> : null}
   </View>;
@@ -301,15 +304,23 @@ const styles = StyleSheet.create({
   passportInitial: { fontSize: 34, fontWeight: '900', color: '#FFFFFF' },
   passportInfo: { flex: 1, gap: 6 },
   passportName: { fontSize: 21, fontWeight: '900', color: '#11162F' },
-  passportMeta: { fontSize: 12, color: '#555C72', fontWeight: '600' },
-  passportBio: { fontSize: 12, lineHeight: 19, color: '#252B4A' },
-  welcome: { minHeight: 215, borderRadius: 18, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: '#11162F' },
-  welcomeAura: { position: 'absolute', width: 190, height: 190, top: -85, right: -30, backgroundColor: '#6359B4', opacity: 0.45, borderRadius: 100 },
-  welcomeTitle: { color: '#FFFFFF', fontSize: 30, fontWeight: '900' },
-  welcomeSubtitle: { color: '#FFFFFF', fontSize: 14 },
+  passportMeta: { fontSize: 13, lineHeight: 19, color: '#555C72', fontWeight: '600' },
+  passportBio: { fontSize: 14, lineHeight: 20, color: '#252B4A' },
+  welcome: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  welcomeSubtitle: { color: '#555C72', fontSize: 14, fontWeight: '700' },
+  sectionLabel: { color: '#11162F', fontWeight: '900', fontSize: 17, marginTop: 6 },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
+  switchTrack: { width: 46, height: 28, borderRadius: 14, backgroundColor: '#D5D7E2', padding: 3, justifyContent: 'center' },
+  switchTrackOn: { backgroundColor: '#7048FF' },
+  switchThumb: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#FFFFFF' },
+  switchThumbOn: { alignSelf: 'flex-end' },
+  switchText: { flex: 1, color: '#11162F', fontSize: 15, fontWeight: '600' },
+  signOut: { minHeight: 48, justifyContent: 'center', borderTopWidth: 1, borderTopColor: '#E9EAF1', marginTop: 4 },
+  signOutText: { color: '#B42318', fontSize: 15, fontWeight: '800' },
+  pressed: { opacity: 0.72 },
   card: { padding: 24, backgroundColor: '#fff', borderRadius: 20, borderWidth: 1, borderColor: '#E9EAF1', gap: 12 },
   heading: { color: '#11162F', fontSize: 24, fontWeight: '800' },
-  description: { color: '#555C72', fontSize: 13, lineHeight: 20 },
+  description: { color: '#555C72', fontSize: 14, lineHeight: 20 },
   check: { minHeight: 44, justifyContent: 'center' },
   checkText: { color: '#11162F', fontSize: 14 },
   banner: { backgroundColor: '#FFF4D6', borderRadius: 14, padding: 14, gap: 10 },
@@ -322,9 +333,9 @@ const styles = StyleSheet.create({
   label: { color: '#11162F', fontWeight: '700' },
   input: { backgroundColor: '#F7F7FB', borderColor: '#E9EAF1', borderWidth: 1, borderRadius: 12, padding: 14, color: '#11162F', fontSize: 16 },
   bio: { minHeight: 90, textAlignVertical: 'top' },
-  button: { backgroundColor: '#7048FF', padding: 15, borderRadius: 12, alignItems: 'center' },
-  buttonText: { color: '#fff', fontWeight: '800' }, disabled: { opacity: 0.45 },
-  link: { color: '#7048FF', paddingVertical: 8, fontWeight: '700' },
+  button: { backgroundColor: '#7048FF', minHeight: 48, paddingHorizontal: 15, justifyContent: 'center', borderRadius: 12, alignItems: 'center' },
+  buttonText: { color: '#fff', fontWeight: '800', fontSize: 15 }, disabled: { opacity: 0.45 },
+  link: { color: '#5B34E6', minHeight: 44, textAlignVertical: 'center', paddingVertical: 12, fontWeight: '700', fontSize: 14 },
   error: { color: '#B42318', lineHeight: 20 }, notice: { color: '#167348', lineHeight: 20 },
   trust: { color: '#252B4A', fontSize: 13, lineHeight: 20 },
 });

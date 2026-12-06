@@ -144,9 +144,9 @@ test('private inbox clears an unsent draft on thread switch and does not mislabe
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
   await page.goto('/?stuora=messages');
-  await page.getByRole('button', { name: 'Open conversation Listing: Room near campus' }).click();
+  await openThread(page, 'Listing: Room near campus');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Draft for one recipient only');
-  await page.getByRole('button', { name: 'Open conversation Listing: Marketplace desk' }).click();
+  await openThread(page, 'Listing: Marketplace desk');
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
   failMessages = true;
@@ -183,14 +183,21 @@ test('a delayed send completion never clears a newly selected conversation draft
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
   await page.goto('/?stuora=messages');
-  await page.getByRole('button', { name: 'Open conversation Listing: Room near campus' }).click();
+  await openThread(page, 'Listing: Room near campus');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Message sent to the first listing');
   await page.getByRole('button', { name: 'Send message', exact: true }).click();
   await requested;
-  await page.getByRole('button', { name: 'Open conversation Listing: Other student item' }).click();
+  await openThread(page, 'Listing: Other student item');
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Private new draft to second student');
   release();
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Private new draft to second student');
   await expect(page.getByText('Could not send your message. Your text is preserved; check your connection and retry.')).toHaveCount(0);
 });
+
+// Phones show the conversation list and one conversation as separate screens.
+async function openThread(page: Page, title: string) {
+  const back = page.getByRole('button', { name: 'Back to conversations' });
+  if (await back.count()) await back.click();
+  await page.getByRole('button', { name: `Open conversation ${title}` }).click();
+}

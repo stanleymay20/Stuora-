@@ -421,7 +421,7 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
     <View style={styles.topRow}>
       <View style={styles.intro}>
         <Text style={styles.title}>Student Groups</Text>
-        <Text style={styles.muted}>Create a public community, find your people and discuss shared interests. No invented groups.</Text>
+        <Text style={styles.muted}>Start a public group, find your people and talk about what you share.</Text>
       </View>
       <Action name="Create a group" onPress={openCreate} />
     </View>
@@ -591,7 +591,7 @@ const styles = StyleSheet.create({
   intro: { flex: 1, minWidth: 200, gap: 5 },
   title: { color: '#11162F', fontSize: 24, fontWeight: '900' },
   subtitle: { color: '#11162F', fontSize: 17, fontWeight: '900' },
-  muted: { color: '#737B90', fontSize: 12, lineHeight: 19 },
+  muted: { color: '#555C72', fontSize: 13, lineHeight: 19 },
   meta: { color: '#7048FF', fontSize: 12, fontWeight: '800' },
   body: { color: '#252B4A', fontSize: 14, lineHeight: 21 },
   panel: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E9EAF1', borderRadius: 20, padding: 19, gap: 14 },
@@ -601,14 +601,14 @@ const styles = StyleSheet.create({
   linkText: { color: '#7048FF', fontSize: 12, fontWeight: '900' },
   field: { flexGrow: 1, gap: 6 },
   fieldLabel: { fontSize: 12, color: '#252B4A', fontWeight: '800' },
-  input: { borderWidth: 1, borderColor: '#D9DAE6', borderRadius: 12, backgroundColor: '#FAFAFD', color: '#11162F', padding: 12, minHeight: 46, fontSize: 14 },
+  input: { borderWidth: 1, borderColor: '#D9DAE6', borderRadius: 12, backgroundColor: '#FAFAFD', color: '#11162F', padding: 12, minHeight: 48, fontSize: 15 },
   multiline: { minHeight: 80, textAlignVertical: 'top' },
   topics: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
-  topic: { borderWidth: 1, borderColor: '#E5E2F5', backgroundColor: '#F6F6FB', borderRadius: 999, paddingHorizontal: 12, paddingVertical: 8 },
+  topic: { borderWidth: 1, borderColor: '#E5E2F5', backgroundColor: '#F6F6FB', borderRadius: 999, paddingHorizontal: 14, minHeight: 44, minWidth: 44, justifyContent: 'center' },
   topicActive: { borderColor: '#7048FF', backgroundColor: '#EEE9FF' },
   topicText: { color: '#555C72', fontSize: 12, fontWeight: '800' },
   topicSelectedText: { color: '#7048FF', fontSize: 12, fontWeight: '900' },
-  action: { minHeight: 40, backgroundColor: '#7048FF', borderRadius: 11, alignSelf: 'flex-start', paddingHorizontal: 15, paddingVertical: 11, justifyContent: 'center' },
+  action: { minHeight: 44, backgroundColor: '#7048FF', borderRadius: 11, alignSelf: 'flex-start', paddingHorizontal: 15, paddingVertical: 11, justifyContent: 'center' },
   actionSecondary: { backgroundColor: '#EEE9FF' },
   actionText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
   actionSecondaryText: { color: '#7048FF' },

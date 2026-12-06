@@ -3,7 +3,7 @@ import * as ExpoCrypto from 'expo-crypto';
 import { installNativePkceCrypto } from '../account/nativePkceCrypto';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
-import { createClient, processLock } from '@supabase/supabase-js';
+import { createClient } from '@supabase/supabase-js';
 import type { Database } from './database.types';
 import { validateBackendConfig } from './config';
 
@@ -31,6 +31,7 @@ export const supabase = createClient<Database>(url, key, {
     // Gen-3 audit: PKCE binds every email link to the device that requested it
     // (prevents login CSRF via an attacker's implicit-flow #access_token link).
     flowType: 'pkce',
-    lock: processLock,
+    // No custom lock: supabase-js 2.117 coordinates refreshes itself and warns
+    // on every start when a lock is passed.
   },
 });

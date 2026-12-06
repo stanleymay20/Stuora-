@@ -25,7 +25,7 @@ const s = StyleSheet.create({
   panel: { backgroundColor: '#FFFFFF', padding: 22, borderRadius: 18, borderWidth: 1, borderColor: '#E9EAF1', gap: 12, alignItems: 'flex-start' },
   title: { color: '#11162F', fontSize: 18, fontWeight: '800' },
   body: { color: '#454B68', fontSize: 14, lineHeight: 21, maxWidth: 560 },
-  button: { backgroundColor: '#4930BB', borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 },
+  button: { backgroundColor: '#4930BB', borderRadius: 12, paddingHorizontal: 16, minHeight: 48, justifyContent: 'center' },
   pressed: { opacity: 0.85 },
   buttonText: { color: '#FFFFFF', fontWeight: '800' },
 });

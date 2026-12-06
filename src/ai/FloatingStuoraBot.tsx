@@ -100,6 +100,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11, paddingVertical: 5, marginTop: -2,
     borderWidth: 2, borderColor: '#FFFFFF',
   },
-  captionText: { color: '#FFFFFF', fontSize: 11, fontWeight: '900' },
-  beta: { marginTop: 3, fontSize: 8, letterSpacing: 0.7, color: '#493B7B', fontWeight: '800' },
+  captionText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+  beta: { marginTop: 3, fontSize: 11, letterSpacing: 0.5, color: '#493B7B', fontWeight: '800' },
 });

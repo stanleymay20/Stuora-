@@ -25,6 +25,11 @@ const paths: Record<string, string> = {
   arrow: 'M5 12H19M13 6L19 12L13 18',
   close: 'M5 5L19 19M19 5L5 19',
   send: 'M3 11L21 3L13 21L10 14L3 11ZM10 14L21 3',
+  uni: 'M2 9L12 4L22 9L12 14L2 9ZM6 11V16C6 17.5 9 19 12 19C15 19 18 17.5 18 16V11M22 9V14',
+  life: 'M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3ZM15.5 8.5L13.5 13.5L8.5 15.5L10.5 10.5L15.5 8.5Z',
+  business: 'M4 8H20V19H4V8ZM9 8V6A2 2 0 0 1 11 4H13A2 2 0 0 1 15 6V8M4 13H20',
+  back: 'M15 5L8 12L15 19',
+  filter: 'M4 6H20M7 12H17M10 18H14',
 };
 export function Icon({ name, size = 22, color = '#555C72' }: { name: string; size?: number; color?: string }) {
   const key = name.toLowerCase();

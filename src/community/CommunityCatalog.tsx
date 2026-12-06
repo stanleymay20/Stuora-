@@ -127,9 +127,9 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
     return () => { clearTimeout(timeout); ac.abort(); };
   }, [category, search, city, pages, revision]);
 
-  const action = (name: string, handler: () => void) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={handler} style={styles.action}>
-      <Text style={styles.actionText}>{name}</Text>
+  const action = (name: string, handler: () => void, variant: 'primary' | 'secondary' | 'quiet' = 'primary') => (
+    <Pressable accessibilityRole="button" accessibilityLabel={name} onPress={handler} style={({ pressed }) => [styles.action, variant === 'secondary' && styles.actionSecondary, variant === 'quiet' && styles.actionQuiet, pressed && styles.pressed]}>
+      <Text style={[styles.actionText, variant === 'secondary' && styles.actionTextSecondary, variant === 'quiet' && styles.actionTextQuiet]}>{name}</Text>
     </Pressable>
   );
   const active = !busy && !error ? entries.find(entry => entry.id === selected) : undefined;
@@ -149,7 +149,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   );
 
   if (active) return <View style={styles.panel}>
-    {action(`Back to ${category}`, () => setSelected(null))}
+    {action(`Back to ${category}`, () => setSelected(null), 'quiet')}
     <Text style={styles.title}>{active.title}</Text>
     <ReviewNotice review={active.review} />
     <Text style={styles.detailMeta}>{active.city}</Text>
@@ -171,12 +171,11 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
       </Pressable>
       {plannerError ? <Text accessibilityRole="alert">The journey planner could not open. Try again.</Text> : null}
     </View> : null}
-    <View style={styles.info}>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>Find {category.toLowerCase()}</Text>
-      <Text style={styles.muted}>The city and search filters apply to both community and external results. External sources require a city.</Text>
-      <TextInput value={cityInput} onChangeText={setCity} accessibilityLabel="Filter listings by city" placeholder="Filter by city" placeholderTextColor="#646B80" style={styles.cityInput} />
-      {cityInput.trim() ? action('Clear city filter', () => setCity('')) : null}
-      {action('Refresh listings', () => setRevision(v => v + 1))}
+    {/* One compact city row; it starts from the city chosen in the top bar. */}
+    <View style={styles.filterRow}>
+      <TextInput value={cityInput} onChangeText={setCity} accessibilityLabel="Filter listings by city" placeholder="City (needed for partner results)" placeholderTextColor="#646B80" style={styles.cityInput} />
+      {cityInput.trim() ? action('Clear city filter', () => setCity(''), 'quiet') : null}
+      {action('Refresh listings', () => setRevision(v => v + 1), 'quiet')}
     </View>
     {category !== 'Trips' ? features.externalFeeds
       ? <ExternalFeed kind={category === 'Jobs' ? 'jobs' : 'events'} city={city.trim()} search={search} refreshKey={revision} />
@@ -188,14 +187,14 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
     {busy ? <ActivityIndicator accessibilityLabel={`Loading ${category.toLowerCase()}`} />
       : error ? <View style={styles.panel}>
         <Text accessibilityRole="alert">Could not load {category.toLowerCase()} from Stuora. Check your connection and retry.</Text>
-        {action('Retry listings', () => setRevision(v => v + 1))}
+        {action('Retry listings', () => setRevision(v => v + 1), 'secondary')}
       </View>
       : !entries.length ? <View style={styles.empty}>
       <EditorialImage kind={category} style={styles.emptyPhoto} label={`Illustration for student-posted ${category.toLowerCase()}`} />
       <Text style={styles.sectionTitle}>No student-posted {category.toLowerCase()} found.</Text>
       <Text style={styles.muted}>{search.trim() || city.trim() ? 'No community listings match these filters. External results are shown separately above.' : 'Approved community listings will appear here. External results are shown separately above when available.'}</Text>
-      {cityInput.trim() ? action('Show all community cities', () => setCity('')) : null}
-      {action('Browse Housing instead', onHousing)}
+      {cityInput.trim() ? action('Show all community cities', () => setCity(''), 'secondary') : null}
+      {action('Browse Housing instead', onHousing, 'quiet')}
     </View> : <View style={styles.grid}>{entries.map(item =>
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${item.title}`} key={item.id}
         onPress={() => setSelected(item.id)} style={styles.card}>
@@ -206,7 +205,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
         <Text numberOfLines={2} style={styles.muted}>{item.description}</Text>
         <Text style={styles.link}>View details →</Text>
       </Pressable>)}</View>}
-    {!busy && !error && more ? action('Load more listings', () => setPages(v => v + 1)) : null}
+    {!busy && !error && more ? action('Load more listings', () => setPages(v => v + 1), 'secondary') : null}
   </View>;
 }
 
@@ -215,7 +214,8 @@ const styles = StyleSheet.create({
   reviewNotice: { alignSelf: 'flex-start', color: '#5B3A00', backgroundColor: '#FFF4D6', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12, fontWeight: '700' },
   panel: { backgroundColor: '#FFFFFF', padding: 22, borderRadius: 18, borderWidth: 1, borderColor: '#E9EAF1', gap: 12 },
   info: { backgroundColor: '#FFFFFF', padding: 17, borderRadius: 18, borderWidth: 1, borderColor: '#E9EAF1', gap: 10, alignItems: 'flex-start' },
-  cityInput: { width: '100%', maxWidth: 320, borderRadius: 12, borderWidth: 1, borderColor: '#DDDDEA', paddingHorizontal: 13, paddingVertical: 11, backgroundColor: '#FFFFFF', color: '#11162F' },
+  filterRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
+  cityInput: { flexGrow: 1, flexBasis: 200, maxWidth: 360, minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: '#D5D7E2', paddingHorizontal: 13, backgroundColor: '#FFFFFF', color: '#11162F', fontSize: 15 },
   empty: { padding: 25, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E9EAF1', borderRadius: 18, alignItems: 'center', gap: 12 },
   emptyPhoto: { width: 222, height: 110, borderRadius: 16, backgroundColor: '#F4F1FF' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
@@ -223,11 +223,16 @@ const styles = StyleSheet.create({
   title: { color: '#11162F', fontSize: 18, fontWeight: '900' },
   sectionTitle: { color: '#11162F', fontSize: 16, fontWeight: '900' },
   description: { color: '#252B4A', fontSize: 14, lineHeight: 22 },
-  detailMeta: { color: '#646A80', fontSize: 12, fontWeight: '600', lineHeight: 18 },
+  detailMeta: { color: '#555C72', fontSize: 13, fontWeight: '600', lineHeight: 19 },
   meta: { gap: 4 },
-  muted: { color: '#757D91', fontSize: 12, lineHeight: 18, textAlign: 'center' },
+  muted: { color: '#555C72', fontSize: 13, lineHeight: 19, textAlign: 'center' },
   disclosure: { color: '#6245B1', fontSize: 12, backgroundColor: '#F1EDFF', borderRadius: 10, padding: 12, lineHeight: 18 },
-  action: { backgroundColor: '#7048FF', minHeight: 44, borderRadius: 10, paddingVertical: 10, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
-  actionText: { color: '#FFFFFF', fontWeight: '800', fontSize: 12 },
-  link: { color: '#7048FF', fontWeight: '800', fontSize: 12 },
+  action: { backgroundColor: '#7048FF', minHeight: 44, borderRadius: 12, paddingVertical: 10, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
+  actionSecondary: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D5D7E2' },
+  actionQuiet: { backgroundColor: 'transparent', paddingHorizontal: 8 },
+  actionText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
+  actionTextSecondary: { color: '#11162F' },
+  actionTextQuiet: { color: '#5B34E6' },
+  pressed: { opacity: 0.72 },
+  link: { color: '#5B34E6', fontWeight: '800', fontSize: 14 },
 });

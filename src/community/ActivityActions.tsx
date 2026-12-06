@@ -119,6 +119,6 @@ export function ActivityResponse({ id, owner, category, onSignIn, onClosed }: {
   </View>;
 }
 const styles = StyleSheet.create({
-  panel:{gap:10}, field:{backgroundColor:'white',borderWidth:1,borderColor:'#AAAABA',borderRadius:8,padding:10},
-  button:{alignSelf:'flex-start',backgroundColor:'#4930BB',borderRadius:10,padding:12},label:{color:'white',fontWeight:'700'},
+  panel:{gap:10}, field:{backgroundColor:'white',borderWidth:1,borderColor:'#AAAABA',borderRadius:8,padding:10,minHeight:48,fontSize:15},
+  button:{alignSelf:'flex-start',backgroundColor:'#4930BB',borderRadius:10,paddingHorizontal:14,minHeight:44,justifyContent:'center'},label:{color:'white',fontWeight:'700'},
 });
