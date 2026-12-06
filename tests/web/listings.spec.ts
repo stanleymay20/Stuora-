@@ -150,7 +150,7 @@ for (const category of ['Housing', 'Marketplace']) for (const closure of ['archi
     await expect(second.getByText(`No ${category.toLowerCase()} listings found.`)).toBeVisible();
     await page.getByRole('button', { name: 'My listings', exact: true }).click();
     await page.getByRole('button', { name: `View ${category} edited` }).click();
-    await expect(page.getByText('Aachen · closed')).toBeVisible();
+    await expect(page.getByText('Aachen · No longer available')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Edit listing', exact: true })).toHaveCount(0);
     await secondContext.close();
   });
@@ -301,6 +301,8 @@ for (const category of ['Housing', 'Marketplace'] as const) {
     });
     await page.goto('/');
     await page.getByRole('button', { name: `Browse ${category}`, exact: true }).click();
+    // Phones keep the filters behind one Filters button.
+    if (test.info().project.name === 'mobile-web') await page.getByRole('button', { name: 'Show filters' }).click();
     await expect(page.getByRole('textbox', { name: 'Filter listings by city' })).toBeVisible();
     await expect(page.getByRole('textbox', { name: 'Maximum listing price (EUR)' })).toBeVisible();
     await page.getByRole('textbox', { name: 'Filter listings by city' }).fill('Potsdam');
@@ -360,11 +362,16 @@ test('messaging a real listing opens the exact returned conversation and never a
   await page.getByRole('button', { name: 'View A real room from another member' }).click();
   await expect(page.getByRole('button', { name: 'Message owner' })).toBeVisible();
   await page.getByRole('button', { name: 'Message owner' }).click();
-  await expect(page.getByRole('button', { name: 'Open conversation Listing: A real room from another member' })).toBeVisible();
   await expect.poll(() => requestedMessages).toBe('eq.' + targetId);
   expect(requestedListing).toBe(listingId);
-  await expect(page.getByText('Older unrelated conversation', { exact: true })).toBeVisible();
   await expect(page.getByText('No messages yet. Say hello.', { exact: true })).toBeVisible();
+  // Phones open the handed-off conversation full screen; its list is one step back.
+  if (test.info().project.name === 'mobile-web') {
+    await expect(page.getByText('Listing: A real room from another member', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to conversations' }).click();
+  }
+  await expect(page.getByRole('button', { name: 'Open conversation Listing: A real room from another member' })).toBeVisible();
+  await expect(page.getByText('Older unrelated conversation', { exact: true })).toBeVisible();
 });
 
 test('message handoff fails closed if returned conversation is not accessible to the signed-in member', async ({ page }) => {

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { useAuth } from '../account/AuthProvider';
 import { catalogueAccess } from '../account/studentAccess';
@@ -76,12 +76,12 @@ async function searchStuora(prompt: string, signal: AbortSignal, preferredCity =
   };
 }
 
-function Action({ title, onPress, subtle = false, disabled = false }: {
-  title: string; onPress: () => void; subtle?: boolean; disabled?: boolean;
+function Action({ title, label, onPress, subtle = false, disabled = false }: {
+  title: string; label?: string; onPress: () => void; subtle?: boolean; disabled?: boolean;
 }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.action, subtle && styles.subtle, disabled && styles.disabled, pressed && styles.pressed]}>
-    <Text style={[styles.actionText, subtle && styles.subtleText]}>{title}</Text>
+    style={({ pressed }) => [styles.action, subtle && styles.subtle, disabled && (subtle ? styles.disabled : styles.actionDisabled), pressed && styles.pressed]}>
+    <Text style={[styles.actionText, subtle && styles.subtleText, disabled && !subtle && styles.actionDisabledText]}>{label ?? title}</Text>
   </Pressable>;
 }
 
@@ -158,14 +158,15 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
         style={styles.desktopBackdropButton}
       /> : null}
       <SafeAreaView testID="stuora-bot-panel" style={[styles.safeArea, desktop && styles.desktopPanel]}>
+      <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
         <Image source={require('../../assets/stuora-bot.webp')} style={styles.avatar}
           accessibilityLabel="Stuora Bot smiling robot mascot" />
         <View style={styles.headerCopy}>
           <Text style={styles.title}>Stuora Bot</Text>
-          <Text style={styles.eyebrow}>Connected search beta · Read-only</Text>
+          <Text style={styles.eyebrow}>Search beta · Read-only</Text>
         </View>
-        <Action title="Close Stuora Bot" subtle onPress={onClose} />
+        <Action title="Close Stuora Bot" label="Close" subtle onPress={onClose} />
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body} style={styles.scroll}>
         <Text style={styles.welcome}>{botWelcome()}</Text>
@@ -191,11 +192,12 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
           : 'Stuora Bot currently searches real public data. It does not use generative AI, cannot see private messages, and never publishes, applies or makes purchases.'}</Text>
       </ScrollView>
       <View style={styles.composer}>
-        <TextInput accessibilityLabel="Ask Stuora Bot" value={input} onChangeText={setInput}
+        <TextInput accessibilityLabel="Ask Stuora Bot" value={input} onChangeText={value => { setInput(value); if (failure) setFailure(''); }}
           placeholder="Ask about housing, jobs or groups…" placeholderTextColor="#646B80"
           maxLength={200} style={styles.input} multiline />
-        <Action title="Ask Stuora Bot" onPress={() => void submit()} disabled={busy || !input.trim()} />
+        <Action title="Ask Stuora Bot" label="Ask" onPress={() => void submit()} disabled={busy || !input.trim()} />
       </View>
+      </KeyboardAvoidingView>
       </SafeAreaView>
     </View>
   </Modal>;
@@ -208,6 +210,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(17,22,47,0.24)',
   },
   safeArea: { flex: 1, backgroundColor: '#F8F8FC' },
+  keyboard: { flex: 1, minHeight: 0 },
   desktopBackdropButton: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 0 },
   desktopPanel: {
     position: 'relative', zIndex: 1, flex: 1, minHeight: 0,
@@ -221,29 +224,31 @@ const styles = StyleSheet.create({
   avatar: { width: 49, height: 49, borderRadius: 16, backgroundColor: '#EEE9FF' },
   headerCopy: { flex: 1, minWidth: 60, gap: 2 },
   title: { fontSize: 20, fontWeight: '900', color: '#11162F' },
-  eyebrow: { fontSize: 10, color: '#555C72' },
-  source: { fontSize: 11, color: '#555C72', fontWeight: '700' },
+  eyebrow: { fontSize: 13, color: '#555C72' },
+  source: { fontSize: 12, color: '#555C72', fontWeight: '700' },
   scroll: { flex: 1 },
   body: { width: '100%', maxWidth: 750, alignSelf: 'center', padding: 16, paddingBottom: 40, gap: 15 },
   welcome: { color: '#252B4A', fontSize: 14, lineHeight: 22, padding: 14, borderRadius: 15, backgroundColor: '#EEE9FF' },
   suggestionBox: { gap: 8, paddingVertical: 8 },
   sectionTitle: { fontSize: 15, color: '#11162F', fontWeight: '900' },
   exchange: { gap: 10, padding: 15, backgroundColor: '#FFFFFF', borderRadius: 17, borderWidth: 1, borderColor: '#E8E8F1' },
-  question: { color: '#7048FF', fontWeight: '900', fontSize: 14 },
-  answer: { color: '#252B4A', lineHeight: 21, fontSize: 13 },
-  result: { backgroundColor: '#FAFAFD', borderRadius: 12, padding: 12, gap: 4 },
-  resultTitle: { fontWeight: '900', color: '#11162F', fontSize: 13 },
-  resultDescription: { color: '#555C72', fontSize: 12, lineHeight: 18 },
-  disclaimer: { color: '#555C72', fontSize: 12, lineHeight: 19 },
-  composer: { borderTopWidth: 1, borderTopColor: '#E8E8F1', backgroundColor: '#FFFFFF', padding: 12, gap: 9 },
-  input: { width: '100%', minHeight: 47, maxHeight: 94, borderRadius: 13, borderWidth: 1,
-    borderColor: '#DEDEE9', backgroundColor: '#FFFFFF', padding: 11, color: '#11162F', fontSize: 14 },
-  action: { minHeight: 43, borderRadius: 11, backgroundColor: '#7048FF', paddingVertical: 11, paddingHorizontal: 14,
+  question: { color: '#5B34E6', fontWeight: '900', fontSize: 14 },
+  answer: { color: '#252B4A', lineHeight: 22, fontSize: 15 },
+  result: { backgroundColor: '#FAFAFD', borderRadius: 12, padding: 12, gap: 4, minHeight: 48 },
+  resultTitle: { fontWeight: '900', color: '#11162F', fontSize: 15 },
+  resultDescription: { color: '#555C72', fontSize: 13, lineHeight: 19 },
+  disclaimer: { color: '#555C72', fontSize: 13, lineHeight: 19 },
+  composer: { borderTopWidth: 1, borderTopColor: '#E8E8F1', backgroundColor: '#FFFFFF', padding: 12, gap: 9, flexDirection: 'row', alignItems: 'flex-end' },
+  input: { flex: 1, minHeight: 48, maxHeight: 94, borderRadius: 13, borderWidth: 1,
+    borderColor: '#DEDEE9', backgroundColor: '#FFFFFF', padding: 11, color: '#11162F', fontSize: 15 },
+  action: { minHeight: 48, borderRadius: 11, backgroundColor: '#7048FF', paddingVertical: 11, paddingHorizontal: 14,
     alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
   subtle: { backgroundColor: '#EEE9FF' },
-  actionText: { fontSize: 12, color: '#FFFFFF', fontWeight: '800' },
-  subtleText: { color: '#7048FF' },
+  actionText: { fontSize: 14, color: '#FFFFFF', fontWeight: '800' },
+  subtleText: { color: '#5B34E6' },
   disabled: { opacity: 0.45 },
+  actionDisabled: { backgroundColor: '#E9EAF1' },
+  actionDisabledText: { color: '#555C72' },
   pressed: { opacity: 0.75 },
   error: { color: '#B21F44', fontWeight: '700', fontSize: 12 },
 });

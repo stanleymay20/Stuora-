@@ -41,6 +41,8 @@ async function openMessages(page: Page) {
   await signin(page);
   await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
   await page.goto('/?stuora=messages');
+  // Phones open a conversation from the list first.
+  if (test.info().project.name === 'mobile-web') await page.getByRole('button', { name: /^Open conversation/ }).first().click();
   await expect(page.getByText('Pay the deposit by gift card')).toBeVisible();
 }
 

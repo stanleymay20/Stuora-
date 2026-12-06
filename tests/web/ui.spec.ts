@@ -91,7 +91,9 @@ test('mobile homepage retains a location-neutral hero and four-up responsive dis
   await page.goto('/');
   await expect(page.getByText('STUDENT LIFE, CONNECTED', { exact: true })).toBeVisible();
   await expect(page.getByText('Browse by category', { exact: true })).toBeVisible();
-  await expect(page.getByPlaceholder('Search housing listings…')).toBeVisible();
+  // Signed-out visitors cannot search student listings, so the hero offers sign-in instead.
+  await expect(page.getByPlaceholder('Search housing listings…')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Sign in with your GISMA email' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -261,7 +263,9 @@ test('Housing and Marketplace use one clear discovery toolbar and avoid duplicat
   await backend(page);
   await page.goto('/');
   await page.getByRole('button', { name: 'Browse Housing', exact: true }).click();
-  await expect(page.getByText('Refine your search', { exact: true })).toBeVisible();
+  // One toolbar: All / Mine / Saved, with filters behind a Filters button on phones.
+  await expect(page.getByRole('button', { name: 'My listings' })).toBeVisible();
+  if (test.info().project.name === 'mobile-web') await page.getByRole('button', { name: 'Show filters' }).click();
   await expect(page.getByText('Available listings', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Post housing listing' })).toHaveCount(1);
@@ -277,7 +281,7 @@ test('Housing and Marketplace use one clear discovery toolbar and avoid duplicat
   await page.getByRole('button', { name: 'Clear housing search' }).click();
   await expect(search).toHaveValue('');
   await page.getByRole('button', { name: 'Browse Marketplace', exact: true }).click();
-  await expect(page.getByText('Refine your search', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'My listings' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Post marketplace listing' })).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
@@ -399,7 +403,7 @@ test('responsive UI audit: 320px phone through 1600px desktop preserve usable na
     await expect(page.getByRole('button', { name: 'Browse Housing', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Open Student Savings' })).toBeVisible();
     await expect.poll(async () => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
-    if (width >= 960) {
+    if (width >= 768) {
       await expect(page.getByRole('button', { name: 'Open Home', exact: true })).toBeVisible();
       await expect(page.getByRole('button', { name: 'Create listing', exact: true })).toBeVisible();
     } else {
@@ -430,7 +434,7 @@ test('wide desktop homepage uses the available canvas without hiding controls be
   await expect(page.getByRole('button', { name: 'Browse Housing' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Browse Groups' })).toBeVisible();
   await launcher.click();
-  await expect(page.getByText('Connected search beta · Read-only')).toBeVisible();
+  await expect(page.getByText('Search beta · Read-only')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

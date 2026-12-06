@@ -18,7 +18,7 @@ test('Stuora Bot finds real affordable rooms with backend filters and opens Hous
   });
   await page.goto('/');
   await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
-  await expect(page.getByText('Connected search beta · Read-only')).toBeVisible();
+  await expect(page.getByText('Search beta · Read-only')).toBeVisible();
   // The floating launcher is hidden behind the open modal; only the Bot header mascot remains.
   await expect(page.locator('img[src*="stuora-bot"]')).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Open Stuora Bot' })).toHaveCount(0);
@@ -177,7 +177,7 @@ test('floating Stuora Bot launcher stays above navigation, opens read-only searc
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
   await launcher.click();
-  await expect(page.getByText('Connected search beta · Read-only')).toBeVisible();
+  await expect(page.getByText('Search beta · Read-only')).toBeVisible();
   await expect(launcher).toHaveCount(0);
   await page.getByRole('button', { name: 'Close Stuora Bot' }).click();
   await expect(launcher).toBeVisible();
@@ -216,7 +216,7 @@ test('Stuora Bot 2.0 renders a full transparent vector character without a cropp
   expect(c!.y + c!.height).toBeLessThanOrEqual(l!.y + l!.height + 1);
   // The animated mascot is a child of the unchanged accessible press target.
   await launcher.click();
-  await expect(page.getByText('Connected search beta · Read-only')).toBeVisible();
+  await expect(page.getByText('Search beta · Read-only')).toBeVisible();
 });
 
 test('Stuora Bot 2.0 blinks independently of hover motion when animations are enabled', async ({ page }) => {
@@ -243,7 +243,7 @@ test('desktop assistant is a bounded side panel; mobile remains a full-screen mo
   await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
   const panel = page.getByTestId('stuora-bot-panel');
   await expect(panel).toBeVisible();
-  await expect(page.getByText('Connected search beta · Read-only')).toBeVisible();
+  await expect(page.getByText('Search beta · Read-only')).toBeVisible();
   const bounds = await panel.boundingBox();
   const viewport = page.viewportSize();
   expect(bounds).not.toBeNull(); expect(viewport).not.toBeNull();
@@ -303,5 +303,5 @@ test('small full-body Stuora mascot keeps blinking and click affordance', async 
   expect(box!.height).toBeLessThanOrEqual(150);
   await expect(page.getByTestId('stuora-mascot-eyes')).toBeVisible();
   await launcher.click();
-  await expect(page.getByText('Connected search beta · Read-only')).toBeVisible();
+  await expect(page.getByText('Search beta · Read-only')).toBeVisible();
 });

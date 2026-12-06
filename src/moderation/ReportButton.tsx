@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import type { Database } from '../backend/database.types';
 
@@ -47,7 +47,7 @@ export default function ReportButton({ kind, targetId, label = 'Report', compact
         <Text style={styles.triggerText}>{label}</Text>
       </Pressable>
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
-        <View style={styles.backdrop}>
+        <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.card} accessibilityViewIsModal>
             <Text accessibilityRole="header" style={styles.title}>Report to Stuora</Text>
             {status?.ok ? <Text accessibilityRole="alert" style={styles.ok}>{status.text}</Text> : (
@@ -78,16 +78,16 @@ export default function ReportButton({ kind, targetId, label = 'Report', compact
               ) : null}
             </View>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </>
   );
 }
 
 const styles = StyleSheet.create({
-  trigger: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: '#E9EAF1', backgroundColor: '#FFFFFF' },
+  trigger: { minHeight: 44, paddingHorizontal: 4, justifyContent: 'center', alignSelf: 'flex-start' },
   compact: { minHeight: 44, minWidth: 44, paddingHorizontal: 6, justifyContent: 'center' },
-  triggerText: { color: '#8A1C3A', fontWeight: '800', fontSize: 12 },
+  triggerText: { color: '#8A1C3A', fontWeight: '800', fontSize: 14 },
   pressed: { opacity: 0.7 },
   backdrop: { flex: 1, backgroundColor: 'rgba(17,22,47,0.4)', alignItems: 'center', justifyContent: 'center', padding: 16 },
   card: { width: '100%', maxWidth: 440, backgroundColor: '#FFFFFF', borderRadius: 20, padding: 20, gap: 12 },

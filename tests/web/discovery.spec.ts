@@ -17,6 +17,8 @@ test('People requires login and reads opted-in profile fields with retry and rel
   });
   if (await page.getByText('Explore', { exact: true }).count()) await page.getByText('Explore', { exact: true }).click();
   else await page.getByText('People', { exact: true }).first().click();
+  // Explore shows only the chosen section's categories; People lives under Life.
+  await page.getByRole('button', { name: 'Open Life section' }).click();
   await page.getByRole('button', { name: 'Browse People', exact: true }).click();
   await expect(page.getByText(/Could not load people/)).toBeVisible();
   await page.getByRole('button', { name: 'Retry people' }).click();
@@ -79,6 +81,7 @@ test('People lets members view opt-in public profiles and filter by city without
   });
   // The account helper leaves us on Profile after sign-in. Return to Explore first.
   await page.getByText('Explore', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Open Life section' }).click();
   await page.getByRole('button', { name:'Browse People', exact:true }).click();
   await expect(page.getByRole('button',{name:'View Public member profile'})).toBeVisible();
   await page.getByRole('textbox',{name:'Filter people by city'}).fill('Potsdam');

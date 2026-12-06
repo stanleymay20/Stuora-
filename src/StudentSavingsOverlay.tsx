@@ -50,8 +50,10 @@ export default function StudentSavingsOverlay({ open, onOpenChange }: { open: bo
           <Pressable accessibilityRole="button" onPress={() => setFunding(false)}><Text style={styles.closeText}>Back to savings</Text></Pressable>
           <StudentFunding userId={session.user.id} />
         </> : <>
-        {canBrowse && <Pressable accessibilityRole="button" onPress={() => setFunding(true)}><Text style={styles.closeText}>Browse scholarships and grants</Text></Pressable>}
-        <View style={styles.integrityCard}><Text style={styles.integrityTitle}>Verified partner benefits</Text><Text style={styles.integrityText}>Check eligibility and terms before redeeming with the partner.</Text></View>
+        {/* Scholarships are always available, so they lead; partner offers follow. */}
+        {canBrowse && <Pressable accessibilityRole="button" accessibilityLabel="Browse scholarships and grants" onPress={() => setFunding(true)} style={({ pressed }) => [styles.fundingCard, pressed && styles.pressed]}><Text style={styles.fundingTitle}>Scholarships and grants</Text><Text style={styles.fundingText}>Funding open to international students in Germany →</Text></Pressable>}
+        <Text style={styles.sectionTitle}>Partner discounts</Text>
+        {benefits.length || filter !== 'all' ? <><View style={styles.integrityCard}><Text style={styles.integrityTitle}>Verified partner benefits</Text><Text style={styles.integrityText}>Check eligibility and terms before redeeming with the partner.</Text></View>
         <View style={styles.filterRow}>
           {([['all', 'All offers'], ['subscription', 'Free subscriptions'], ['coupon', 'Coupons']] as const).map(([value, label]) => (
             <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: filter === value }}
@@ -60,11 +62,12 @@ export default function StudentSavingsOverlay({ open, onOpenChange }: { open: bo
               <Text style={styles.filterText}>{label}</Text>
             </Pressable>
           ))}
-        </View>
+        </View></> : null}
         {linkError && <Text accessibilityRole="alert">Could not open the partner link.</Text>}
         {loading ? <ActivityIndicator accessibilityLabel="Loading benefits" /> : issue ? <View><Text accessibilityRole="alert">Could not load benefits. Check your connection and retry.</Text><Pressable accessibilityRole="button" onPress={() => setRevision(v => v + 1)}><Text style={styles.closeText}>Retry benefits</Text></Pressable></View> : <>
-          <Pressable accessibilityRole="button" onPress={() => setRevision(v => v + 1)}><Text style={styles.closeText}>Refresh benefits</Text></Pressable>
-          {!benefits.length ? <Text>No verified benefits available yet.</Text> : benefits.map(benefit => {
+          {!benefits.length ? <Text style={styles.emptyText}>No verified benefits available yet.</Text> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel="Refresh benefits" onPress={() => setRevision(v => v + 1)} style={styles.quiet}><Text style={styles.quietText}>Refresh</Text></Pressable>
+          {benefits.map(benefit => {
             const priced = benefit.original_price_cents !== null && benefit.student_price_cents !== null;
             const saving = priced ? benefit.original_price_cents! - benefit.student_price_cents! : null;
             return <View key={benefit.id} style={styles.benefitCard}><Text style={styles.benefitTitle}>{benefit.title}</Text><Text style={styles.sponsor}>Funded by {benefit.sponsor_name}</Text><Text>{benefit.description}</Text><Text>Verification: verified</Text>
@@ -104,7 +107,13 @@ const styles = StyleSheet.create({
   },
   eyebrow: { color: '#6D4AFF', fontSize: 11, fontWeight: '900', letterSpacing: 1.2 },
   title: { color: '#10162F', fontSize: 24, fontWeight: '900', letterSpacing: -0.6, marginTop: 2 },
-  closeButton: { paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: '#F0F1F5' },
+  closeButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 12, backgroundColor: '#F0F1F5' },
+  fundingCard: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E9EAF1', borderRadius: 16, padding: 16, gap: 4, minHeight: 48 },
+  fundingTitle: { color: '#11162F', fontSize: 17, fontWeight: '900' },
+  fundingText: { color: '#5B34E6', fontSize: 14, fontWeight: '700' },
+  emptyText: { color: '#555C72', fontSize: 14, lineHeight: 20 },
+  quiet: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
+  quietText: { color: '#5B34E6', fontWeight: '800', fontSize: 14 },
   closeText: { color: '#10162F', fontWeight: '800' },
   page: { width: '100%', maxWidth: 860, alignSelf: 'center', padding: 18, paddingBottom: 60, gap: 14 },
   summaryCard: { backgroundColor: '#10162F', borderRadius: 22, padding: 20 },
@@ -115,10 +124,10 @@ const styles = StyleSheet.create({
   integrityTitle: { color: '#0C724A', fontWeight: '900' },
   integrityText: { color: '#45655A', lineHeight: 20, marginTop: 5, fontSize: 13 },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  filterPill: { backgroundColor: '#F0F1F5', borderRadius: 999, paddingHorizontal: 13, paddingVertical: 8, marginRight: 8 },
+  filterPill: { backgroundColor: '#F0F1F5', borderRadius: 999, paddingHorizontal: 14, minHeight: 44, justifyContent: 'center', marginRight: 8 },
   filterPillActive: { backgroundColor: '#EAE5FF' },
-  filterText: { color: '#667085', fontWeight: '800', fontSize: 12 },
-  filterTextActive: { color: '#6D4AFF' },
+  filterText: { color: '#555C72', fontWeight: '800', fontSize: 13 },
+  filterTextActive: { color: '#5B34E6' },
   sectionTitle: { color: '#10162F', fontSize: 19, fontWeight: '900', marginTop: 2 },
   benefitCard: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E8EAF1', borderRadius: 20, padding: 16, gap: 14 },
   benefitTopRow: { flexDirection: 'row', alignItems: 'center', gap: 11 },
