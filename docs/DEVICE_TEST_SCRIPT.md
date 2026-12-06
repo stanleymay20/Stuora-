@@ -49,6 +49,23 @@ Mark each step ✅ / ❌ and write one line for every ❌ (what you saw, a scree
 | 3.4 | Phone (A): open the message, reply | Arrives on the laptop; survives app restart |
 | 3.5 | Phone (A): Report on B's message | "Report sent" confirmation; reporting again says it was already reported |
 
+## 3b. Native layout fixes from PR #54 (4 min)
+
+These cover the 6 Dec 2026 UI/UX audit fixes that browser tests cannot reach.
+Run them on a build of the PR #54 head (or the commit that merges it).
+
+| # | Do | Expect |
+| --- | --- | --- |
+| 3b.1 | iPhone: Messages → open a conversation → tap the message box and type | The box and Send stay above the keyboard; earlier messages scroll |
+| 3b.2 | iPhone: Create → Marketplace → tap the price field, then the last field | Each field stays visible while typing; Publish is reachable after closing the keyboard |
+| 3b.3 | Both: Stuora Bot → tap the question box | The box and Ask stay above the keyboard |
+| 3b.4 | Android: Home → Explore → Housing → open a listing → press Back three times | Listing → Housing list → Home → app closes; never closes from a listing |
+| 3b.5 | Android: Messages → open a conversation → press Back | Returns to the conversation list, not out of the app |
+| 3b.6 | Phone: Messages with two or more conversations | The list fills the screen; a conversation opens full screen with a back arrow |
+| 3b.7 | iPhone with Face ID: look at the tab bar | No extra gap between the tab labels and the home indicator |
+| 3b.8 | Housing list | Prices read e.g. "590 € / month" (German phone) and a free item says "Free"; no "active" or "shared_room" |
+| 3b.9 | Force-quit and reopen three times, then wait 1 hour and reopen | Still signed in each time (PR #54 removed the custom session lock) |
+
 ## 4. Assistant and basics (2 min)
 
 | # | Do | Expect |
