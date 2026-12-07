@@ -22,11 +22,12 @@ function studentAccessLabel(session: Parameters<typeof catalogueAccess>[0], stat
   if (!session?.user.email_confirmed_at) return 'Email not confirmed. Confirm it to use GISMATE.';
   return catalogueAccess(session) === 'student'
     ? 'GISMA email confirmed · Student access active'
-    : 'Not a GISMA student email · Student features are unavailable';
+    : 'Email confirmed · University verification required for student-only features';
 }
 
 export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocument) => void } = {}) {
   const { session, initializing, profile, profileLoading, recoveryMode, error, reloadProfile, finishRecovery } = useAuth();
+  const canEnableDiscovery = catalogueAccess(session) === 'student' && profile?.student_status !== 'rejected';
   const [signup, setSignup] = useState(false);
   const [forgot, setForgot] = useState(false);
   const [email, setEmail] = useState('');
@@ -175,11 +176,11 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     try {
       const query = profile
         ? supabase.from('profiles').update(values).eq('id', session.user.id)
-        : supabase.from('profiles').insert({ id: session.user.id, ...values, is_discoverable: discoverable });
+        : supabase.from('profiles').insert({ id: session.user.id, ...values, is_discoverable: canEnableDiscovery && discoverable });
       const result = await query.select('*').single();
       if (result.error) { setIssue('Your profile could not be saved. Please retry.'); return; }
-      if (profile && discoverable !== consentedDiscovery) {
-        const { error: consentError } = await supabase.rpc('set_profile_discovery', { p_discoverable: discoverable });
+      if (profile && (canEnableDiscovery && discoverable) !== consentedDiscovery) {
+        const { error: consentError } = await supabase.rpc('set_profile_discovery', { p_discoverable: canEnableDiscovery && discoverable });
         if (consentError) { reloadProfile(); setIssue('Your profile was saved, but the discovery setting could not be changed.'); return; }
       }
       reloadProfile();
@@ -270,7 +271,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
         <View style={styles.banner} testID="legacy-discovery-banner">
           <Text style={styles.bannerText}>Your profile was set to appear in the student directory before GISMATE asked for your confirmation. It is hidden until you choose.</Text>
           <View style={styles.bannerActions}>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resolveLegacyDiscovery(true)} style={styles.bannerPrimary}><Text style={styles.bannerPrimaryText}>Show my profile</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy || !canEnableDiscovery} onPress={() => void resolveLegacyDiscovery(true)} style={styles.bannerPrimary}><Text style={styles.bannerPrimaryText}>Show my profile</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resolveLegacyDiscovery(false)} style={styles.bannerSecondary}><Text style={styles.bannerSecondaryText}>Keep it private</Text></Pressable>
           </View>
         </View>
@@ -283,8 +284,8 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
         <TextInput accessibilityLabel="City" placeholder="Enter your actual city" maxLength={120} value={city} onChangeText={setCity} editable={!busy} style={styles.input} />
         <Text style={styles.label}>Bio (optional)</Text>
         <TextInput accessibilityLabel="Bio" maxLength={600} multiline value={bio} onChangeText={setBio} editable={!busy} style={[styles.input, styles.bio]} />
-        <Pressable accessibilityRole="switch" aria-checked={discoverable} accessibilityState={{ checked: discoverable, disabled: busy }} accessibilityLabel="Profile discoverable" disabled={busy} onPress={() => setDiscoverable(v => !v)} style={styles.switchRow}><View style={[styles.switchTrack, discoverable && styles.switchTrackOn]}><View style={[styles.switchThumb, discoverable && styles.switchThumbOn]} /></View><Text style={styles.switchText}>Let signed-in students discover my profile</Text></Pressable>
-        <Text style={styles.description}>Your profile is private by default. Only enable discovery if you want signed-in students to see your display name, city and bio. Your email is never shown in the directory.</Text>
+        <Pressable accessibilityRole="switch" aria-checked={discoverable} accessibilityState={{ checked: discoverable, disabled: busy || (!canEnableDiscovery && !discoverable) }} accessibilityLabel="Profile discoverable" disabled={busy || (!canEnableDiscovery && !discoverable)} onPress={() => setDiscoverable(v => !v)} style={styles.switchRow}><View style={[styles.switchTrack, discoverable && styles.switchTrackOn]}><View style={[styles.switchThumb, discoverable && styles.switchThumbOn]} /></View><Text style={styles.switchText}>Let signed-in students discover my profile</Text></Pressable>
+        <Text style={styles.description}>{canEnableDiscovery ? 'Your profile is private by default. Only enable discovery if you want signed-in students to see your display name, city and bio. Your email is never shown in the directory.' : 'Your profile remains private. University verification is required to appear in the existing student directory.'}</Text>
         {button(profile ? 'Save profile' : 'Create profile', () => void save())}
       </>}
       <ModerationNotices userId={session.user.id} />
