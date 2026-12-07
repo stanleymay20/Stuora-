@@ -716,3 +716,47 @@ test('Location engine: GeoNames search, umlauts, partials, ambiguity, versioned 
   assert.equal((await asRole('service_role', `select public.geo_city_search('Berlin') r`)).rows[0].r[0].name, 'Berlin');
   await db.close();
 });
+
+
+test('GISMATE candidate: open email registration creates private general members without widening student access', async () => {
+  const { db } = await harness(); await seed(db);
+  const candidate = name => readFileSync(new URL('../docs/gismate/' + name, import.meta.url), 'utf8');
+  try {
+    await db.exec(candidate('01_member_account_kind.sql'));
+    await db.exec(candidate('02_open_registration_private_profiles.sql'));
+    const { as, deny, listing } = actors(db);
+    const personal = id(71), unconfirmed = id(72), other = id(73), student = id(74);
+    const verdict = async email => (await db.query(
+      'select public.hook_require_gisma_signup($1::jsonb) r',
+      [JSON.stringify({user:{email}})])).rows[0].r;
+    for (const email of ['new@gmail.com','member@example.test','student@gisma-student.com'])
+      assert.deepEqual(await verdict(email), {});
+    for (const email of ['',null,'not-an-email','a@b','a@b..com'])
+      assert.equal((await verdict(email)).error.http_code,403);
+    for (const role of ['anon','authenticated'])
+      assert.equal((await db.query(`select has_function_privilege('${role}','public.hook_require_gisma_signup(jsonb)','execute') ok`)).rows[0].ok,false);
+    await db.exec(`insert into auth.users(id,email,email_confirmed_at) values
+      ('${personal}','member@gmail.com',now()),('${unconfirmed}','unconfirmed@gmail.com',null),
+      ('${other}','other@example.test',now()),('${student}','new@gisma-student.com',now())`);
+    await deny(unconfirmed,`insert into public.profiles(id,display_name,city) values ('${unconfirmed}','Unconfirmed','Berlin')`);
+    await deny(personal,`insert into public.profiles(id,display_name,city,is_discoverable) values ('${personal}','Member','Berlin',true)`);
+    await deny(personal,`insert into public.profiles(id,display_name,city) values ('${other}','Impersonated','Berlin')`);
+    await as(personal,`insert into public.profiles(id,display_name,city) values ('${personal}','Member','Berlin')`);
+    await as(other,`insert into public.profiles(id,display_name,city) values ('${other}','Other','Berlin')`);
+    await as(student,`insert into public.profiles(id,display_name,city) values ('${student}','Student','Berlin')`);
+    const mine=(await as(personal,`select account_kind,student_status,is_discoverable from public.profiles where id='${personal}'`)).rows[0];
+    assert.deepEqual(mine,{account_kind:'member',student_status:'unverified',is_discoverable:false});
+    assert.equal((await as(student,`select account_kind from public.profiles where id='${student}'`)).rows[0].account_kind,'student');
+    await deny(personal,`update public.profiles set student_status='verified' where id='${personal}'`);
+    await deny(personal,`update public.profiles set account_kind='student' where id='${personal}'`);
+    await deny(personal,'select public.set_profile_discovery(true)');
+    await as(personal,`update public.profiles set bio='My private profile' where id='${personal}'`);
+    assert.equal((await as(other,`select id from public.profiles where id='${personal}'`)).rows.length,0);
+    assert.equal((await as(A,`select id from public.profiles where id='${personal}'`)).rows.length,0);
+    const legacy = await listing(A);
+    assert.equal((await as(personal,`select id from public.listings where id='${legacy}'`)).rows.length,0);
+    assert.equal((await as(B,`select id from public.listings where id='${legacy}'`)).rows.length,1);
+    await deny(personal,`select public.start_listing_conversation('${legacy}')`);
+    await deny(personal,"select public.create_student_group('General group','','Berlin','Study')");
+  } finally { await db.close(); }
+});
