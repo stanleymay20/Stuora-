@@ -17,7 +17,7 @@ const STAGED = ['20261124100000_require_gisma_student_access', '20261124110000_s
   '20261126120000_geo_city_search_exact',
   '20261127090000_student_partner_offers',
   '20261209100000_institution_verification', '20261209110000_open_member_access',
-  '20261209120000_export_verification_data'];
+  '20261209120000_export_verification_data', '20261209130000_gismate_server_copy'];
 
 async function database() {
   const db = new PGlite();

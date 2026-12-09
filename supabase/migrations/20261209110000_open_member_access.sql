@@ -2,12 +2,12 @@
 -- DRAFT FOR STAGING REVIEW. Do not apply to production (mljmifovcthvtuquvyzf)
 -- without the owner's separate go decision. Requires 20261209100000.
 --
--- Owner decision (9 Dec 2026): anyone with a confirmed email may register.
--- A confirmed member may use Housing, Marketplace, listing messaging, groups,
--- events, the directory (opt-in) and the assistant. Verified students (see
--- part 1) additionally get student-only entitlements: Jobs, Trips, partner
--- student offers and redemptions, and content their authors kept for verified
--- students.
+-- Owner decisions (9 Dec 2026): anyone with a confirmed email may register.
+-- A confirmed member may use Housing, Marketplace, messaging, Events, Trips,
+-- Jobs, the directory (opt-in), the assistant and general groups. Verified
+-- students (see part 1) additionally get what is genuinely student-exclusive:
+-- partner student offers and redemptions, and any listing, opportunity or
+-- group whose author limited it to verified students (audience below).
 --
 -- Consent: listings, groups and directory profiles that exist today were
 -- shared with GISMA students only. They keep that audience
@@ -74,8 +74,9 @@ create or replace function private.reject_non_student_actor() returns trigger
 language plpgsql security definer set search_path = '' as $$
 declare
   actor uuid := (select auth.uid());
-  student_only boolean := tg_table_name in
-    ('job_details', 'trip_details', 'job_applications', 'trip_participants', 'benefit_redemptions');
+  -- Student-exclusive by nature. Everything else that is exclusive is so by
+  -- its audience (guard_content_audience / require_audience_access).
+  student_only boolean := tg_table_name = 'benefit_redemptions';
 begin
   if actor is null then return new; end if;
 
@@ -85,13 +86,6 @@ begin
       return new;
     end if;
     raise exception 'Confirm your email address first' using errcode = '42501';
-  end if;
-
-  if tg_table_name = 'listings' then
-    -- Nested IFs: PL/pgSQL may resolve new.<column> even when an AND would short-circuit.
-    if new.kind in ('job'::public.listing_kind, 'trip'::public.listing_kind) then
-      student_only := true;
-    end if;
   end if;
 
   if student_only then
@@ -115,7 +109,7 @@ begin
   end if;
 
   if student_only then
-    raise exception 'Only verified students can use this. Verify your university email in your profile.'
+    raise exception 'Student offers are for verified students. Verify your university email in your profile.'
       using errcode = '42501';
   end if;
   raise exception 'A confirmed GISMATE account is required' using errcode = '42501';
@@ -207,10 +201,10 @@ create policy a_member_only_read on public.student_group_files as restrictive fo
   using (uploader_id = (select auth.uid()) or (select private.current_user_is_member()));
 create policy a_member_only_read on public.event_participants as restrictive for select to authenticated
   using (user_id = (select auth.uid()) or (select private.current_user_is_member()));
-create policy a_student_only_read on public.job_applications as restrictive for select to authenticated
-  using (applicant_id = (select auth.uid()) or (select private.current_user_is_verified_student()));
-create policy a_student_only_read on public.trip_participants as restrictive for select to authenticated
-  using (user_id = (select auth.uid()) or (select private.current_user_is_verified_student()));
+create policy a_member_only_read on public.job_applications as restrictive for select to authenticated
+  using (applicant_id = (select auth.uid()) or (select private.current_user_is_member()));
+create policy a_member_only_read on public.trip_participants as restrictive for select to authenticated
+  using (user_id = (select auth.uid()) or (select private.current_user_is_member()));
 
 -- Catalogue: listings published by members, within the reader's audience.
 create or replace function private.is_eligible_listing_owner(p_owner uuid) returns boolean

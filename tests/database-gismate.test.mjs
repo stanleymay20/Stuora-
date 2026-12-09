@@ -210,14 +210,29 @@ test('Members use Housing, Marketplace, messaging, groups and events; legacy stu
   await as(Q, `select public.student_activity_response('${ev}','join')`);
   assert.equal((await rows(P, `select user_id from public.event_participants where event_listing_id='${ev}'`)).length >= 1, true);
 
-  // Jobs and Trips stay with verified students.
-  await deny(P, `select public.publish_student_activity('job','Tutor','Köln','x','{"company_name":"Muster GmbH","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}')`);
-  await deny(P, `select public.publish_student_activity('trip','Potsdam','Köln','x','{"destination":"Potsdam","starts_at":"2099-01-01T12:00Z","capacity":4}')`);
-  await deny(P, `insert into public.listings(owner_id,kind,status,title,city,price_cents) values ('${P}','job','draft','Job','Köln',0)`);
-  const job = (await as(S1, `select public.publish_student_activity('job','Werkstudent','Köln','x','{"company_name":"Muster GmbH","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}') id`)).rows[0].id;
+  // Jobs and Trips are open to members (after moderator review), like events.
+  const memberJob = (await as(P, `select public.publish_student_activity('job','Tutor','Köln','x','{"company_name":"Muster GmbH","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}') id`)).rows[0].id;
+  const memberTrip = (await as(P, `select public.publish_student_activity('trip','Potsdam day','Köln','x','{"destination":"Potsdam","starts_at":"2099-01-01T12:00Z","capacity":4}') id`)).rows[0].id;
+  await deny(Q, `select public.student_activity_response('${memberTrip}','join')`, '42501');
+  await as(M, `select public.review_student_activity('${memberJob}','approve','Employer and pay checked.')`);
+  await as(M, `select public.review_student_activity('${memberTrip}','approve','Organiser and plan checked.')`);
+  await as(Q, `select public.student_activity_response('${memberTrip}','join')`);
+  const notices = (await rows(P, `select message from public.moderation_notices where kind='activity_review' order by created_at`)).map(r => r.message);
+  assert.ok(notices.some(m => /^Your GISMATE job "Tutor" was approved and is now visible to GISMATE members\.$/.test(m)), notices.join(' | '));
+  assert.ok(notices.every(m => !/Stuora/.test(m)));
+  await as(Q, `select public.student_activity_response('${memberJob}','apply','I would like to tutor.')`);
+  assert.equal((await rows(P, `select id from public.job_applications where job_listing_id='${memberJob}'`)).length, 1, 'the author sees applications');
+  assert.equal((await rows(X, `select id from public.job_applications where job_listing_id='${memberJob}'`)).length, 0, 'others do not');
+  // A student-exclusive opportunity: a verified student limits a job to verified students.
+  const job = (await as(S1, `select public.publish_student_activity('job','Werkstudent (students only)','Köln','x','{"company_name":"Muster GmbH","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}') id`)).rows[0].id;
+  await as(S1, `select public.set_listing_audience('${job}','verified_students')`);
   await as(M, `select public.review_student_activity('${job}','approve','Employer and pay checked.')`);
+  assert.ok((await rows(S1, `select message from public.moderation_notices where kind='activity_review'`)).some(r => /visible to verified students\.$/.test(r.message)));
+  assert.equal(await sees(P, `select id from public.listings where id='${job}'`), false, 'members do not see it');
   await deny(P, `select public.student_activity_response('${job}','apply','Hi')`);
   await as(S2, `select public.student_activity_response('${job}','apply','I study data science.')`);
+  // Members cannot create student-exclusive opportunities.
+  await deny(P, `select public.set_listing_audience('${memberJob}','verified_students')`);
 
   // Quotas: confirmed, unsuspended members; suspension still removes them.
   assert.equal((await svc(`select public.consume_ai_request('${P}') ok`)).rows[0].ok, true);

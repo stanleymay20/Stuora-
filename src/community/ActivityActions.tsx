@@ -45,7 +45,7 @@ export function ActivityComposer({ category, city, onSignIn, onPublished }: {
       }
       const { error } = await supabase.rpc('publish_student_activity', { p_kind: kind, p_title: draft.title || '',
         p_city: draft.city || '', p_description: draft.description || '', p_details: details });
-      if (error) throw new Error(error.code === '42501' ? (kind === 'event' ? 'Publishing events requires a confirmed GISMATE account.' : 'Jobs and trips are for verified students. Verify a university email in Profile.') :
+      if (error) throw new Error(error.code === '42501' ? 'Publishing requires a confirmed GISMATE account.' :
         error.code === '22023' ? 'Check the title, city and activity details.' : 'Could not confirm publication. Refresh listings before retrying.');
       setOpen(false); setDraft({}); setMessage('Submitted for review. GISMATE moderators check every job, trip and event before other members can see it.'); onPublished();
     } catch (err) { setMessage(err instanceof Error ? err.message : 'Could not publish.'); }

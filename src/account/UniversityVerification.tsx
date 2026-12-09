@@ -57,7 +57,7 @@ export default function UniversityVerification({ state, loading, failed, onChang
     {failed && !state ? <Text accessibilityRole="alert" style={s.error}>Your verification status could not be loaded. Try again later.</Text> : null}
     <Text style={s.body}>{verified
       ? state?.via_login_email ? 'You are a verified student through your GISMA login email.' : 'You are a verified student.'
-      : 'GISMATE is open to everyone. Verify a university email to use Jobs, Trips, student offers and student-only groups. Your university address is never shown to other members.'}</Text>
+      : 'GISMATE is open to everyone. Verify a university email to unlock student discounts and student-only communities and opportunities. Your university address is never shown to other members.'}</Text>
 
     {state?.affiliations.map(a => <View key={a.id} style={s.row}>
       <View style={s.rowText}>
