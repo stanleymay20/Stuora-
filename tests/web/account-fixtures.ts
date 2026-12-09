@@ -50,6 +50,7 @@ export async function backend(page: Page, failProfile = false, resendStatus = 20
     }
     if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204 });
     if (url.pathname.endsWith('/rpc/am_i_moderator')) return route.fulfill({ json: false });
+    if (url.pathname.endsWith('/rpc/am_i_platform_admin')) return route.fulfill({ json: false });
     // The default fixture user has a GISMA login address, which the server counts as verified.
     if (url.pathname.endsWith('/rpc/my_student_verification')) return route.fulfill({ json: { verified_student: true, via_login_email: true, affiliations: [], pending_requests: [] } });
     if (url.pathname.endsWith('/moderation_notices')) return route.fulfill({ json: [] });

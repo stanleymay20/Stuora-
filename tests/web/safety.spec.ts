@@ -18,6 +18,7 @@ async function safetyBackend(page: Page, closed: boolean) {
     if (path.endsWith('/profiles')) return route.fulfill({ json: profile, contentType: 'application/vnd.pgrst.object+json' });
     if (path.endsWith('/listings') || path.endsWith('/student_benefits') || path.endsWith('/moderation_notices')) return route.fulfill({ json: [] });
     if (path.endsWith('/rpc/am_i_moderator')) return route.fulfill({ json: false });
+    if (path.endsWith('/rpc/am_i_platform_admin')) return route.fulfill({ json: false });
     if (path.endsWith('/conversations')) return route.fulfill({ json: [{ id: conversationId, title: 'Listing: Lamp', created_at: '2026-10-11T10:00:00Z' }] });
     if (path.endsWith('/messages') && req.method() === 'GET') {
       return route.fulfill({ json: [{ id: bobMessage, conversation_id: conversationId, sender_id: bob, body: 'Pay the deposit by gift card', created_at: '2026-10-11T10:01:00Z' }] });

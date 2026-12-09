@@ -901,6 +901,37 @@ export type Database = {
         Args: { p_name: string; p_email_domain: string; p_country_code?: string | null; p_website?: string | null }
         Returns: string
       }
+      am_i_platform_admin: { Args: Record<string, never>; Returns: boolean }
+      admin_list_institution_requests: {
+        Args: Record<string, never>
+        Returns: {
+          id: string; requester_id: string; institution_name: string; country_code: string | null; email_domain: string
+          website: string | null; status: "pending" | "approved" | "rejected"; review_note: string | null
+          reviewed_by: string | null; reviewed_at: string | null; created_at: string
+        }[]
+      }
+      admin_review_institution_request: {
+        Args: {
+          p_request: string; p_decision: "approve" | "reject"; p_note: string
+          p_policy?: Database["public"]["Enums"]["institution_domain_policy"] | null; p_include_subdomains?: boolean
+        }
+        Returns: undefined
+      }
+      admin_upsert_institution_domain: {
+        Args: {
+          p_institution_name: string; p_country_code: string | null; p_website: string | null; p_domain: string
+          p_policy: Database["public"]["Enums"]["institution_domain_policy"]; p_include_subdomains?: boolean; p_active?: boolean
+        }
+        Returns: string
+      }
+      admin_find_student_affiliations: {
+        Args: { p_query: string }
+        Returns: {
+          id: string; user_id: string; display_name: string | null; institution: string; email: string
+          grants_student: boolean; verified_at: string; expires_at: string; revoked_at: string | null; revoked_by_admin: boolean
+        }[]
+      }
+      admin_revoke_student_affiliation: { Args: { p_affiliation: string; p_reason: string }; Returns: undefined }
       create_student_group: {
         Args: { p_name: string; p_description: string; p_city: string; p_topic: string }
         Returns: string

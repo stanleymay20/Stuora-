@@ -8,6 +8,7 @@ import { stuoraAuthError } from './authCopy';
 import AccountDataControls from './AccountDataControls';
 import { LegalLinks, type LegalDocument } from '../legal/LegalPage';
 import { ActivityReviewQueue, ModerationNotices, ModerationQueue } from '../moderation/ModerationQueue';
+import { AdminPanel } from '../admin/AdminPanel';
 import { catalogueAccess } from './studentAccess';
 import { useStudentVerification } from './verification';
 import UniversityVerification from './UniversityVerification';
@@ -41,6 +42,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isModerator, setIsModerator] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const consentedDiscovery = !!(profile?.is_discoverable && profile.discoverable_consented_at);
   const legacyDiscovery = !!(profile?.is_discoverable && !profile.discoverable_consented_at);
   const [busy, setBusy] = useState(false);
@@ -62,8 +64,11 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     setIssue('');
     if (session) { setForgot(false); preserveRecoveryNotice.current = false; }
     setIsModerator(false);
+    setIsAdmin(false);
     if (session) {
       void supabase.rpc('am_i_moderator').then(({ data }) => setIsModerator(data === true), () => setIsModerator(false));
+      // Display hint only; every administration call is checked on the server.
+      void supabase.rpc('am_i_platform_admin').then(({ data }) => setIsAdmin(data === true), () => setIsAdmin(false));
     }
   }, [session?.user.id]);
 
@@ -292,6 +297,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       <ModerationNotices userId={session.user.id} />
       {isModerator ? <ModerationQueue /> : null}
       {isModerator ? <ActivityReviewQueue /> : null}
+      {isAdmin ? <AdminPanel /> : null}
       <AccountDataControls />
       {/* Sign out is a plain row, apart from Save, so it is not pressed by mistake. */}
       <Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={busy} onPress={() => void logout()} style={({ pressed }) => [styles.signOut, busy && styles.disabled, pressed && styles.pressed]}><Text style={styles.signOutText}>Sign out</Text></Pressable>

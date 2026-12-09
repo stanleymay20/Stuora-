@@ -453,6 +453,30 @@ test('Review F4: an administrator revocation blocks the address from being verif
   await db.close();
 });
 
+test('Administrators find an affiliation to revoke; members and moderators cannot search', async () => {
+  const { db, as, rows, svc, deny } = await world();
+  const c = await begin(svc, P, 'pat.lookup@gisma-student.com'); await confirmAs(as, P, c.code);
+  const aff = (await rows(P, `select id from public.student_affiliations`))[0].id;
+  // RLS still hides the row from the administrator's direct reads.
+  assert.equal((await rows(ADM, `select id from public.student_affiliations`)).length, 0);
+  const found = await rows(ADM, `select id, email, display_name, institution from public.admin_find_student_affiliations('pat.lookup')`);
+  assert.deepEqual(found.map(r => r.id), [aff]);
+  assert.equal(found[0].display_name, 'Pat');
+  // Wildcards are literal: '%' does not list every affiliation.
+  assert.equal((await rows(ADM, `select id from public.admin_find_student_affiliations('%%%')`)).length, 0);
+  await deny(ADM, `select * from public.admin_find_student_affiliations('pa')`, '22023');
+  await deny(P, `select * from public.admin_find_student_affiliations('pat.lookup')`);
+  await deny(M, `select * from public.admin_find_student_affiliations('pat.lookup')`);
+  await deny(null, `select * from public.admin_find_student_affiliations('pat.lookup')`);
+  assert.equal((await as(ADM, `select public.am_i_platform_admin() a`)).rows[0].a, true);
+  assert.equal((await as(M, `select public.am_i_platform_admin() a`)).rows[0].a, false);
+  assert.equal((await as(P, `select public.am_i_platform_admin() a`)).rows[0].a, false);
+  await deny(null, `select public.am_i_platform_admin()`);
+  await as(ADM, `select public.admin_revoke_student_affiliation('${found[0].id}','Shared mailbox misuse')`);
+  assert.equal((await as(P, `select private.current_user_is_verified_student() v`)).rows[0].v, false);
+  await db.close();
+});
+
 test('Review F5: another account\'s login address cannot be verified as an affiliation', async () => {
   const { db, as, svc } = await world();
   const c = await begin(svc, P, 's1@gisma-student.com');
