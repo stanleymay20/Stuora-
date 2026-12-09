@@ -2,9 +2,10 @@ import React from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { features, operator } from '../backend/features';
 
-export type LegalDocument = 'privacy' | 'terms' | 'imprint' | 'safety';
+export type LegalDocument = 'privacy' | 'terms' | 'imprint' | 'safety' | 'verification' | 'moderation';
 export const legalTitles: Record<LegalDocument, string> = {
   privacy: 'Privacy notice', terms: 'Terms of use', imprint: 'Imprint', safety: 'Community guidelines and safety',
+  verification: 'University verification policy', moderation: 'Moderation and reporting',
 };
 
 type Section = { heading: string; body: string[] };
@@ -21,7 +22,7 @@ function privacy(): Section[] {
       'Profile: display name, city and bio. Your profile only appears in the directory after you switch on discovery and confirm it (Art. 6(1)(a) GDPR). It is then visible to signed-in GISMATE members, or only to verified students if you choose that; you can switch it off at any time.',
       'University verification (optional, at your request, Art. 6(1)(b) GDPR): the university email address you enter, the institution it belongs to, and when it was verified and expires. We email a one-time code to that address; only a salted hash of the code is stored, and verification attempts are deleted after 30 days. A verified address is kept while it is active, at most one year before you renew it, and you can remove it at any time. Your university address is never shown to other members. Only the fact that you are a verified student is used, to unlock student offers and student-only content.',
       'Listings, photos, saved items, messages, groups and group posts you create, to run the service (Art. 6(1)(b) GDPR). Listing photos added through GISMATE’s photo processing are re-encoded on our server and their camera and location metadata is removed before anyone can see them. Photos uploaded before that processing was introduced are stored as uploaded; remove and re-add them to strip their metadata.',
-      'Reports, moderation decisions, blocks, rate-limit counters and security logs, to keep students safe and prevent abuse (Art. 6(1)(f) GDPR). Moderators see the reported content, never who reported it, and the person reported is not told who reported them.',
+      'Reports, moderation decisions, blocks, rate-limit counters and security logs, to keep members safe and prevent abuse (Art. 6(1)(f) GDPR). Moderators see the reported content, never who reported it, and the person reported is not told who reported them.',
     ] },
     { heading: 'Service providers', body: [
       `Supabase, Inc. hosts our database, sign-in and file storage (servers in Frankfurt, Germany), ${operator.webHost} serves the web app, and ${operator.emailProvider} delivers account and verification emails, each as a processor under Art. 28 GDPR.`,
@@ -33,6 +34,13 @@ function privacy(): Section[] {
     { heading: 'Your rights', body: [
       'You can access and download your data (Profile → Download my data), correct your profile, switch off discovery and delete your account (Profile → Delete account) yourself. You also have the rights to restriction, objection and data portability, and you can withdraw consent at any time without affecting earlier processing.',
       `You may complain to a data-protection supervisory authority, for example ${operator.supervisoryAuthority}.`,
+    ] },
+    { heading: 'Device storage and cookies', body: [
+      'GISMATE sets no advertising or analytics cookies and uses no tracking tools, so no cookie banner is shown. It stores only what is strictly necessary for the service you asked for (§ 25(2) no. 2 TDDDG): your sign-in session, your chosen city and, on the web, an offline copy of the app’s own files so it can open without a connection. None of this is shared with third parties.',
+    ] },
+    { heading: 'Downloading and deleting your data', body: [
+      'Profile → Download my data gives you a machine-readable (JSON) copy of your account, profile, listings and photos, saved items, conversations, messages you sent, groups and posts, reports you filed, blocks, notices, university verifications and requests, and the audience you chose for your content (Art. 15 and 20 GDPR). You can download it up to five times a day.',
+      'Profile → Delete account removes your account immediately and permanently. Your profile, listings and photos, saved items, group memberships and posts, messages you sent, university verifications and requests, and reports you filed are deleted with it. What is kept is listed under "How long we keep data". Deleting your account cannot be undone; download your data first if you want a copy.',
     ] },
     { heading: 'No tracking, no advertising', body: ['GISMATE uses no advertising trackers and does not sell personal data. Device storage is used only to keep you signed in and to remember your selected city.'] },
   ];
@@ -70,6 +78,50 @@ function imprint(): Section[] {
   ];
 }
 
+function verification(): Section[] {
+  return [
+    { heading: 'Optional, and separate from your account', body: [
+      'Anyone aged 16 or older can use GISMATE with a personal or institutional email address. Verifying a university email address is optional. It unlocks offers, spaces and posts that are limited to verified students. You verify from your profile without creating a second account.',
+    ] },
+    { heading: 'How it works', body: [
+      'You enter your university email address. If the university’s domain is in our list, we email a six-digit code to that address. Entering the code within 15 minutes proves that you can receive email there. You have five attempts per code, and requests are rate-limited.',
+      'A verified address counts for one year. After that, verify again to keep student status. You can remove a verified address at any time.',
+      'One university address can be verified by one GISMATE account at a time, and another member’s sign-in address cannot be verified as yours.',
+    ] },
+    { heading: 'Which addresses count as student addresses', body: [
+      'Administrators keep the list of university domains after checking each university’s own information. A domain used only by students verifies student status. A domain shared by staff and students proves only that you own the address; student status there needs a later manual review, which is not offered yet. A staff-only domain never gives student status.',
+      'If your university is missing, ask for it to be added from your profile. A request is not a promise to add the university.',
+    ] },
+    { heading: 'Your responsibilities', body: [
+      'Verify only an address that belongs to you and that you are entitled to use as a student. Tell us, or remove the address yourself, when you stop being a student.',
+      'Administrators may revoke a verification that was obtained by mistake or misuse; a revoked address cannot be verified again. Misuse can also lead to suspension under the terms.',
+    ] },
+    { heading: 'Privacy', body: [
+      'Your university address is never shown to other members. We keep the address, the institution and the verification dates while the verification is active and as long as your account exists. Codes are never stored, only a salted hash, and verification attempts are deleted after 30 days. Documents such as student ID cards are not requested or accepted.',
+    ] },
+  ];
+}
+
+function moderation(): Section[] {
+  return [
+    { heading: 'Reporting', body: [
+      'Every listing, message, group post and profile has a Report button. You can also report by email to the contact address in the Imprint, naming the content and why you think it is illegal or breaks the community guidelines. You do not have to sign in to report illegal content by email.',
+      'The person you report is not told who reported them. Moderators see the report and the reported content, not the reporter’s identity.',
+    ] },
+    { heading: 'Review', body: [
+      'GISMATE moderators review reports by hand, without automated decisions. Jobs, trips and events are reviewed before they are published. Moderators cannot decide reports or review posts they are involved in.',
+      'Possible outcomes: no action; removal of the content; suspension of the account. A suspended account cannot post, message or join activities, and the email address cannot be used to register again while the suspension lasts.',
+    ] },
+    { heading: 'Reasons and appeals', body: [
+      'If we act on your content or account, you receive a notice in GISMATE with the reason (Art. 17 DSA). The person who reported receives the outcome. You can dispute a decision by replying to the contact address in the Imprint; a different moderator reviews it where possible, and we tell you the result.',
+      'You can also use the courts or, where available, an out-of-court dispute settlement body.',
+    ] },
+    { heading: 'Contact point for authorities and members', body: [
+      `Single point of contact under Art. 11 and 12 DSA: ${operator.email} (English or German).`,
+    ] },
+  ];
+}
+
 function safety(): Section[] {
   return [
     { heading: 'Community guidelines', body: [
@@ -87,7 +139,7 @@ function safety(): Section[] {
   ];
 }
 
-const documents: Record<LegalDocument, () => Section[]> = { privacy, terms, imprint, safety };
+const documents: Record<LegalDocument, () => Section[]> = { privacy, terms, imprint, safety, verification, moderation };
 
 export default function LegalPage({ document, onNavigate }: { document: LegalDocument; onNavigate: (doc: LegalDocument) => void }) {
   return (

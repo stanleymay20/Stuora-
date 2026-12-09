@@ -74,7 +74,7 @@ test('an archived listing shows its conversation as closed and disables sending'
 
 test('legal pages are routable, linked from the app and flag missing operator details', async ({ page }) => {
   await backend(page);
-  for (const [route, title] of [['privacy', 'Privacy notice'], ['terms', 'Terms of use'], ['imprint', 'Imprint'], ['safety', 'Community guidelines and safety']] as const) {
+  for (const [route, title] of [['privacy', 'Privacy notice'], ['terms', 'Terms of use'], ['imprint', 'Imprint'], ['safety', 'Community guidelines and safety'], ['verification', 'University verification policy'], ['moderation', 'Moderation and reporting']] as const) {
     await page.goto(`/?stuora=${route}`);
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await expect(page.getByText(/Draft for review: operator details are not complete/)).toBeVisible();
@@ -84,6 +84,11 @@ test('legal pages are routable, linked from the app and flag missing operator de
   await expect(page.getByText(/re-encoded on our server and their camera and location metadata is removed/)).toBeVisible();
   await page.goto('/');
   await expect(page.getByRole('link', { name: 'Imprint' }).first()).toBeVisible();
+  await expect(page.getByTestId('independence-notice').first()).toContainText('not operated, endorsed or sponsored by any university');
+  await page.goto('/?stuora=verification');
+  await expect(page.getByText(/Codes are never stored, only a salted hash/)).toBeVisible();
+  await page.goto('/?stuora=moderation');
+  await expect(page.getByText(/Single point of contact under Art. 11 and 12 DSA/)).toBeVisible();
 });
 
 test('inherited object keys in the route parameter do not crash the app', async ({ page }) => {

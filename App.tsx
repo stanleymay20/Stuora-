@@ -42,7 +42,7 @@ type Tab = 'home' | 'explore' | 'create' | 'messages' | 'profile' | 'legal';
 type Category = 'Housing' | 'Marketplace' | 'Trips' | 'Jobs' | 'Events' | 'People' | 'Groups';
 type PostCategory = 'Housing' | 'Marketplace';
 type Destination = { tab: Tab; category: Category; draftType: PostCategory; legal: LegalDocument };
-const legalRoutes: LegalDocument[] = ['privacy', 'terms', 'imprint', 'safety'];
+const legalRoutes: LegalDocument[] = ['privacy', 'terms', 'imprint', 'safety', 'verification', 'moderation'];
 const hasOwn = (object: object, key: string) => Object.prototype.hasOwnProperty.call(object, key);
 const WEB_ROUTE_KEY = 'stuora';
 const categoryRoutes: Record<string, Category> = {
