@@ -2,8 +2,8 @@
 // BEFORE passing attacker-controlled bytes to ImageMagick WASM. These are not
 // a substitute for the post-decode checks or the hosted runtime limits.
 import { MAX_INPUT_BYTES, MediaRejection } from "./core.ts";
-export const MAX_DECODED_PIXELS = 16_000_000;
-export const MAX_IMAGE_SIDE = 8192;
+export const MAX_DECODED_PIXELS = 4_194_304; // 2048 x 2048: prepared photos only
+export const MAX_IMAGE_SIDE = 2048;
 export type ImageHeader = { format: 'jpeg'|'png'|'webp'; width: number; height: number };
 
 const bad = (code = "INVALID_IMAGE"): never => {

@@ -149,7 +149,7 @@ Deno.serve(async req => {
       throw new MediaRejection("UPLOAD_RATE_LIMIT", 429, "Too many photo uploads. Try again later");
     const declared = Number(req.headers.get("content-length") ?? 0);
     if (declared > MAX_INPUT_BYTES + 32_768)
-      throw new MediaRejection("SIZE_LIMIT", 413, "Photo exceeds the 5 MB upload limit");
+      throw new MediaRejection("SIZE_LIMIT", 413, "Photo exceeds the 2 MB upload limit");
     const type = req.headers.get("content-type") ?? "";
     if (!type.toLowerCase().startsWith("multipart/form-data;"))
       throw new MediaRejection("INVALID_BODY", 415, "Multipart form data required");

@@ -1,6 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { account, session, signin, asStudent } from './account-fixtures';
 const userId = session().user.id;
+const SAVED_NOTICE = process.env.EXPO_PUBLIC_STUORA_LISTING_PHOTOS === 'enabled'
+  ? 'Listing saved. You can add up to 6 photos below.'
+  : 'Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.';
 type Media = { id: string; listing_id: string; object_path: string; sort_order: number; created_at: string };
 type Stored = { id: string; owner_id: string; kind: string; status: string; title: string; description: string; city: string; price_cents: number; housing_details: Record<string, unknown> | null; marketplace_details: Record<string, unknown> | null; listing_media: Media[] };
 const pixelPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zuz0AAAAASUVORK5CYII=', 'base64');
@@ -110,8 +113,8 @@ for (const category of ['Housing', 'Marketplace']) for (const closure of ['archi
     await page.getByLabel('Listing city').fill('Aachen');
     await page.getByLabel(category === 'Housing' ? 'Monthly rent (EUR)' : 'Price (EUR)').fill(category === 'Housing' ? '650.25' : '0');
     await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
-    await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.')).toBeVisible();
-    await expect(page.getByRole('button', { name: /^Add photo/ })).toHaveCount(0);
+    await expect(page.getByText(SAVED_NOTICE)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Add photo/ })).toHaveCount(process.env.EXPO_PUBLIC_STUORA_LISTING_PHOTOS === 'enabled' ? 1 : 0);
     expect(data.rows[0].price_cents).toBe(category === 'Housing' ? 65025 : 0);
     const secondContext = await browser.newContext(); const second = await secondContext.newPage();
     // The second client is another GISMA student: the catalogue is student-only.
@@ -131,7 +134,7 @@ for (const category of ['Housing', 'Marketplace']) for (const closure of ['archi
     await page.getByRole('button', { name: 'Edit listing', exact: true }).click();
     await page.getByLabel('Listing title').fill(`${category} edited`);
     await page.getByRole('button', { name: 'Save listing changes' }).click();
-    await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.')).toBeVisible();
+    await expect(page.getByText(SAVED_NOTICE)).toBeVisible();
     await expect(page.getByText(`${category} edited`, { exact: true })).toBeVisible();
     const action = closure === 'archive' ? 'Archive listing' : category === 'Housing' ? 'Mark room as taken' : 'Mark as sold';
     const confirm = closure === 'archive' ? 'Confirm archive' : category === 'Housing' ? 'Confirm room taken' : 'Confirm sold';
@@ -157,6 +160,7 @@ for (const category of ['Housing', 'Marketplace']) for (const closure of ['archi
 }
 
 test('GISMATE paused-photo release blocks direct Storage uploading for owners and visitors', async ({page,browser}) => {
+  test.skip(process.env.EXPO_PUBLIC_STUORA_LISTING_PHOTOS === 'enabled', 'Build has trusted listing photos enabled');
   const data=api(); await data.install(page); await account(page); await signin(page);
   await page.getByRole('button',{name:'Create listing',exact:true}).click();
   await page.getByRole('button',{name:'Post Marketplace',exact:true}).click();
@@ -164,7 +168,7 @@ test('GISMATE paused-photo release blocks direct Storage uploading for owners an
   await page.getByLabel('Listing city').fill('Aachen');
   await page.getByLabel('Price (EUR)').fill('25');
   await page.getByRole('button',{name:'Publish listing',exact:true}).click();
-  await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.')).toBeVisible();
+  await expect(page.getByText(SAVED_NOTICE)).toBeVisible();
   await expect(page.getByRole('button',{name:/^Add photo/})).toHaveCount(0);
   await expect(page.getByText('Photo uploads are temporarily paused while GISMATE completes secure processing.', { exact: true })).toBeVisible();
   expect(data.uploadedPhotos).toHaveLength(0);
@@ -202,7 +206,7 @@ test('anonymous posting gate, listing read failure, validation and save retry pr
   await expect(page.getByText(/Could not save. Your input is preserved./)).toBeVisible();
   await expect(page.getByLabel('Listing title')).toHaveValue('Desk from Alice');
   await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
-  await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.')).toBeVisible();
+  await expect(page.getByText(SAVED_NOTICE)).toBeVisible();
   await explore(page, 'Marketplace');
   await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeEnabled();
   data.fail('listings'); await page.getByRole('button', { name: 'Refresh listings' }).click();
@@ -424,3 +428,51 @@ for (const category of ['Housing', 'Marketplace']) {
     await expect(page.getByText(/No saved active listings/)).toBeVisible();
   });
 }
+
+test('trusted listing photos: owner picks a photo, the client re-encodes it and uploads only to the Edge Function', async ({ page }) => {
+  test.skip(process.env.EXPO_PUBLIC_STUORA_LISTING_PHOTOS !== 'enabled', 'Needs a build with EXPO_PUBLIC_STUORA_LISTING_PHOTOS=enabled');
+  const data = api(); await data.install(page);
+  const intake: { listingId: string | null; contentType: string; bytes: Buffer; auth: string }[] = [];
+  await page.route('https://stuora-test.invalid/functions/v1/listing-photo-intake**', async route => {
+    const req = route.request(), url = new URL(req.url());
+    intake.push({ listingId: url.searchParams.get('listingId'), contentType: req.headers()['content-type'] ?? '', bytes: req.postDataBuffer() ?? Buffer.alloc(0), auth: req.headers()['authorization'] ?? '' });
+    const listingId = url.searchParams.get('listingId')!;
+    const photo = { id: '00000000-0000-4000-8000-00000000aa01', listing_id: listingId, object_path: `${userId}/${listingId}/processed.webp`, sort_order: 0, created_at: new Date().toISOString() };
+    return route.fulfill({ status: 201, json: { photo } });
+  });
+  await account(page); await signin(page);
+  await page.getByRole('button', { name: 'Create listing', exact: true }).click();
+  await page.getByRole('button', { name: 'Post Marketplace', exact: true }).click();
+  await page.getByLabel('Listing title').fill('Photo desk');
+  await page.getByLabel('Listing city').fill('Aachen');
+  await page.getByLabel('Price (EUR)').fill('25');
+  await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
+  await expect(page.getByText('Listing saved. You can add up to 6 photos below.')).toBeVisible();
+  // A 3000 x 2000 PNG: the client must shrink it to <= 1600 px and re-encode as JPEG.
+  const big = await page.evaluate(async () => {
+    const c = document.createElement('canvas'); c.width = 3000; c.height = 2000;
+    const g = c.getContext('2d')!; g.fillStyle = '#7348FF'; g.fillRect(0, 0, 3000, 2000); g.fillStyle = '#19BAEF'; g.fillRect(500, 500, 1000, 800);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add photo', exact: true }).click();
+  await (await chooser).setFiles({ name: 'camera-original.png', mimeType: 'image/png', buffer: Buffer.from(big, 'base64') });
+  await expect(page.getByText(/Photo added\. GISMATE removed its location and camera details/)).toBeVisible();
+  expect(intake).toHaveLength(1);
+  expect(intake[0].auth).toMatch(/^Bearer /);
+  expect(intake[0].contentType).toMatch(/^multipart\/form-data; boundary=/);
+  const body = intake[0].bytes;
+  const start = body.indexOf(Buffer.from([0xff, 0xd8, 0xff]));
+  expect(start, 'a JPEG was uploaded, not the original PNG').toBeGreaterThan(0);
+  expect(body.includes(Buffer.from('IHDR')), 'the original PNG never leaves the device').toBe(false);
+  // Read the JPEG SOF0/SOF2 frame size.
+  let p = start + 2, width = 0, height = 0;
+  while (p < body.length - 9) {
+    if (body[p] !== 0xff) { p++; continue; }
+    const marker = body[p + 1];
+    if (marker === 0xc0 || marker === 0xc2) { height = body.readUInt16BE(p + 5); width = body.readUInt16BE(p + 7); break; }
+    p += 2 + body.readUInt16BE(p + 2);
+  }
+  expect([width, height]).toEqual([1600, 1067]);
+  expect(data.uploadedPhotos, 'nothing goes directly to Storage').toHaveLength(0);
+});

@@ -2,7 +2,7 @@
 import { strict as assert } from "node:assert";
 import { ImageMagick, MagickFormat } from "npm:@imagemagick/magick-wasm@0.0.44";
 import { assertCleanWebp, decodeAndEncode, OUTPUT_MAX_SIDE } from "./processor.ts";
-import { inspectImageHeader } from "./imagePreflight.ts";
+import { inspectImageHeader, MAX_IMAGE_SIDE, MAX_DECODED_PIXELS } from "./imagePreflight.ts";
 import { STAGING_API_URL, TRUSTED_MEDIA_WRITES_COMPILED_IN, trustedMediaWriteGate } from "./releaseGate.ts";
 
 
@@ -200,12 +200,26 @@ Deno.test("PNG preflight caps adversarial chunk counts before WASM decoding",()=
   assert.throws(()=>decodeAndEncode(payload),{code:'STRUCTURE_LIMIT'});
 });
 
-Deno.test("staging Edge build is immutable-disabled regardless of activation secrets",()=>{
-  assert.equal(TRUSTED_MEDIA_WRITES_COMPILED_IN,false);
-  for (const activation of [undefined,"STAGING_APPROVED","PRODUCTION"]) {
-    for (const origin of [undefined,"https://stuora-preview-acez6tl63-stanleymay20s-projects.vercel.app"]) {
-      assert.equal(trustedMediaWriteGate(activation,STAGING_API_URL,origin),false);
-      assert.equal(trustedMediaWriteGate(activation,"https://mljmifovcthvtuquvyzf.supabase.co",origin),false);
-    }
-  }
+Deno.test("writes open only on staging, with the exact activation secret and an approved HTTPS origin",()=>{
+  assert.equal(TRUSTED_MEDIA_WRITES_COMPILED_IN,true);
+  const origin="https://stuora-preview-acez6tl63-stanleymay20s-projects.vercel.app";
+  assert.equal(trustedMediaWriteGate("STAGING_APPROVED",STAGING_API_URL,origin),true);
+  for (const activation of [undefined,"","PRODUCTION","staging_approved","STAGING_APPROVED "])
+    assert.equal(trustedMediaWriteGate(activation,STAGING_API_URL,origin),false,String(activation));
+  for (const bad of [undefined,"","http://example.test","https://evil.test/path","*"])
+    assert.equal(trustedMediaWriteGate("STAGING_APPROVED",STAGING_API_URL,bad),false,String(bad));
+  // Production stays locked until a separate, reviewed release change.
+  for (const activation of [undefined,"STAGING_APPROVED","PRODUCTION"])
+    assert.equal(trustedMediaWriteGate(activation,"https://mljmifovcthvtuquvyzf.supabase.co",origin),false);
+});
+
+Deno.test("prepared-photo limits reject oversized dimensions before WASM decoding",()=>{
+  assert.equal(MAX_IMAGE_SIDE,2048);
+  assert.equal(MAX_DECODED_PIXELS,2048*2048);
+  // Rewrite the PNG IHDR to 4000 x 3000 (12 MP): refused by header preflight.
+  const big=png.slice();
+  const view=new DataView(big.buffer,big.byteOffset,big.byteLength);
+  view.setUint32(16,4000); view.setUint32(20,3000);
+  assert.throws(()=>inspectImageHeader(big));
+  assert.throws(()=>decodeAndEncode(big));
 });

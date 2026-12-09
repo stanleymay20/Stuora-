@@ -225,6 +225,13 @@ jobs:
           npm run export:web
           npx playwright test tests/web/external-feed.spec.ts
 
+      - name: Test trusted listing photo upload in a photo-enabled web build
+        env:
+          EXPO_PUBLIC_STUORA_LISTING_PHOTOS: enabled
+        run: |
+          npm run export:web
+          npx playwright test tests/web/listings.spec.ts
+
       - name: Export native bundles
         run: npx expo export --platform ios --platform android --output-dir native-build --clear
 

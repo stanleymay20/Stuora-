@@ -8,6 +8,8 @@ import type { Database } from '../backend/database.types';
 import ReportButton from '../moderation/ReportButton';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useListingPhotoUrl } from './listingPhotoUrls';
+import { pickPrepareAndUpload } from './listingPhotoUpload';
+import { features } from '../backend/features';
 
 type Row = Database['public']['Tables']['listings']['Row'];
 type Housing = Database['public']['Tables']['housing_details']['Row'];
@@ -248,7 +250,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       try {
         const item = await fetchItem(savedId);
         replaceItem(item);
-        setNotice('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.');
+        setNotice(features.listingPhotos ? 'Listing saved. You can add up to 6 photos below.' : 'Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.');
       } catch {
         setSelected(null);
         setNotice('Listing saved. Refresh My listings to manage this listing.');
@@ -260,6 +262,20 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
 
   // Client-side raw Storage uploads were removed. Any future image creation
   // must use the verified, authenticated server-side decoder and RLS cutover.
+
+  async function addPhoto() {
+    if (!selected || !userId || busy) return;
+    setActionError(''); setNotice(''); setBusy(true);
+    try {
+      const photo = await pickPrepareAndUpload(selected.id, userId);
+      if (!photo) return;
+      const updated = { ...selected, listing_media: [...selected.listing_media, photo].sort((a, b) => a.sort_order - b.sort_order) };
+      replaceItem(updated);
+      setNotice('Photo added. GISMATE removed its location and camera details before publishing it.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'The photo could not be added. Try again.');
+    } finally { setBusy(false); }
+  }
 
   async function removePhoto(media: Media) {
     if (!selected || !userId || selected.owner_id !== userId) return;
@@ -325,7 +341,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
 
     {form ? initializing || profileLoading ? <ActivityIndicator accessibilityLabel="Loading account" /> : !session || !profile || profileError ? <View style={s.card}><Text style={s.text}>Sign in and complete your profile to publish a listing.</Text><Button title="Open account" onPress={onAccount} /></View> : <View style={s.card}>
       <Text style={s.title}>{editing ? 'Edit listing' : `Publish ${category.toLowerCase()} listing`}</Text>
-      <Text style={s.hint}>Photos are switched off for now, so describe the {kind === 'housing' ? 'room' : 'item'} in words. Leave out your address, ID documents and other personal details.</Text>
+      <Text style={s.hint}>{features.listingPhotos ? 'Save the listing first, then add up to 6 photos. ' : `Photos are switched off for now, so describe the ${kind === 'housing' ? 'room' : 'item'} in words. `}Leave out your address, ID documents and other personal details.</Text>
       <Field label="Listing title" value={draft.title} onChange={v => change('title', v)} />
       <Field label="Listing description" value={draft.description} onChange={v => change('description', v)} multiline />
       <Field label="Listing city" value={draft.city} onChange={v => change('city', v)} />
@@ -346,7 +362,11 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       {selected.housing_details ? <Text style={s.facts}>{housingTypeLabel(selected.housing_details.housing_type)} · {selected.housing_details.furnished ? 'Furnished' : 'Unfurnished'} · {selected.housing_details.bills_included ? 'Bills included' : 'Bills extra'}</Text> : null}
       {selected.marketplace_details ? <Text style={s.facts}>Condition: {conditionLabel(selected.marketplace_details.item_condition)} · Pickup only</Text> : null}
       <Text style={s.text}>{selected.description || 'No description provided.'}</Text>
-      {selected.owner_id === userId && selected.status === 'active' ? <Text style={s.hint}>Photo uploads are temporarily paused while GISMATE completes secure processing.</Text> : null}
+      {selected.owner_id === userId && selected.status === 'active' ? (features.listingPhotos
+        ? (selected.listing_media.length < 6
+          ? <Pressable accessibilityRole="button" accessibilityLabel="Add photo" disabled={busy} onPress={() => void addPhoto()} style={[s.removePhoto, busy && s.disabled]}><Text style={s.removePhotoText}>{busy ? 'Processing photo…' : 'Add photo'}</Text></Pressable>
+          : <Text style={s.hint}>This listing has the maximum of 6 photos.</Text>)
+        : <Text style={s.hint}>Photo uploads are temporarily paused while GISMATE completes secure processing.</Text>) : null}
       {selected.owner_id !== userId && selected.status === 'active' ? <>
         <Button title={session && profile && !profileError ? 'Message owner' : 'Sign in to message owner'} onPress={() => void messageOwner()} disabled={busy} />
         {!session || !profile || profileError

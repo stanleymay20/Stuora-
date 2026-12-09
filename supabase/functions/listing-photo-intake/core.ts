@@ -5,7 +5,9 @@
  * No service keys are accepted or used here.
  */
 export const PHOTO_LIMIT = 6;
-export const MAX_INPUT_BYTES = 5 * 1024 * 1024;
+// Clients upload a prepared photo (long edge <= 1600 px, JPEG); this bounds
+// upload size and decode cost per request on the free-tier Edge runtime.
+export const MAX_INPUT_BYTES = 2 * 1024 * 1024;
 export const MAX_OUTPUT_BYTES = 5 * 1024 * 1024;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -35,7 +37,7 @@ export async function publishListingPhoto(
   if (!validUuid(studentId) || !validUuid(listingId))
     throw new MediaRejection('INVALID_ID', 400, 'Invalid listing identity');
   if (!raw.length || raw.length > MAX_INPUT_BYTES)
-    throw new MediaRejection('SIZE_LIMIT', 413, 'Photo exceeds the 5 MB upload limit');
+    throw new MediaRejection('SIZE_LIMIT', 413, 'Photo exceeds the 2 MB upload limit');
   const listing = await deps.getListing(listingId);
   requireListing(listing, studentId);
   if (listing!.status !== 'active')

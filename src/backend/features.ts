@@ -11,6 +11,9 @@ export const features = {
   externalFeeds: process.env.EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS === 'enabled',
   /** City picker "Check": Gismate Location Engine (GeoNames), OpenStreetMap only as fallback. */
   cityLookup: process.env.EXPO_PUBLIC_STUORA_CITY_LOOKUP === 'enabled',
+  /** Listing photos through the trusted listing-photo-intake Edge Function. The
+   *  server stays the gate: it refuses writes until its own activation is set. */
+  listingPhotos: process.env.EXPO_PUBLIC_STUORA_LISTING_PHOTOS === 'enabled',
   /** Group file listing/save is staging-only and remains OFF without explicit build configuration. */
   groupFiles: process.env.EXPO_PUBLIC_STUORA_ENV === 'staging'
     && process.env.EXPO_PUBLIC_STUORA_GROUP_FILES === 'enabled',

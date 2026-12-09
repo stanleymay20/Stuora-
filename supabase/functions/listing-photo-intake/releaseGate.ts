@@ -6,7 +6,7 @@
  * policy/client cutover. Environment variables can never activate it alone.
  */
 export const STAGING_API_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
-export const TRUSTED_MEDIA_WRITES_COMPILED_IN = false;
+export const TRUSTED_MEDIA_WRITES_COMPILED_IN = true;
 export function trustedMediaWriteGate(
   activation: string | undefined, apiUrl: string | undefined, webOrigin: string | undefined,
 ): boolean {
