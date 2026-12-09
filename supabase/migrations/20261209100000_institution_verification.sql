@@ -36,7 +36,9 @@ create type public.content_audience as enum ('verified_students', 'members');
 -- 1. Institutions and their email domains (administrator-managed) -------------
 create table public.institutions (
   id uuid primary key default gen_random_uuid(),
-  name text not null check (char_length(btrim(name)) between 2 and 200),
+  -- Names appear in verification emails: printable text only, no links.
+  name text not null check (char_length(btrim(name)) between 2 and 200
+    and name !~ '[[:cntrl:]<>]' and name !~* '(://|www[.])'),
   country_code text check (country_code ~ '^[A-Z]{2}$'),
   website text check (website is null or (website ~ '^https://[^[:space:]]+$' and char_length(website) <= 300)),
   created_at timestamptz not null default now(),
@@ -89,7 +91,8 @@ revoke all on function private.is_platform_admin(uuid) from public, anon, authen
 create table public.institution_requests (
   id uuid primary key default gen_random_uuid(),
   requester_id uuid not null references public.profiles(id) on delete cascade,
-  institution_name text not null check (char_length(btrim(institution_name)) between 2 and 200),
+  institution_name text not null check (char_length(btrim(institution_name)) between 2 and 200
+    and institution_name !~ '[[:cntrl:]<>]' and institution_name !~* '(://|www[.])'),
   country_code text check (country_code ~ '^[A-Z]{2}$'),
   email_domain text not null check (
     char_length(email_domain) <= 253
@@ -123,6 +126,8 @@ create table public.student_affiliations (
   expires_at timestamptz not null,
   revoked_at timestamptz,
   revoked_reason text check (revoked_reason is null or char_length(revoked_reason) <= 200),
+  -- Set by an administrator: the address cannot be verified again by anyone.
+  revoked_by_admin boolean not null default false,
   check (expires_at > verified_at)
 );
 -- One institutional address backs one account at a time.
@@ -149,6 +154,8 @@ create table private.institution_email_challenges (
   code_salt text not null check (char_length(code_salt) between 16 and 128),
   code_hash text not null check (code_hash ~ '^[0-9a-f]{64}$'),
   attempts integer not null default 0,
+  -- false: the address is unavailable; nothing was emailed and no code matches.
+  deliverable boolean not null default true,
   expires_at timestamptz not null,
   consumed_at timestamptz,
   created_at timestamptz not null default now()
@@ -195,10 +202,12 @@ language sql stable security definer set search_path = '' as $$
      and exists (select 1 from public.profiles p where p.id = p_user and p.student_status <> 'rejected')
      and (private.has_gisma_student_email(p_user)
           or exists (
+            -- Re-match the address so a later, more specific domain entry
+            -- (for example a staff subdomain) applies to existing affiliations.
             select 1 from public.student_affiliations a
-              join public.institution_email_domains d on d.domain = a.domain and d.active
+             cross join lateral private.match_institution_domain(a.email) m
              where a.user_id = p_user and a.grants_student and a.revoked_at is null
-               and a.expires_at > now() and d.policy = 'students'));
+               and a.expires_at > now() and m.policy = 'students'));
 $$;
 revoke all on function private.is_verified_student(uuid) from public, anon, authenticated;
 
@@ -234,6 +243,7 @@ declare
   v_email text := private.normalise_email(p_email);
   v_match record;
   v_recent integer;
+  v_deliver boolean := true;
 begin
   if p_user is null or not exists (
        select 1 from auth.users u join public.profiles p on p.id = u.id
@@ -243,38 +253,61 @@ begin
   end if;
   if private.is_suspended(p_user) then return jsonb_build_object('status', 'suspended'); end if;
   if not private.is_valid_email(v_email) then return jsonb_build_object('status', 'invalid_email'); end if;
+  if p_code_salt is null or char_length(p_code_salt) not between 16 and 128
+     or p_code_hash is null or p_code_hash !~ '^[0-9a-f]{64}$' then
+    raise exception 'Invalid challenge material' using errcode = '22023';
+  end if;
+  -- Serialise per account and per address so parallel requests cannot
+  -- overrun the limits below (check-then-insert).
+  perform pg_advisory_xact_lock(hashtextextended('gismate-verify-user:' || p_user::text, 0));
+  perform pg_advisory_xact_lock(hashtextextended('gismate-verify-addr:' || v_email, 0));
+  -- Data minimisation: attempts older than 30 days are not kept.
+  delete from private.institution_email_challenges where created_at < now() - interval '30 days';
   select * into v_match from private.match_institution_domain(v_email);
   if not found then return jsonb_build_object('status', 'unsupported_domain'); end if;
   if v_match.policy = 'staff' then return jsonb_build_object('status', 'not_student_domain'); end if;
-  if exists (select 1 from public.student_affiliations a
-              where lower(a.email) = v_email and a.revoked_at is null and a.user_id <> p_user) then
-    -- Deliberately the same wording as an unsupported address for the user;
-    -- the distinct status is for logs only.
-    return jsonb_build_object('status', 'address_unavailable');
-  end if;
-  -- Durable limits that survive failed attempts: per account (3 per 15 min,
-  -- 10 per day) and per institutional address (5 per day across accounts).
+  -- Limits run BEFORE any check that depends on who holds the address, so the
+  -- answer cannot be used to probe addresses once the quota is used up.
+  -- Per account: 3 per 15 minutes, 10 per day, 3 distinct addresses per day.
+  -- Per (account, address): 3 per day. Per address across accounts: 10 per day.
   select count(*) into v_recent from private.institution_email_challenges c
    where c.user_id = p_user and c.created_at > now() - interval '15 minutes';
   if v_recent >= 3 then return jsonb_build_object('status', 'rate_limited'); end if;
   select count(*) into v_recent from private.institution_email_challenges c
    where c.user_id = p_user and c.created_at > now() - interval '1 day';
   if v_recent >= 10 then return jsonb_build_object('status', 'rate_limited'); end if;
+  select count(distinct lower(c.email)) into v_recent from private.institution_email_challenges c
+   where c.user_id = p_user and c.created_at > now() - interval '1 day' and lower(c.email) <> v_email;
+  if v_recent >= 3 then return jsonb_build_object('status', 'rate_limited'); end if;
+  select count(*) into v_recent from private.institution_email_challenges c
+   where c.user_id = p_user and lower(c.email) = v_email and c.created_at > now() - interval '1 day';
+  if v_recent >= 3 then return jsonb_build_object('status', 'rate_limited'); end if;
   select count(*) into v_recent from private.institution_email_challenges c
    where lower(c.email) = v_email and c.created_at > now() - interval '1 day';
-  if v_recent >= 5 then return jsonb_build_object('status', 'rate_limited'); end if;
-  if p_code_salt is null or char_length(p_code_salt) not between 16 and 128
-     or p_code_hash is null or p_code_hash !~ '^[0-9a-f]{64}$' then
-    raise exception 'Invalid challenge material' using errcode = '22023';
+  if v_recent >= 10 then return jsonb_build_object('status', 'rate_limited'); end if;
+  -- An expired affiliation no longer holds the address.
+  update public.student_affiliations set revoked_at = now(), revoked_reason = 'Expired'
+   where lower(email) = v_email and revoked_at is null and expires_at <= now();
+  -- Unavailable addresses: verified by another account, revoked by an
+  -- administrator, or another account's login address. The caller gets the
+  -- same 'sent' answer and nothing is emailed, so this cannot be probed.
+  if exists (select 1 from public.student_affiliations a
+              where lower(a.email) = v_email
+                and ((a.revoked_at is null and a.user_id <> p_user) or a.revoked_by_admin))
+     or exists (select 1 from auth.users u
+                 where u.id <> p_user and lower(btrim(u.email)) = v_email and u.email_confirmed_at is not null) then
+    v_deliver := false;
   end if;
-  -- Only the newest code is usable.
+  -- Only the newest code is usable. An undeliverable challenge still counts
+  -- against the limits, and its hash matches no code.
   update private.institution_email_challenges set consumed_at = now()
    where user_id = p_user and consumed_at is null;
   insert into private.institution_email_challenges
-    (user_id, email, domain, institution_id, policy, code_salt, code_hash, expires_at)
+    (user_id, email, domain, institution_id, policy, code_salt, code_hash, expires_at, deliverable)
   values (p_user, v_email, v_match.domain, v_match.institution_id, v_match.policy,
-          p_code_salt, p_code_hash, now() + interval '15 minutes');
-  return jsonb_build_object('status', 'sent', 'email', v_email,
+          p_code_salt, case when v_deliver then p_code_hash else encode(sha256(gen_random_uuid()::text::bytea), 'hex') end,
+          now() + interval '15 minutes', v_deliver);
+  return jsonb_build_object('status', 'sent', 'email', v_email, 'deliver', v_deliver,
     'institution', (select i.name from public.institutions i where i.id = v_match.institution_id),
     'grants_student', v_match.policy = 'students');
 end $$;
@@ -310,7 +343,10 @@ begin
     return jsonb_build_object('status', 'unsupported_domain');
   end if;
   if exists (select 1 from public.student_affiliations a
-              where lower(a.email) = c.email and a.revoked_at is null and a.user_id <> actor) then
+              where lower(a.email) = c.email
+                and ((a.revoked_at is null and a.user_id <> actor) or a.revoked_by_admin))
+     or exists (select 1 from auth.users u
+                 where u.id <> actor and lower(btrim(u.email)) = c.email and u.email_confirmed_at is not null) then
     update private.institution_email_challenges set consumed_at = now() where id = c.id;
     return jsonb_build_object('status', 'address_unavailable');
   end if;
@@ -410,6 +446,14 @@ begin
     raise exception 'Administrator access required' using errcode = '42501';
   end if;
   if p_policy is null then raise exception 'A domain policy is required' using errcode = '22023'; end if;
+  -- Consumer mail providers and bare public suffixes can never be institutions.
+  if v_domain = any (array['gmail.com','googlemail.com','outlook.com','hotmail.com','live.com','msn.com',
+       'yahoo.com','yahoo.de','icloud.com','me.com','aol.com','gmx.de','gmx.net','gmx.com','web.de','t-online.de',
+       'freenet.de','posteo.de','mailbox.org','proton.me','protonmail.com','tutanota.com','tuta.io','zoho.com',
+       'yandex.com','mail.ru','qq.com','163.com'])
+     or v_domain ~ '^(co|ac|edu|gov|org|com|net|uni|sch)[.][a-z]{2}$' then
+    raise exception 'This domain cannot be an institution domain' using errcode = '22023';
+  end if;
   select id into v_institution from public.institutions
    where lower(btrim(name)) = lower(btrim(p_institution_name))
      and coalesce(country_code, '') = coalesce(nullif(upper(btrim(coalesce(p_country_code, ''))), ''), '');
@@ -426,8 +470,12 @@ begin
   -- A reclassification applies to existing affiliations, then status is re-derived.
   update public.student_affiliations set grants_student = (p_policy = 'students')
    where domain = v_domain and revoked_at is null and grants_student is distinct from (p_policy = 'students');
+  -- Re-derive status for everyone whose address falls under this entry,
+  -- including addresses verified under a broader parent domain.
   perform private.sync_student_status(a.user_id)
-     from public.student_affiliations a where a.domain = v_domain and a.revoked_at is null;
+     from public.student_affiliations a
+    where a.revoked_at is null and (a.domain = v_domain or split_part(lower(a.email), '@', 2) = v_domain
+           or split_part(lower(a.email), '@', 2) like '%.' || v_domain);
   return v_institution;
 end $$;
 
@@ -469,7 +517,7 @@ begin
   if char_length(btrim(coalesce(p_reason, ''))) not between 5 and 200 then
     raise exception 'A reason of 5 to 200 characters is required' using errcode = '22023';
   end if;
-  update public.student_affiliations set revoked_at = now(), revoked_reason = btrim(p_reason)
+  update public.student_affiliations set revoked_at = now(), revoked_reason = btrim(p_reason), revoked_by_admin = true
    where id = p_affiliation and revoked_at is null returning user_id into v_user;
   if not found then raise exception 'Affiliation unavailable' using errcode = '22023'; end if;
   perform private.sync_student_status(v_user);

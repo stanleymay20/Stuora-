@@ -24,17 +24,18 @@ const approved:FileRecord = {
 };
 function fixture(changes:Partial<FileRecord>={}) {
   let reads=0,memberships=0,lookups=0;
-  let member=true,banned=false;
+  let member=true,banned=false,allowed=true;
   let current:FileRecord|null={...approved,...changes};
   const deps:DownloadDeps={
     async lookupFile(){lookups++;return current;},
     async activeMembership(){memberships++;return member;},
     async isBanned(){return banned;},
+    async serverAllows(){return allowed;},
     async readBytes(){reads++;return new Blob([new Uint8Array([1,2,3,4])]);}
   };
   return {
     deps,reads:()=>reads,memberships:()=>memberships,lookups:()=>lookups,
-    member:(v:boolean)=>{member=v;},banned:(v:boolean)=>{banned=v;},
+    member:(v:boolean)=>{member=v;},banned:(v:boolean)=>{banned=v;},allowed:(v:boolean)=>{allowed=v;},
     changeFile:(v:FileRecord|null)=>{current=v;},
   };
 }
@@ -118,4 +119,13 @@ Deno.test("image WebP cannot borrow antivirus scan metadata",async()=>{
   const safe=fixture({media_type:"image/webp",object_path:`${G}/${F}.webp`,inspection_method:"trusted-image-transcode",scan_sha256:null,scan_engine:null});
   const result=await authorizedGroupDownload(safe.deps,A,F);
   assert(result.bytes.size===4);
+});
+
+Deno.test("the database's own access rule is enforced: a member without access gets nothing",async()=>{
+  const f=fixture();
+  f.allowed(false);
+  let denied=false;
+  try { await authorizedGroupDownload(f.deps,A,F); } catch (e) { denied = e instanceof DownloadDenied && e.status===404; }
+  assert(denied);
+  assert(f.reads()===0,"no bytes read");
 });

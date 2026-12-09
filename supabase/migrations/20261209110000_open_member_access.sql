@@ -178,6 +178,29 @@ create trigger b_audience_access before insert on public.job_applications
   for each row execute function private.require_audience_access('job_listing_id', 'listing');
 create trigger b_audience_access before insert on public.student_group_members
   for each row execute function private.require_audience_access('group_id', 'group');
+-- Posting needs current access too (a narrowed group or a lapsed verification).
+create trigger b_audience_access before insert on public.student_group_messages
+  for each row execute function private.require_audience_access('group_id', 'group');
+
+-- A group's audience is a read rule, not only a join rule: when an owner
+-- narrows a group to verified students, or a member's verification lapses,
+-- existing non-verified members lose access to its discussion and member list
+-- (including Realtime, which applies the same RLS). They keep their own
+-- membership row so they can leave.
+create function private.can_access_group(p_group uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.student_groups g
+     where g.id = p_group
+       and (g.audience = 'members' or g.owner_id = (select auth.uid())
+            or private.is_verified_student((select auth.uid()))));
+$$;
+revoke all on function private.can_access_group(uuid) from public, anon;
+grant execute on function private.can_access_group(uuid) to authenticated;
+create policy a_group_audience_read on public.student_group_messages as restrictive for select to authenticated
+  using ((select private.can_access_group(group_id)));
+create policy a_group_audience_read on public.student_group_members as restrictive for select to authenticated
+  using (user_id = (select auth.uid()) or (select private.can_access_group(group_id)));
 
 -- 4. Reads ------------------------------------------------------------------
 drop policy a_student_only_read on public.profiles;
@@ -294,6 +317,22 @@ begin
   return true;
 end;
 $function$;
+
+-- Participation state (capacity, counts) and joins follow the catalogue:
+-- reviewed, and within the caller's audience, unless the caller is the author.
+create or replace function public.student_activity_response(p_id uuid,p_action text,p_note text default '') returns jsonb
+language plpgsql security definer set search_path='' as $$
+begin
+  perform private.require_community_student();
+  if p_action in ('join','apply','state') and not exists (
+    select 1 from public.listings l where l.id=p_id and l.status='active'
+    and not private.is_suspended(l.owner_id) and private.contact_allowed(l.owner_id)
+    and (l.owner_id = (select auth.uid())
+         or (l.review_status in ('not_required','approved')
+             and (l.audience = 'members' or private.is_verified_student((select auth.uid())))))
+  ) then raise exception 'Activity unavailable' using errcode='42501'; end if;
+  return private.listing_participation_impl(p_id,p_action,p_note);
+end $$;
 
 -- 6. Authors choose who sees their content ---------------------------------------
 create or replace function public.set_profile_discovery(p_discoverable boolean)

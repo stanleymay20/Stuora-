@@ -6,9 +6,9 @@
 -- 20261209100000_institution_verification.down.sql afterwards, if required.
 begin;
 
--- Student status recorded by the open-registration release.
-update public.profiles set student_status = 'unverified'
- where student_status = 'verified' and private.is_verified_student(id);
+-- Student status recorded by the open-registration release (it was never
+-- set to 'verified' before it, so lapsed verifications are reset too).
+update public.profiles set student_status = 'unverified' where student_status = 'verified';
 
 drop trigger if exists a_audience_guard on public.listings;
 drop trigger if exists a_audience_guard on public.student_groups;
@@ -19,6 +19,9 @@ drop trigger if exists b_audience_access on public.event_participants;
 drop trigger if exists b_audience_access on public.trip_participants;
 drop trigger if exists b_audience_access on public.job_applications;
 drop trigger if exists b_audience_access on public.student_group_members;
+drop trigger if exists b_audience_access on public.student_group_messages;
+drop policy if exists a_group_audience_read on public.student_group_messages;
+drop policy if exists a_group_audience_read on public.student_group_members;
 
 drop policy if exists a_member_only_read on public.profiles;
 drop policy if exists a_member_only_read on public.messages;
@@ -205,12 +208,32 @@ drop function if exists public.set_profile_discovery_audience(public.content_aud
 drop function if exists public.set_listing_audience(uuid, public.content_audience);
 drop function if exists public.set_student_group_audience(uuid, public.content_audience);
 drop function if exists private.guard_content_audience();
+drop function if exists private.can_access_group(uuid);
 drop function if exists private.require_audience_access();
 drop function if exists private.current_user_can_see(public.content_audience);
 drop function if exists private.current_user_is_member();
 drop function if exists private.is_member(uuid);
 drop function if exists private.is_member_account(uuid);
 drop function if exists private.has_confirmed_email(uuid);
+
+create or replace function public.student_activity_response(p_id uuid,p_action text,p_note text default '') returns jsonb
+language plpgsql security definer set search_path='' as $$
+begin
+  perform private.require_community_student();
+  if p_action in ('join','apply','state') and not exists (
+    select 1 from public.listings l where l.id=p_id and l.status='active'
+    and not private.is_suspended(l.owner_id) and private.contact_allowed(l.owner_id)
+  ) then raise exception 'Activity unavailable' using errcode='42501'; end if;
+  return private.listing_participation_impl(p_id,p_action,p_note);
+end $$;
+
+-- Re-apply the GISMA-only directory rule (20261124100000 step 6): members who
+-- opted in under open registration leave the student directory. No JWT here,
+-- so the restored guards do not fire.
+update public.profiles p
+   set is_discoverable = false
+ where p.is_discoverable
+   and not private.has_gisma_student_email(p.id);
 
 alter table public.listings drop column if exists audience;
 alter table public.student_groups drop column if exists audience;

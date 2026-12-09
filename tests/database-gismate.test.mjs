@@ -305,7 +305,10 @@ test('Verification: emailed code proves an institutional address; only student d
   assert.ok(await sees(Q, `select id from public.student_benefits where id='00000000-0000-4000-8000-0000000000b2'`));
 
   // One address, one account.
-  assert.equal((await begin(svc, Y, 'pat.personal@gisma-student.com')).status, 'address_unavailable');
+  // The answer looks like any other (no probing); nothing is emailed and no code can match.
+  const taken = await begin(svc, Y, 'pat.personal@gisma-student.com');
+  assert.deepEqual([taken.status, taken.deliver], ['sent', false]);
+  assert.equal((await confirm(Y, taken.code)).status, 'incorrect');
 
   // The personal data export includes the institutional address and its history.
   const exported = (await as(P, `select public.export_my_data() d`)).rows[0].d;
@@ -375,5 +378,127 @@ test('University requests and administration are owner-scoped and admin-only', a
   await assert.rejects(as(null, `select domain from public.institution_email_domains`), /permission denied/);
   await assert.rejects(as(P, `insert into public.institution_email_domains(domain, institution_id, policy)
     values ('evil.example', '6a5d2c1e-0000-4000-8000-000000000001', 'students')`), /permission denied/);
+  await db.close();
+});
+
+// Independent security review of 9 Dec 2026 (findings F1-F8): each proof,
+// inverted to assert the fixed behaviour.
+const confirmAs = async (as, u, code) => (await as(u, `select public.confirm_institution_email('${code}') r`)).rows[0].r;
+
+test('Review F1: narrowing a group or losing verification removes access to its discussion', async () => {
+  const { db, as, rows, group, svc, deny } = await world();
+  const g = await group(S2, 'Open then closed');
+  await as(P, `insert into public.student_group_members(group_id,user_id) values ('${g}','${P}')`);
+  await as(S2, `select public.set_student_group_audience('${g}','verified_students')`);
+  await as(S2, `select public.send_student_group_message('${g}','Verified-students-only discussion')`);
+  assert.equal((await rows(P, `select body from public.student_group_messages where group_id='${g}'`)).length, 0);
+  await deny(P, `select public.send_student_group_message('${g}','still here')`);
+  assert.deepEqual((await rows(P, `select user_id from public.student_group_members where group_id='${g}'`)).map(r => r.user_id), [P], 'own row kept so P can leave');
+  await as(P, `delete from public.student_group_members where group_id='${g}' and user_id='${P}'`);
+  // Lapsed verification.
+  const sg = await group(S1, 'Thesis circle');
+  await as(S1, `select public.set_student_group_audience('${sg}','verified_students')`);
+  const c = await begin(svc, X, 'x@gisma-student.com');
+  assert.equal((await confirmAs(as, X, c.code)).verified_student, true);
+  await as(X, `insert into public.student_group_members(group_id,user_id) values ('${sg}','${X}')`);
+  await as(S1, `select public.send_student_group_message('${sg}','before')`);
+  assert.equal((await rows(X, `select body from public.student_group_messages where group_id='${sg}'`)).length, 1);
+  const aff = (await rows(X, `select id from public.student_affiliations`))[0].id;
+  await as(X, `select public.remove_student_affiliation('${aff}')`);
+  assert.equal((await rows(X, `select body from public.student_group_messages where group_id='${sg}'`)).length, 0);
+  // The owner and verified students are unaffected.
+  assert.equal((await rows(S1, `select body from public.student_group_messages where group_id='${sg}'`)).length, 1);
+  await db.close();
+});
+
+test('Review F2: a held address cannot be probed, even after the quota is used up', async () => {
+  const { db, as, svc } = await world();
+  const c = await begin(svc, P, 'pat.personal@gisma-student.com');
+  assert.equal((await confirmAs(as, P, c.code)).status, 'verified');
+  for (let i = 0; i < 3; i++) assert.equal((await begin(svc, Q, `burn${i}@gisma-student.com`)).status, 'sent');
+  for (let i = 0; i < 5; i++) {
+    assert.equal((await begin(svc, Q, 'pat.personal@gisma-student.com')).status, 'rate_limited');
+    assert.equal((await begin(svc, Q, 'nobody.here@gisma-student.com')).status, 'rate_limited');
+  }
+  await db.close();
+});
+
+test('Review F3: other accounts cannot lock a student out of verifying their own address', async () => {
+  const { db, as, svc } = await world();
+  await db.exec(`insert into auth.users (id, email) values ('${id(40)}','victim@gmail.example');`);
+  await as(id(40), `insert into public.profiles (id, display_name, city) values ('${id(40)}','Vic','Köln')`);
+  for (let i = 0; i < 3; i++) assert.equal((await begin(svc, X, 'victim@gisma-student.com')).status, 'sent');
+  assert.equal((await begin(svc, X, 'victim@gisma-student.com')).status, 'rate_limited', 'per account and address');
+  for (let i = 0; i < 3; i++) assert.equal((await begin(svc, Y, 'victim@gisma-student.com')).status, 'sent');
+  const own = await begin(svc, id(40), 'victim@gisma-student.com');
+  assert.deepEqual([own.status, own.deliver], ['sent', true], 'the real owner still gets a code');
+  assert.equal((await confirmAs(as, id(40), own.code)).verified_student, true);
+  // One account cannot target many addresses.
+  await db.exec(`delete from private.institution_email_challenges where user_id='${Q}'`);
+  for (const a of ['a1', 'a2', 'a3']) await begin(svc, Q, `${a}@gisma-student.com`);
+  await db.exec(`update private.institution_email_challenges set created_at = now() - interval '1 hour' where user_id='${Q}'`);
+  assert.equal((await begin(svc, Q, 'a4@gisma-student.com')).status, 'rate_limited');
+  await db.close();
+});
+
+test('Review F4: an administrator revocation blocks the address from being verified again', async () => {
+  const { db, as, rows, svc } = await world();
+  const c = await begin(svc, P, 'pat@gisma-student.com'); await confirmAs(as, P, c.code);
+  const aff = (await rows(P, `select id from public.student_affiliations`))[0].id;
+  await as(ADM, `select public.admin_revoke_student_affiliation('${aff}','Fraudulent use of a shared mailbox')`);
+  const again = await begin(svc, P, 'pat@gisma-student.com');
+  assert.equal(again.deliver, false);
+  assert.equal((await confirmAs(as, P, again.code)).status, 'incorrect');
+  assert.equal((await as(P, `select private.current_user_is_verified_student() v`)).rows[0].v, false);
+  await db.close();
+});
+
+test('Review F5: another account\'s login address cannot be verified as an affiliation', async () => {
+  const { db, as, svc } = await world();
+  const c = await begin(svc, P, 's1@gisma-student.com');
+  assert.equal(c.deliver, false);
+  assert.notEqual((await confirmAs(as, P, c.code)).status, 'verified');
+  assert.equal((await as(P, `select private.current_user_is_verified_student() v`)).rows[0].v, false);
+  await db.close();
+});
+
+test('Review F6: members cannot read state of student-only activities', async () => {
+  const { db, as, deny } = await world();
+  const ev = (await as(S1, `select public.publish_student_activity('event','Students-only mixer','Köln','x','{"venue_name":"Hall","starts_at":"2099-01-01T18:00Z","capacity":25}') id`)).rows[0].id;
+  await as(S1, `select public.set_listing_audience('${ev}','verified_students')`);
+  await deny(P, `select public.student_activity_response('${ev}','state')`, '42501');
+  await as(M, `select public.review_student_activity('${ev}','approve','Venue and details checked.')`);
+  await deny(P, `select public.student_activity_response('${ev}','state')`, '42501');
+  assert.equal((await as(S2, `select public.student_activity_response('${ev}','state') r`)).rows[0].r.capacity, 25);
+  assert.ok((await as(S1, `select public.student_activity_response('${ev}','state') r`)).rows[0].r, 'the author always can');
+  await db.close();
+});
+
+test('Review F7: a later staff subdomain demotes affiliations made under the parent domain', async () => {
+  const { db, as, svc } = await world();
+  await as(ADM, `select public.admin_upsert_institution_domain('Example University','DE',null,'uni.example','students', true)`);
+  const c = await begin(svc, X, 'prof.x@staff.uni.example');
+  assert.equal((await confirmAs(as, X, c.code)).verified_student, true);
+  await as(ADM, `select public.admin_upsert_institution_domain('Example University','DE',null,'staff.uni.example','staff')`);
+  assert.equal((await as(X, `select private.current_user_is_verified_student() v`)).rows[0].v, false);
+  assert.equal((await as(X, `select student_status from public.profiles where id='${X}'`)).rows[0].student_status, 'unverified');
+  // Consumer mail providers and public suffixes are refused as institutions.
+  for (const d of ['gmail.com', 'co.uk', 'ac.uk'])
+    await assert.rejects(as(ADM, `select public.admin_upsert_institution_domain('X','GB',null,'${d}','students', true)`), e => e.code === '22023', d);
+  // Names are printable text without links (they appear in emails).
+  await assert.rejects(as(P, `select public.request_institution('Click https://evil.example now','evil-uni.example')`));
+  await db.close();
+});
+
+test('Review F8: rolling back restores the GISMA-only directory and resets recorded status', async () => {
+  const { db, as, rows, group } = await world();
+  await as(P, `select public.set_profile_discovery(true)`);
+  await db.exec(`select set_config('request.jwt.claim.sub', '', false)`);
+  const rb = new URL('../supabase/rollback/', import.meta.url);
+  for (const f of ['20261209130000_gismate_server_copy', '20261209120000_export_verification_data', '20261209110000_open_member_access', '20261209100000_institution_verification'])
+    await db.exec(readFileSync(new URL(`${f}.down.sql`, rb), 'utf8'));
+  assert.equal((await db.query(`select is_discoverable from public.profiles where id='${P}'`)).rows[0].is_discoverable, false);
+  assert.equal((await db.query(`select count(*)::int n from public.profiles where student_status='verified'`)).rows[0].n, 0);
+  assert.equal((await rows(S2, `select id from public.profiles where id='${S1}'`)).length, 1, 'GISMA directory intact');
   await db.close();
 });

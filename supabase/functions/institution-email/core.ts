@@ -9,7 +9,7 @@ export type ChallengeStatus =
   | "sent" | "profile_required" | "suspended" | "invalid_email" | "unsupported_domain"
   | "not_student_domain" | "address_unavailable" | "rate_limited";
 
-export type ChallengeResult = { status: ChallengeStatus; email?: string; institution?: string; grants_student?: boolean };
+export type ChallengeResult = { status: ChallengeStatus; email?: string; institution?: string; grants_student?: boolean; deliver?: boolean };
 
 export type InstitutionEmailDeps = {
   begin(userId: string, email: string, salt: string, hash: string): Promise<ChallengeResult>;
@@ -71,6 +71,11 @@ export async function startVerification(deps: InstitutionEmailDeps, userId: stri
   const result = await deps.begin(userId, email, salt, await hashCode(salt, code));
   switch (result.status) {
     case "sent":
+      // deliver=false: the address is unavailable (held by another account or
+      // blocked). The caller gets the identical answer and nothing is sent,
+      // so the endpoint cannot be used to find out who verified an address.
+      if (result.deliver === false)
+        return { status: "sent" as const, institution: result.institution ?? null, grantsStudent: result.grants_student === true };
       try {
         await deps.send(verificationEmail(result.email ?? email, code, result.institution ?? "your institution",
           result.grants_student === true));

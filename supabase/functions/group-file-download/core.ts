@@ -9,6 +9,9 @@ export interface DownloadDeps {
   lookupFile(id: string): Promise<FileRecord | null>;
   activeMembership(groupId: string, actorId: string): Promise<boolean>;
   isBanned(groupId: string, actorId: string): Promise<boolean>;
+  /** The database's own rule (public.can_read_student_group_files) evaluated
+   *  with the caller's JWT: member account, group audience, bans. */
+  serverAllows(groupId: string): Promise<boolean>;
   readBytes(path: string): Promise<Blob>;
 }
 export class DownloadDenied extends Error {
@@ -36,11 +39,12 @@ export async function authorizedGroupDownload(
     !file.object_path.startsWith(file.group_id + "/")) {
     throw new DownloadDenied(404, "File unavailable");
   }
-  const [member, banned] = await Promise.all([
+  const [member, banned, allowed] = await Promise.all([
     deps.activeMembership(file.group_id, actor),
     deps.isBanned(file.group_id, actor),
+    deps.serverAllows(file.group_id),
   ]);
-  if (!member || banned) throw new DownloadDenied(404, "File unavailable");
+  if (!member || banned || !allowed) throw new DownloadDenied(404, "File unavailable");
   const bytes = await deps.readBytes(file.object_path);
   // If Storage contains a different payload, never send it blindly.
   if (!bytes.size || bytes.size > MAX_APPROVED_BYTES || bytes.size !== file.size_bytes)
@@ -52,12 +56,13 @@ export async function authorizedGroupDownload(
       throw new DownloadDenied(503, "File temporarily unavailable");
   }
   // A removal concurrent with Storage reads must not allow post-removal bytes.
-  const [stillMember, nowBanned, latest] = await Promise.all([
+  const [stillMember, nowBanned, stillAllowed, latest] = await Promise.all([
     deps.activeMembership(file.group_id, actor),
     deps.isBanned(file.group_id, actor),
+    deps.serverAllows(file.group_id),
     deps.lookupFile(fileId),
   ]);
-  if (!stillMember || nowBanned || !latest || latest.status !== "approved" ||
+  if (!stillMember || nowBanned || !stillAllowed || !latest || latest.status !== "approved" ||
       latest.object_path !== file.object_path || latest.inspected_at !== file.inspected_at ||
       latest.scan_sha256 !== file.scan_sha256 || latest.scan_engine !== file.scan_engine)
     throw new DownloadDenied(404, "File unavailable");

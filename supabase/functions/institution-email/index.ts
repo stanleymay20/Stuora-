@@ -25,9 +25,15 @@ const deps: InstitutionEmailDeps = {
   },
   async send(message) {
     if (!smtp) throw new Error("SMTP not configured");
-    const conn = await Deno.connectTls({ hostname: smtp.host, port: smtp.port });
-    const timer = setTimeout(() => { try { conn.close(); } catch { /* already closed */ } }, 20_000);
-    try { await smtpSend(conn, smtp, message); } finally { clearTimeout(timer); }
+    // One deadline covers TCP/TLS connect and the whole SMTP exchange.
+    let conn: Deno.TlsConn | null = null, timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => { try { conn?.close(); } catch { /* closed */ } reject(new Error("SMTP timeout")); }, 20_000);
+    });
+    try {
+      conn = await Promise.race([Deno.connectTls({ hostname: smtp.host, port: smtp.port }), deadline]);
+      await Promise.race([smtpSend(conn, smtp, message), deadline]);
+    } finally { clearTimeout(timer); }
   },
   random: bytes => crypto.getRandomValues(bytes),
 };

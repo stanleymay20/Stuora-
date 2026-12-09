@@ -1,6 +1,6 @@
 // Disabled-by-default staging-only read gateway. No public URLs or signed links.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
-import { createClient } from "npm:@supabase/supabase-js@2.117.3";
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.117.3";
 import { authorizedGroupDownload, DownloadDenied, type DownloadDeps, type FileRecord } from "./core.ts";
 
 const STAGING_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
@@ -33,7 +33,7 @@ function errorResponse(status: number, message: string, origin: string|null): Re
     ...headers(origin), "Content-Type": "application/json; charset=utf-8",
   } });
 }
-function deps(): DownloadDeps {
+function deps(caller: SupabaseClient): DownloadDeps {
   if (!admin) throw new Error("Private storage unavailable");
   const client = admin;
   const fail = (): never => { throw new DownloadDenied(503,"File temporarily unavailable"); };
@@ -56,6 +56,11 @@ function deps(): DownloadDeps {
         .select("user_id").eq("group_id",groupId).eq("user_id",studentId).maybeSingle();
       if (error) fail();
       return !!data;
+    },
+    async serverAllows(groupId) {
+      const {data,error} = await caller.rpc("can_read_student_group_files",{p_group:groupId});
+      if (error) fail();
+      return data === true;
     },
     async readBytes(path) {
       const {data,error} = await client.storage.from("stuora-group-files").download(path);
@@ -82,7 +87,10 @@ Deno.serve(async (request) => {
     const {data:{user},error}=await userClient.auth.getUser(auth[1]);
     if (error || !user) return errorResponse(401,"Invalid session",origin);
     const fileId=new URL(request.url).searchParams.get("fileId");
-    const {bytes,name}=await authorizedGroupDownload(deps(),user.id,fileId);
+    // The caller's own JWT, so the database applies its access rule to them.
+    const caller = createClient(url, anonKey, {auth:{persistSession:false,autoRefreshToken:false},
+      global:{headers:{Authorization:`Bearer ${auth[1]}`}}});
+    const {bytes,name}=await authorizedGroupDownload(deps(caller),user.id,fileId);
     // Never infer trusted content type from the user-supplied filename.
     const disposition = "attachment; filename*=UTF-8''" + encodeURIComponent(name);
     return new Response(bytes,{status:200,headers:{

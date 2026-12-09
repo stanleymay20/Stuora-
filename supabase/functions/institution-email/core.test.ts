@@ -142,3 +142,13 @@ Deno.test("message headers cannot be injected", () => {
   assert.throws(() => encodeMessage(cfg, { to: "a@uni.example\r\nBcc: b@c.de", subject: "s", text: "t" }));
   assert.throws(() => encodeMessage(cfg, { to: "a@uni.example", subject: "s\r\nBcc: b@c.de", text: "t" }));
 });
+
+Deno.test("an unavailable address gets the same answer as a sent code, and nothing is emailed", async () => {
+  const sent = fakes({ status: "sent", email: "a@gisma-student.com", institution: "GISMA", grants_student: true, deliver: true });
+  const held = fakes({ status: "sent", email: "a@gisma-student.com", institution: "GISMA", grants_student: true, deliver: false });
+  const a = await startVerification(sent.deps, user, "a@gisma-student.com");
+  const b = await startVerification(held.deps, user, "a@gisma-student.com");
+  assert.deepEqual(a, b);
+  assert.ok(sent.calls.sent);
+  assert.equal(held.calls.sent, undefined);
+});
