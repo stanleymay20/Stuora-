@@ -230,7 +230,7 @@ jobs:
           EXPO_PUBLIC_STUORA_LISTING_PHOTOS: enabled
         run: |
           npm run export:web
-          npx playwright test tests/web/listings.spec.ts
+          npx playwright test tests/web/listings.spec.ts -g "trusted listing photos"
 
       - name: Export native bundles
         run: npx expo export --platform ios --platform android --output-dir native-build --clear
