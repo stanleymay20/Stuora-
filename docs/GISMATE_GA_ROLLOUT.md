@@ -21,21 +21,23 @@ Migrations added: `20261209100000_institution_verification`, `20261209110000_ope
 
 ## 2. Gate matrix
 
-| Gate | Status | Closes in step |
+| Gate | Status (9 Dec 2026) | Closes in step |
 |---|---|---|
-| Exact-head CI (install, Expo check, RLS, typecheck, web export, browser, native export) | Run on PR #56 head; re-check the final head | 3 |
-| Postgres authorization tests without weakening RLS | Pass locally (31) | 3 |
-| Supabase security advisor clean | Unverified for the new migrations | 4 |
-| Real signup confirmation email + callback | **Not done** — needs custom SMTP | 5, 7 |
-| Password reset email + single password change | **Not done** — needs custom SMTP | 5, 7 |
-| Two-account create/discover/message with real image | **Not done** — photo uploads still paused | 7 |
-| Auth redirect allow-list (prod web origin + `stuora://auth-callback`) | **Not done** | 9 |
-| Physical iPhone + Android qualification | **Not done** — no 0.2 builds yet | 8 |
-| Block/report/moderation enforceable | Implemented; no named moderator yet | 6 |
-| Error monitoring + rollback proven | Rollback scripts exist; monitoring not wired | 10 |
-| Backup/restore procedure tested | **Not done** | 10 |
-| Privacy, terms, Impressum, marketplace safety approved | **Not done** — production build refuses to start without them | 9 |
-| Trademark "GISMATE" (DPMA/EUIPO) + permission re: GISMA marks | **Not done** | OWNER |
+| Exact-head CI (verify, rls-authorization, trusted-media-edge, dependency-audit) | Green on `edce09a`; re-check final head | 3 |
+| Postgres authorization tests incl. review regressions F1–F8 | Pass (PGlite, exact-schema round trip) | 3 |
+| Independent forensic security review | Done; 0 critical/high; 8 findings + L1 fixed with mutation-checked tests | 3 |
+| Staging migration 1 (`institution_verification`) | **Applied**; 16 functions byte-identical to repo (per-function md5); grants service_role-only; RLS on | 4 |
+| Staging migrations 2–4 (`open_member_access`, export, server copy) | **Waiting** — Supabase's apply confirmation was not answered; nothing partially applied | 4 |
+| Staging rollback rehearsal | Pending migrations 2–4 | 4 |
+| Supabase security advisor clean | Pending migrations 2–4 | 4 |
+| Owner/admin/moderator | Stanley (`stanley.oseiwusu@gisma-student.com`) is platform **owner** (`private.platform_admins`) and **moderator** (`public.moderators`) on staging — separate tables, separately revocable | 6 |
+| Real signup confirmation, password reset, university code delivery | **Blocked on SMTP choice** (OWNER) | 5, 7 |
+| Listing photos (trusted intake: strip metadata, WebP re-encode) | Built + tested; staging enablement after migrations | 7 |
+| Auth redirect allow-list (prod web origin + `stuora://auth-callback`) | Not done (needs domain) | 9 |
+| Physical iPhone + Android qualification | Not done — needs devices + EAS login (OWNER) | 8 |
+| Error monitoring + backup/restore | Not done; free tier has no PITR — weekly `pg_dump` procedure required | 10 |
+| Privacy, terms, Impressum, community guidelines | Drafted in-app; production build refuses to start until operator data + `LEGAL_REVIEWED=confirmed` | 9 |
+| Name/trademark (GISMATE vs. GISMA) | **Risk — legal authorization needed** (see §11) | OWNER |
 
 ## 3. Code gate (engineering)
 
@@ -125,3 +127,37 @@ Rollback: Vercel instant rollback to the previous deployment; down migrations in
 - **Mixed-domain universities** confirm the address but cannot grant student status until manual review exists (needs GDPR-grade document handling).
 - **Jobs/Trips** are verified-student only by this release's decision; opening them to members is a one-line change in `private.reject_non_student_actor` plus tests.
 - **External job feeds** stay disabled (Adzuna licence, BA declined).
+
+## 11. Name, domain and trademark (checked 9 Dec 2026)
+
+- Domains: `gismate.com`, `.de`, `.eu`, `.app`, `.io` and `getgismate.com` are all **unregistered** (whois.com registry lookup). Cheapest: `.eu` ≈ US$4.48/yr, `.de` ≈ US$8.88/yr, `.com` ≈ US$14.48/yr. Any registration is spending → needs OWNER approval. A domain is a hard prerequisite for SMTP sender authentication (SPF/DKIM/DMARC) and for store listings' privacy-policy URL.
+- No registered or pending "GISMATE" word mark surfaced in public searches (not a substitute for a DPMA/EUIPO/TMview clearance search).
+- **Main risk:** "GISMATE" contains "GISMA" in full. Gisma University of Applied Sciences GmbH (HRB 35061 P, Potsdam; part of Global University Systems) is protected by its company name (§ 5, § 15 MarkenG) whether or not a registered mark exists, and a product aimed at its students implies affiliation. Options: (a) written permission/licence from Gisma, (b) launch under a neutral name — the product is now open to every university, which weakens the case for a GISMA-derived name anyway, (c) proceed and accept cease-and-desist risk (not recommended). Decision is OWNER/legal.
+
+## 12. Providers, terms and costs (€0 target)
+
+| Provider | Use | Free-tier limit / terms | Cost risk |
+|---|---|---|---|
+| Supabase Free | DB, Auth, Storage, Edge | 500 MB DB, 1 GB storage, 500k Edge invocations, 2 projects; **pauses after 7 days inactivity; no backups/PITR**; Edge CPU 2 s | Pausing in quiet weeks; no restore — mitigate with scheduled activity + weekly dump |
+| Vercel Hobby | Current web host | **Non-commercial use only** | Move to Cloudflare Pages (free, commercial allowed, unlimited bandwidth) before any monetisation |
+| SMTP (choose one) | Auth + university codes | Brevo 300/day (adds "Sent with Brevo" footer); Resend 100/day, 3,000/mo, 1 domain; Gmail SMTP 500/day (app password, not for bulk) | Supabase custom SMTP raises auth limit to 30/h |
+| Groq / Cloudflare Workers AI | Bot intent (feature-flagged off in `store-production`) | Free tiers rate-limited; data goes to US (DPF/SCC) | Keep off until DPA reviewed |
+| OSM Nominatim / Photon | City lookup (off in `store-production`) | Nominatim: max 1 req/s, attribution, no heavy use | Keep off or self-limit |
+| GeoNames | City dataset | CC BY 4.0 — attribution required in app | None |
+| Adzuna / Bundesagentur | Jobs feeds | **Disabled** per owner decision | — |
+| EAS Free | Builds | ~15 Android + 15 iOS low-priority builds/month | Queue time only |
+| Apple Developer Program | iOS distribution | **US$99/yr** | Requires approval |
+| Google Play Console | Android distribution | **US$25 one-time** | Requires approval |
+
+Web can ship at €0. iOS and Android public distribution cannot: the store fees above are unavoidable.
+
+## 13. Information only the owner can supply
+
+1. Operator legal name and postal address for service (Impressum; a home address is published unless you use a business address/c-o service).
+2. Authorised representative (you, if sole operator) and, if a company exists, register court/number and VAT ID.
+3. Contact email and privacy contact email on the chosen domain.
+4. Competent supervisory authority (Berlin: Berliner Beauftragte für Datenschutz und Informationsfreiheit).
+5. Chosen web host and email provider (`EXPO_PUBLIC_STUORA_WEB_HOST`, `EXPO_PUBLIC_STUORA_EMAIL_PROVIDER`).
+6. Confirmation that a lawyer (or a qualified reviewer) has read privacy notice, terms and Impressum → `EXPO_PUBLIC_STUORA_LEGAL_REVIEWED=confirmed`.
+7. Decisions/approvals: name (§11), domain purchase, SMTP provider, Apple/Google fees, Cloudflare Pages migration.
+8. Physical devices (one iPhone, one Android) and `eas login` for qualification builds.
