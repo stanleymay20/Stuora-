@@ -6,8 +6,8 @@ const app = JSON.parse(readFileSync('app.json', 'utf8')).expo;
 const eas = JSON.parse(readFileSync('eas.json', 'utf8'));
 const workflow = readFileSync('.eas/workflows/ios-testflight.yml', 'utf8');
 
-test('TestFlight candidate is the existing Stuora iOS app, version 0.1.7', () => {
-  assert.equal(app.name, 'Stuora');
+test('TestFlight candidate is GISMATE on the existing Stuora iOS app identity, version 0.1.7', () => {
+  assert.equal(app.name, 'GISMATE');
   assert.equal(app.owner, 'stuora');
   assert.equal(app.slug, 'stuora');
   assert.equal(app.version, '0.1.7');
