@@ -1,0 +1,93 @@
+# GISMATE operations: health checks every 6 hours and a weekly encrypted backup.
+# Free on GitHub Actions. A failed run emails the repository owner (alerting).
+# Each job is skipped, not failed, until its secrets exist, so nothing here
+# can touch a project that has not been configured on purpose.
+#
+# Secrets (Settings -> Secrets and variables -> Actions):
+#   GISMATE_STAGING_URL, GISMATE_STAGING_PUBLISHABLE_KEY      health check, staging
+#   GISMATE_PRODUCTION_URL, GISMATE_PRODUCTION_PUBLISHABLE_KEY health check, production (only after the production go)
+#   GISMATE_BACKUP_DB_URL      session-pooler connection string of the project to back up (read-only role recommended)
+#   GISMATE_BACKUP_AGE_RECIPIENT  public key from `age-keygen`; the private key never enters GitHub
+name: ops-monitor
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"   # health, every 6 hours
+    - cron: "41 3 * * 0"     # backup, Sundays 03:41 UTC
+  workflow_dispatch:
+    inputs:
+      backup:
+        description: "Also run the backup now"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-monitor
+  cancel-in-progress: false
+
+jobs:
+  health:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [staging, production]
+    steps:
+      - name: Check Auth and REST health
+        env:
+          TARGET: ${{ matrix.env }}
+          STAGING_URL: ${{ secrets.GISMATE_STAGING_URL }}
+          STAGING_KEY: ${{ secrets.GISMATE_STAGING_PUBLISHABLE_KEY }}
+          PRODUCTION_URL: ${{ secrets.GISMATE_PRODUCTION_URL }}
+          PRODUCTION_KEY: ${{ secrets.GISMATE_PRODUCTION_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ "$TARGET" = staging ]; then URL="${STAGING_URL:-}"; KEY="${STAGING_KEY:-}"; else URL="${PRODUCTION_URL:-}"; KEY="${PRODUCTION_KEY:-}"; fi
+          if [ -z "${URL:-}" ] || [ -z "${KEY:-}" ]; then
+            echo "::notice::${{ matrix.env }} is not configured for monitoring; skipped."
+            exit 0
+          fi
+          case "$URL" in https://*.supabase.co) ;; *) echo "::error::Unexpected backend URL"; exit 1;; esac
+          fail=0
+          for path in /auth/v1/health /rest/v1/; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "apikey: $KEY" "$URL$path" || echo 000)
+            echo "$path -> $code"
+            case "$code" in 200|401) ;; *) fail=1;; esac   # 401 on /rest/v1/ still proves the API is up
+          done
+          if [ "$fail" = 1 ]; then echo "::error::${{ matrix.env }} backend health check failed"; exit 1; fi
+
+  backup:
+    if: github.event.schedule == '41 3 * * 0' || inputs.backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Dump, encrypt and store for 30 days
+        env:
+          DB_URL: ${{ secrets.GISMATE_BACKUP_DB_URL }}
+          RECIPIENT: ${{ secrets.GISMATE_BACKUP_AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DB_URL:-}" ] || [ -z "${RECIPIENT:-}" ]; then
+            echo "::notice::Backup is not configured (needs GISMATE_BACKUP_DB_URL and GISMATE_BACKUP_AGE_RECIPIENT); skipped."
+            exit 0
+          fi
+          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          mkdir -p out && stamp=$(date -u +%Y%m%dT%H%MZ)
+          # Postgres 17 client to match the server. Data, schema, roles of the app schemas only.
+          docker run --rm -e DB_URL postgres:17 sh -c \
+            'pg_dump "$DB_URL" --format=custom --no-owner --no-privileges --schema=public --schema=private --schema=auth --schema=storage' \
+            | age -r "$RECIPIENT" > "out/gismate-$stamp.dump.age"
+          size=$(stat -c %s "out/gismate-$stamp.dump.age")
+          if [ "$size" -lt 10000 ]; then echo "::error::Backup is suspiciously small ($size bytes)"; exit 1; fi
+          sha256sum "out/gismate-$stamp.dump.age" | tee "out/gismate-$stamp.sha256"
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('out/*.age') != ''
+        with:
+          name: gismate-backup
+          path: out/
+          retention-days: 30
+          if-no-files-found: ignore

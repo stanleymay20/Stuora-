@@ -46,3 +46,109 @@ Also: the company name "Gisma University of Applied Sciences" (protected for its
 | WIPO (Madrid) | Basic fee 653 CHF plus designation fees | International extension; needs a DPMA or EUIPO base |
 
 Example: DPMA word mark in classes 9, 38, 42, 45 = €390. EUIPO in the same four classes = €1,200. Any filing is spending and needs your approval.
+
+## 6. Sign comparison in detail (GISMATE vs GISMA / GISMA BUSINESS SCHOOL)
+
+| Dimension | Assessment |
+|---|---|
+| Visual | GISMATE (7 letters, one word) contains GISMA (5 letters) as its first five letters. Offices give the beginning of a word more weight, so visual similarity is **average**. The earlier EU mark also has "BUSINESS SCHOOL" and a figurative element, which lowers similarity with that registration but not with the company name "Gisma". |
+| Phonetic | German: "gis-MA-te" (three syllables, stress likely on MA) vs "GIS-ma" (two). English: "GIZ-mate" (two syllables, "mate" pronounced as the English word). The shared opening "gis-ma" makes phonetic similarity **average to high**, especially in German. |
+| Conceptual | GISMA has no meaning in German or English (acronym-like). "MATE" means friend/companion in English, so GISMATE can be understood as "a GISMA mate", i.e. a companion of or at GISMA. This **increases** the risk of association rather than reducing it, because the second element points back to the first. |
+| Distinctive and dominant element | In GISMATE no part is descriptive; GISMA dominates by position. In the earlier mark GISMA is dominant ("BUSINESS SCHOOL" is descriptive). |
+| Overall | Similar signs (average degree). Risk turns on the services and the audience (section 3). |
+
+## 7. Goods and services: what GISMATE actually offers, mapped to classes
+
+| What the product does | Class | Overlap with GISMA's EU registration (35, 41) |
+|---|---|---|
+| Mobile and web apps users download or open | 9 (downloadable software) | None |
+| Messaging between members, discussion groups | 38 | None |
+| Hosting a platform for user content, software as a service | 42 | None |
+| Social networking, member directory, community | 45 | None |
+| Classifieds and marketplace bringing buyers and sellers together, job and housing listings | 35 | **Yes** (class 35 covered) |
+| Events and trips organised by members (GISMATE only hosts the listing) | 41 if GISMATE organises events itself | **Yes** if claimed |
+| Future: business advertising, sponsored offers (revenue document) | 35 | **Yes** |
+
+The revenue plan (sponsored offers, job advertising, business subscriptions) is
+class 35 activity. Leaving 35 out keeps the filing safer but leaves the paid
+products unprotected; this trade-off is for counsel.
+
+## 8. Company-name and use rights
+
+- **Gisma's side:** the company name "Gisma University of Applied Sciences GmbH"
+  and the business sign "Gisma" are protected without registration
+  (§ 5(2), § 15 MarkenG) against use that creates a likelihood of confusion in
+  its field (higher education and related services) and, if the name has a
+  reputation, against unfair exploitation even outside that field (§ 15(3)).
+  The audience overlap (GISMA students as first users) matters here more than
+  class numbers.
+- **GISMATE's side:** using GISMATE in trade creates GISMATE's own company/work
+  title right from the start of use; registering a trade mark adds certainty
+  and a filing date. A domain registration alone creates no right to the name.
+- Practical consequence: the conflict risk is opposition (against a filing) and
+  cease-and-desist (against use). Opposition period: 3 months after
+  publication at both DPMA and EUIPO.
+
+## 9. Ownership and filing strategy (for decision)
+
+1. **Applicant = the legal person that will operate GISMATE** (the name in the
+   Impressum). If you start as a sole operator and later found a UG/GmbH, file
+   in your own name now and assign the mark to the company later (assignments
+   are recorded at DPMA/EUIPO for a small fee or free), or wait and file in the
+   company's name. Filing in a name that differs from the operator invites
+   questions about licences.
+2. **Order:** DPMA first (cheaper, fast German filing date), then EUIPO within
+   6 months claiming the DPMA priority (Paris Convention), once counsel has
+   seen any reaction.
+3. **Word mark** first; a figurative mark (the "G" logo) later if needed.
+4. Do not file class 41 at all unless GISMATE organises events itself.
+
+## 10. Draft applications (NOT FILED, NOT PAID)
+
+These drafts are for counsel's review. Check every term against the TMclass
+harmonised database before filing; wording below follows harmonised terms where
+known and is marked otherwise.
+
+### 10.1 DPMA (Germany), online filing via DPMAdirektWeb
+
+| Field | Draft |
+|---|---|
+| Applicant | [Operator legal name and address — from you] |
+| Representative | None (or counsel) |
+| Type of mark | Word mark (Wortmarke) |
+| Mark | GISMATE |
+| Classes | 9, 38, 42, 45 (option: + 35 after counsel's view) |
+| Fee | €290 for up to three classes + €100 for the fourth = **€390** (+ €100 for class 35) |
+| Accelerated examination | Not requested (extra €200) |
+
+Goods and services list (Klasse / class):
+
+- **Klasse 9:** Herunterladbare Computersoftware; herunterladbare Anwendungssoftware für Mobiltelefone [Apps] *(check wording in TMclass)*.
+  EN: downloadable computer software; downloadable application software for mobile phones.
+- **Klasse 38:** Bereitstellung von Online-Foren; Bereitstellung von Chatrooms im Internet; elektronische Nachrichtenübermittlung.
+  EN: providing online forums; providing internet chatrooms; electronic message sending.
+- **Klasse 42:** Bereitstellung der zeitweiligen Nutzung von nicht herunterladbarer Software; Plattform als Service [PaaS].
+  EN: providing temporary use of non-downloadable software; platform as a service [PaaS].
+- **Klasse 45:** Online-Dienste sozialer Netzwerke.
+  EN: online social networking services.
+- *Option* **Klasse 35:** Bereitstellung eines Online-Marktplatzes für Käufer und Verkäufer von Waren und Dienstleistungen; Online-Werbung in einem Computernetzwerk *(only after counsel's view)*.
+
+### 10.2 EUIPO (European Union), online filing (e-filing)
+
+| Field | Draft |
+|---|---|
+| Applicant | [Same as DPMA] |
+| First language / second language | English / German |
+| Type | Word mark |
+| Mark | GISMATE |
+| Priority | DPMA application number and date, if filed within the previous 6 months |
+| Classes | 9, 38, 42, 45 (option 35) |
+| Fee | €850 + €50 + €150 + €150 = **€1,200** for four classes (+ €150 for class 35) |
+| Terms | Same English terms as 10.1 |
+
+### 10.3 Before filing (checklist)
+
+- [ ] Counsel's clearance opinion, including GISMA company-name risk.
+- [ ] Decide applicant (you or a company) consistently with the Impressum.
+- [ ] Confirm fees on the day (DPMA and EUIPO fee pages).
+- [ ] Your explicit approval to pay.

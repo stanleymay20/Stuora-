@@ -1,166 +1,188 @@
-# GISMATE GA rollout pack (web, iOS, Android)
+# GISMATE rollout pack (web, iOS, Android)
 
-Prepared 9 Dec 2026 on branch `release/gismate-ga` (draft PR #56). **Status: GA candidate, not released.**
-Nothing in this pack has touched production. Every step marked **OWNER** needs Stanley's explicit go at the time it is run.
+Reconciled 9 Dec 2026 (evening) on branch `release/gismate-ga`, draft PR #56.
+**Status: private-beta candidate. Not released. Production unauthorised and untouched.**
+Release path: secure private beta → public beta → GA. Steps marked **OWNER** need Stanley's explicit go.
 
-Authoritative gate list: [GA_RELEASE_GATE.md](./GA_RELEASE_GATE.md). This pack maps each gate to evidence and to the step that closes it.
+This pack supersedes the earlier STUORA handoff and audit documents in `docs/`
+where they disagree (they describe the GISMA-only design, in which Jobs and
+Trips were limited to verified students; that is no longer true).
 
-## 1. What the release contains
+Companion documents:
+[security review](GISMATE_SECURITY_REVIEW.md) ·
+[production infrastructure](GISMATE_PRODUCTION_INFRASTRUCTURE.md) ·
+[legal pack](GISMATE_LEGAL_PACK.md) ·
+[domain and email](GISMATE_DOMAIN_AND_EMAIL.md) ·
+[trademark due diligence](GISMATE_TRADEMARK_DUE_DILIGENCE.md) ·
+[store preparation](store/GISMATE_STORE_PREP.md) ·
+[brand](brand/GISMATE_BRAND.md) ·
+[revenue and sustainability](GISMATE_REVENUE_AND_SUSTAINABILITY.md)
 
-| Area | Change | Evidence on the exact branch head |
+## 1. Product rules as implemented
+
+| Who | Gets | Enforced by |
 |---|---|---|
-| Consolidation | Stacked PRs #22–#55 + #28 governance docs in one branch; every PR head verified as an ancestor | `git merge-base --is-ancestor` for all 30 open PR heads |
-| Open registration | Any confirmed email is a member: Housing, Marketplace, messaging, groups, events, directory, assistant | `tests/database-gismate.test.mjs` (5 suites) |
-| Student entitlements | Jobs, Trips, partner student offers, student-only groups/listings need a verified student | same + mutation checks |
-| Multi-university verification | Admin-managed institutions/domains (`students`/`mixed`/`staff`), emailed one-time codes, yearly affiliations, one account per address, university requests | DB suites + `supabase/functions/institution-email/core.test.ts` (8) + `tests/web/verification.spec.ts` |
-| Consent | Existing listings, groups and directory profiles keep their student-only audience; new content defaults to members; authors choose | `Members use Housing…legacy student content keeps its audience` |
-| Rebrand | Visible copy, Auth email templates, web metadata → GISMATE. Bundle IDs `com.stuora.app`, scheme `stuora://`, EAS project and function names unchanged on purpose | 221 browser contracts, branding tests |
-| Store builds | New `store-production` EAS profile, production backend only, external feeds/AI/city lookup/group files off | `tests/eas-production-profile.test.mjs` |
+| Visitor (signed out) | Legal pages only; no listings, profiles or people | RLS; role matrix "Signed-out" checks |
+| **Member** = confirmed email + profile, not suspended | **Jobs, Trips, Housing, Marketplace, Events, messaging, general communities/groups, the general directory and the AI assistant.** Can post, apply, join and message. Jobs, trips and events are pre-reviewed by a moderator before they are visible | `private.is_member`; `publish_student_activity`, `student_activity_response`; role matrix: member posts a job and a trip, another member applies and joins |
+| **Verified student** = `@gisma-student.com` login, or a verified university address under a `students` domain | Everything a member gets, plus content limited to verified students (listings, jobs, trips, events, groups, directory visibility) and partner student offers | `private.is_verified_student`; audience guard triggers |
+| Moderator | Review queue, activity review, content removal, suspensions of members | `private.is_moderator` (suspended moderators excluded) |
+| Platform admin | Universities and domains, affiliation revocation, suspending staff | `private.is_platform_admin` |
 
-Migrations added: `20261209100000_institution_verification`, `20261209110000_open_member_access`, `20261209120000_export_verification_data` (GDPR export covers the new data), each with a verbatim rollback in `supabase/rollback/` (exact-schema round trip tested).
+Audience: new content defaults to **all members**. Only verified students can
+choose "Verified students only" (shown only to them in the app, created in one
+transaction). Content published before open registration keeps its
+student-only audience until its author changes it.
 
-## 2. Gate matrix
+## 2. Feature availability (honest status)
 
-| Gate | Status (9 Dec 2026, evening) | Evidence |
+| Feature | Status |
+|---|---|
+| Registration, sign-in, profile, directory consent | Working on staging; real confirmation emails blocked on SMTP (§5) |
+| Password recovery | Built; untestable end-to-end until SMTP |
+| Account deletion and data export | Working (export completed by security fix F-09) |
+| Housing, Marketplace | Working |
+| Jobs, Trips, Events (members) | Working; moderator pre-review |
+| Messaging, blocking, reporting | Working |
+| Groups and group discussion | Working; group file upload off in store builds |
+| University verification | Code flow, admin domains, requests working; **emails blocked on SMTP**; function fails closed (503) |
+| Listing photos | Built and deployed; **off** until the stable Cloudflare staging origin exists |
+| AI assistant | Feature-flagged off in store builds until the provider DPA is reviewed |
+| External job feeds (Adzuna, Bundesagentur) | **Disabled** by decision |
+| City lookup (Nominatim/Photon) | Off in store builds |
+| Partner student offers | Working for verified students; no offers seeded |
+| Business Hub, billing | Not built; strategy in the revenue document; billing stays off until authorised |
+| PWA install and offline shell | Working in tests; not deployed (no Cloudflare project yet) |
+
+## 3. Database migrations (staging)
+
+Staging `uptjcspizukpjcoayhtn` has every repository migration except
+`20261124121000_private_listing_media_bucket` (held until photos qualify).
+
+| Migration | Purpose | Rollback |
 |---|---|---|
-| Staging migrations 1–6 | **Applied** (institution_verification, open_member_access, export_verification_data, gismate_server_copy, admin_affiliation_lookup, am_i_platform_admin) | 45 functions byte-identical to the repo (body, security definer, search_path); 45 policies, 49 triggers, 153 columns identical to the repo chain |
-| Staging rollback rehearsal | **Passed**: all four GA migrations rolled back in one transaction, restored state identical to the pre-migration repo schema (17 functions, 37 policies, 39 triggers), no residue; then re-applied identically | Hashes recorded in the session log |
-| Live role matrix (rollback-only) | **62/62 pass**: member, unconfirmed, legacy GISMA student, personal-email verified student, moderator-only, admin-only, suspended, owner, signed-out | `tests/hosted/gismate-role-matrix-staging-rollback.sql`; no residue |
-| Owner/admin/moderator | Stanley = platform **owner** (`private.platform_admins`) and **moderator** (`public.moderators`), separate tables, separately revocable; admin and moderator powers proven separate | Role matrix |
-| Security advisor (staging) | 0 errors. Warnings: 30 SECURITY DEFINER RPCs callable by signed-in users (by design, each checks identity/role inside); leaked-password protection needs a paid plan | `get_advisors` |
-| Edge Functions on staging | institution-email v1 (fails closed until SMTP), group-file-download v5 (L1 fix), listing-photo-intake v16 (2 MB / 2048 px limits) | Deployed from the repo |
-| Unit, database and Edge tests | **188/188** Node, **71/71** Deno | Local run 9 Dec |
-| Browser tests (3 workers) | **238 passed**, 18 project-specific skips, 0 failed; includes PWA offline, admin panel, axe accessibility (0 serious/critical violations) | Local run 9 Dec |
-| Exact-head CI | Re-check on the final head | GitHub Actions |
-| PWA + Cloudflare Pages | Built and tested (manifest, icons, service worker, `_headers`, origin binding). Not yet deployed: needs a Cloudflare account and Pages project (free) | `tests/pwa-postexport.test.mjs`, `tests/cloudflare-build.test.mjs`, `tests/web/pwa.spec.ts` |
-| Listing photos on staging | Code deployed; activation waits for the stable staging web origin (Cloudflare) | §4 |
-| Real email (signup, reset, university code) | **Blocked**: domain purchase + Brevo account (OWNER) | docs/GISMATE_DOMAIN_AND_EMAIL.md |
-| Legal texts | Six documents in the app; operator data and lawyer review outstanding (OWNER) | docs/GISMATE_LEGAL_PACK.md |
-| Trademark | No GISMATE mark found (TMview incl. EUIPO, DPMA, WIPO). Relevant earlier right: EUTM 008236085 "GISMA BUSINESS SCHOOL" (GUS), classes 35/41 overlap | docs/GISMATE_TRADEMARK_DUE_DILIGENCE.md |
-| Store readiness | Existing Play app and App Store Connect record reusable; listing text, privacy answers, screenshots generator ready | docs/store/GISMATE_STORE_PREP.md |
-| Physical devices | Not done (OWNER devices) | docs/store/GISMATE_STORE_PREP.md §8 |
-| **Production project** | **Paused (INACTIVE)** by the Supabase free tier; untouched. Restoring it is part of the production go | — |
-| Backups | Free tier has no PITR: weekly `pg_dump` procedure required before public launch | §10 |
+| 20261209100000 institution_verification | Institutions, domains, affiliations, emailed codes | `.down.sql` |
+| 20261209110000 open_member_access | Members get the full product; audiences | `.down.sql` |
+| 20261209120000 export_verification_data | GDPR export of the new data | `.down.sql` |
+| 20261209130000 gismate_server_copy | Server messages say GISMATE | `.down.sql` |
+| 20261209140000 admin_affiliation_lookup | Admins find affiliations to revoke | `.down.sql` |
+| 20261209150000 am_i_platform_admin | App shows the admin panel only to admins | `.down.sql` |
+| 20261209160000 audience_at_creation | Student-only content created atomically | `.down.sql` |
+| 20261209170000 security_review_fixes | Independent review findings F-01…F-15 | `.down.sql` |
 
-## 3. Code gate (engineering)
+Rollback order: newest first. Exact-schema round trip proven for all eight
+(`tests/staging-rollback.test.mjs`); a live rollback rehearsal on staging was
+done for the first set on 9 Dec. For rollback once real users exist, follow the
+data-preserving procedure in the infrastructure plan §7.
 
-1. CI green on the exact head of PR #56 (all four jobs).
-2. Independent review of the two migrations by someone who did not write them (RLS is the security boundary).
-3. Merge path: `release/gismate-ga` stays the release branch. **Do not merge into `main`** (it is the Vercel production branch) until step 9.
+## 4. Gate matrix
 
-## 4. Staging database (agent can run after step 3; read-back required)
+| Gate | Status | Evidence |
+|---|---|---|
+| Staging schema = repository | **Pass** | Function/trigger/grant/policy fingerprints identical (security review §6) |
+| Live role matrix on staging (rollback-only) | **75/75** | `tests/hosted/gismate-role-matrix-staging-rollback.sql`; no residue |
+| Independent security review | **High and all Mediums fixed**; F-06 residual and F-13/F-18 open | GISMATE_SECURITY_REVIEW.md |
+| Security advisor | 0 errors; 32 SECURITY DEFINER warnings examined one by one (all gated); leaked-password protection needs Pro (decision) | Security review §3 |
+| Node tests | **195/195** | Local, 9 Dec |
+| Deno (Edge) tests | **89/89** | Local, 9 Dec |
+| Browser tests (3 workers) | **242 passed**, 18 project-specific skips, 0 failed (incl. PWA, admin, accessibility) | Local, 9 Dec |
+| CI on the exact head | See §10 | GitHub Actions |
+| Edge Functions on staging | institution-email **v2** (8-digit codes, timing floor; fails closed until SMTP), group-file-download v5, listing-photo-intake v16 | Deployed from the repository |
+| Web hosting (Cloudflare Pages) | Build and origin binding ready; **no project yet** (OWNER: account) | `scripts/build-cloudflare-web.mjs`, tests |
+| Email (Auth + codes) | **Blocked**: domain + Brevo account (OWNER) | Domain and email doc |
+| Legal | Drafts complete; **not reviewed by a lawyer**; operator data missing; authority depends on your establishment | Legal pack |
+| Trademark | Due diligence prepared; applications drafted, **not filed** | Trademark doc |
+| Stores | Existing records reused; Apple membership status and Play production access **not yet verified** (needs your sign-in) | Store prep |
+| Physical devices | Not done (OWNER devices) | Store prep §8 |
+| Backups and monitoring | Workflow written (`ops-monitor.yml`); **inactive until secrets** | Infrastructure §4, §6 |
+| Production | **Paused, untouched, unauthorised** | Infrastructure §1 |
 
-Staging `uptjcspizukpjcoayhtn` has every repo migration through `20261127090000` except `20261124121000_private_listing_media_bucket` (held on purpose).
+## 5. Web and email architecture
 
-1. Preflight (read-only): counts of profiles, listings, groups; confirm `public.hook_require_gisma_signup` and the three `a_student_only_read` policies exist.
-2. Apply `20261209100000_institution_verification`, `20261209110000_open_member_access`, then `20261209120000_export_verification_data`.
-3. Read-back: new tables have RLS enabled; `begin_institution_email_challenge` executable by `service_role` only; eight `a_member_only_read`/`a_student_only_read` policies; existing listings/groups have `audience = 'verified_students'`; GISMA profiles have `student_status = 'verified'`.
-4. `get_advisors(security)` → zero findings.
-5. Regenerate `src/backend/database.types.ts` from staging and commit.
-6. Rollback: run the three `.down.sql` files in reverse order (120000, 110000, 100000).
+- **Web:** Expo web export → PWA post-processing (manifest, icons, offline page,
+  service worker, security headers) → Cloudflare Pages. Preview builds bind to
+  staging; a production build refuses to start unless it points at the
+  production backend from an approved origin. Vercel remains the current host
+  of `main` until the cutover; Vercel Hobby forbids commercial use, so
+  Cloudflare Pages is required before any revenue.
+- **Domains:** `gismate.com` primary, `gismate.de` secondary. Not purchased.
+  Exact checkout prices with VAT, renewal and conditions will be shown before
+  any purchase.
+- **Email:** Brevo Free (300/day) over SMTP port 465 for Supabase Auth
+  (confirmation, password recovery) and university codes. Needs the domain for
+  SPF, DKIM and DMARC. DNSSEC on at the registrar/Cloudflare.
 
-## 5. Email (OWNER — choose a provider; no paid service without approval)
+## 6. Staging acceptance (after SMTP and the Cloudflare staging origin)
 
-One SMTP account serves both Supabase Auth and university codes.
-- Requirements: a domain you own (e.g. the GISMATE domain once registered), SPF + DKIM + DMARC, **port 465 (implicit TLS)** — Supabase Edge blocks 25 and 587.
-- Supabase Auth → SMTP settings: host, 465, user, password, sender `GISMATE <no-reply@your-domain>`.
-- Edge secrets for `institution-email`: `GISMATE_SMTP_HOST`, `GISMATE_SMTP_PORT=465`, `GISMATE_SMTP_USER`, `GISMATE_SMTP_PASSWORD`, `GISMATE_MAIL_FROM`, `STUORA_ALLOWED_WEB_ORIGINS`.
-- Auth email templates: install the GISMATE versions with `node scripts/stuora-auth-branding.mjs` (staging first).
-- Without SMTP the function returns 503 `NOT_CONFIGURED`; the app shows that verification is not available yet. Nothing else breaks.
-
-## 6. People (OWNER)
-
-- Name one **staff moderator** and add them to `public.moderators` on staging, later production.
-- Name one **platform admin** (`insert into private.platform_admins(user_id) values (...)` via SQL editor). Admins approve university requests and must choose the domain policy themselves — a university's general domain is usually `mixed` or `staff`, never assumed `students`.
-- Seed further universities only after checking their student email domain (registrar or IT pages).
-
-## 7. Staging acceptance (OWNER + testers)
-
-Deploy `institution-email` to staging (`verify_jwt=true`). Switch the Auth *Before User Created* hook on (it now accepts any valid email; rollback: switch it off). Then, on web preview, Android and iPhone:
-
-1. Personal-email account P signs up, confirms, creates a profile, opts into the directory.
-2. GISMA account S sees P in the directory; P does **not** see S's older student-only profile until S re-consents.
-3. P posts a Marketplace item; S contacts P; both reply; reload; both devices show the thread.
+1. Member P signs up with a personal email, confirms, creates a profile, opts into the directory.
+2. P posts Marketplace and Housing items, publishes a job and a trip; a moderator approves them.
+3. Member Q (personal email) applies to the job and joins the trip; P sees the application; both message.
 4. P tries to open an older student-only listing by link → refused.
-5. P verifies a university address with the emailed code → Jobs/Trips/offers open; P removes the address → closed again.
+5. P verifies a university address with an emailed 8-digit code → student-only items appear; P removes the address → they disappear again.
 6. P requests a missing university; admin approves with a policy; P verifies.
-7. Event: P publishes, moderator approves, S RSVPs.
-8. Recovery: password reset email arrives on each platform and the deep link opens the app.
+7. Reporting: Q reports a message; moderator removes it; both get notices.
+8. Password recovery email arrives and the link opens the app on web, Android and iPhone.
+9. Account deletion: Q deletes the account; Q's content is gone; reports Q filed remain without Q's identity.
+10. Listing photos: activate on staging, upload, view, remove.
 
-Record results in a dated checkpoint doc. A failure keeps GA off.
+Record each step with date, device and result. A failure keeps the beta closed.
 
-## 8. Builds
+## 7. Builds
 
 | Platform | Profile | Version | Gate |
 |---|---|---|---|
-| Android (Play internal) | `play-internal` | bump `version` to 0.2.0, `versionCode` 9 | staging acceptance |
-| iOS (TestFlight internal) | `testflight` | 0.2.0, `buildNumber` 3 | staging acceptance |
-| Production stores | `store-production` | same version after acceptance | **OWNER go** |
+| Android (Play internal testing; current 0.1.5 build 6) | `play-internal` | 0.2.0, `versionCode` 9 | Staging acceptance |
+| iOS (TestFlight internal) | `testflight` | 0.2.0, `buildNumber` 3 | Staging acceptance; Apple membership active |
+| Store production | `store-production` | Same version | **OWNER go** |
 
-The production profile reads its publishable key and the `EXPO_PUBLIC_STUORA_OPERATOR_*` / `EXPO_PUBLIC_STUORA_LEGAL_REVIEWED` values from the EAS **production** environment. A build without completed legal values stops at startup by design.
+Bundle and package stay `com.stuora.app`, so beta builds install over existing
+installations. Builds need `eas login` (OWNER).
 
-Store listings must say GISMATE, describe data collected (account email, optional university email, profile, listings, messages, photos), and state the 16+ age rule.
+## 8. Production (OWNER go, one sitting)
 
-## 9. Production (OWNER go, one sitting, with rollback ready)
+Precondition: infrastructure option chosen (A or B), backups and restore drill
+done, legal review done, staging acceptance passed.
 
-Production `mljmifovcthvtuquvyzf` is **paused** and holds only the October foundation migrations; it is ~44 migrations behind the repo.
-1. Unpause (free plan: at most two active projects — staging + production; leave `scrolluniversity-beta-staging` paused).
-2. Back up (dashboard backup or `pg_dump`) and record it.
-3. Apply all repo migrations in file order, except `20261124121000_private_listing_media_bucket` until photos are qualified. Read back after each group; security advisor must be clean.
-4. Seed: moderators, platform admin, any approved universities.
-5. Auth: SMTP, templates, redirect allow-list (production web origin + `stuora://auth-callback`), hook on.
-6. Edge Functions: deploy with production secrets.
-7. Web: set the four `EXPO_PUBLIC_*` variables + legal values in Vercel production, then merge `release/gismate-ga` into `main`. Verify the deployed SHA and a real sign-in.
-8. Submit store builds for review.
+1. Restore production; confirm Scroll University stays as you left it.
+2. Take and verify a pre-change dump.
+3. Apply all migrations in order (except the held media bucket until photos qualify); read back after each group; advisor clean.
+4. Seed moderators, platform admin, approved universities.
+5. Auth: SMTP, templates, redirect allow-list, signup hook on; password policy (minimum 10, mixed case and digits).
+6. Edge Functions with production secrets.
+7. Web: Cloudflare Pages production with the production variables and legal values; verify the deployed commit and a real sign-in.
+8. Turn on production health checks and backups.
+9. Store submission only after a separate go.
 
-Rollback: Vercel instant rollback to the previous deployment; down migrations in reverse order; Auth hook off; app store builds can be withdrawn before release.
+Rollback: infrastructure plan §7 (turn off, forward fix, then data-preserving schema rollback).
 
-## 10. Operations before announcing GA
+## 9. Open blockers
 
-- Error monitoring for web and native (a free tier is enough at launch; owner chooses).
-- Alert on Edge Function 5xx and Auth email failures.
-- Test a restore of the production backup into a scratch project once.
-- Support contact and moderator response procedure published.
+| Blocker | Type | Needs |
+|---|---|---|
+| Domain purchase (`gismate.com`, `gismate.de`) | Financial | Your approval after exact checkout prices |
+| Brevo and Cloudflare accounts | Authentication | You create/sign in; I configure |
+| SMTP → real email tests (signup, recovery, codes, deletion confirmation) | Depends on the two above | — |
+| Listing photos | Depends on the Cloudflare staging origin | — |
+| Operator details and supervisory authority | Legal | Establishment address and the list in the legal pack |
+| Lawyer review | Legal | Reviewer |
+| Trademark filings (DPMA/EUIPO) | Financial and legal | Your decision; drafts ready, not filed |
+| Apple membership status/renewal, Play production access | Authentication | Your sign-in to both consoles |
+| Device tests and beta builds | Physical devices, `eas login` | You |
+| Infrastructure option A/B; leaked-password protection | Financial | Your decision |
+| External penetration test | Financial | Your decision |
+| Error monitoring provider | Decision | Your choice (free tier available) |
+| Security F-06 residual, F-13, F-18 | Engineering | Planned (F-18 after the Cloudflare origin) |
 
-## Known gaps carried into GA (decide, don't hide)
+## 10. CI evidence
 
-- **Server copy still says "Stuora"** in moderation notices and some database error messages (6 functions). Needs a small migration with verbatim rollback.
-- **App icon and splash** still use the Stuora "S" mark. A GISMATE mark is a design decision.
-- **Listing photo uploads stay paused** until the trusted-media cutover and private bucket are qualified.
-- **Mixed-domain universities** confirm the address but cannot grant student status until manual review exists (needs GDPR-grade document handling).
-- **Jobs/Trips** are verified-student only by this release's decision; opening them to members is a one-line change in `private.reject_non_student_actor` plus tests.
-- **External job feeds** stay disabled (Adzuna licence, BA declined).
+Recorded on the exact head after the final push of this pack (see the commit
+message and PR #56 checks). Earlier heads: `0cd745a` and `eda4e35` green on all
+jobs.
 
-## 11. Name, domain and trademark (checked 9 Dec 2026)
+## 11. Brand
 
-- Domains: `gismate.com`, `.de`, `.eu`, `.app`, `.io` and `getgismate.com` are all **unregistered** (whois.com registry lookup). Cheapest: `.eu` ≈ US$4.48/yr, `.de` ≈ US$8.88/yr, `.com` ≈ US$14.48/yr. Any registration is spending → needs OWNER approval. A domain is a hard prerequisite for SMTP sender authentication (SPF/DKIM/DMARC) and for store listings' privacy-policy URL.
-- No registered or pending "GISMATE" word mark surfaced in public searches (not a substitute for a DPMA/EUIPO/TMview clearance search).
-- **Main risk:** "GISMATE" contains "GISMA" in full. Gisma University of Applied Sciences GmbH (HRB 35061 P, Potsdam; part of Global University Systems) is protected by its company name (§ 5, § 15 MarkenG) whether or not a registered mark exists, and a product aimed at its students implies affiliation. Options: (a) written permission/licence from Gisma, (b) launch under a neutral name — the product is now open to every university, which weakens the case for a GISMA-derived name anyway, (c) proceed and accept cease-and-desist risk (not recommended). Decision is OWNER/legal.
-
-## 12. Providers, terms and costs (€0 target)
-
-| Provider | Use | Free-tier limit / terms | Cost risk |
-|---|---|---|---|
-| Supabase Free | DB, Auth, Storage, Edge | 500 MB DB, 1 GB storage, 500k Edge invocations, 2 projects; **pauses after 7 days inactivity; no backups/PITR**; Edge CPU 2 s | Pausing in quiet weeks; no restore — mitigate with scheduled activity + weekly dump |
-| Vercel Hobby | Current web host | **Non-commercial use only** | Move to Cloudflare Pages (free, commercial allowed, unlimited bandwidth) before any monetisation |
-| SMTP (choose one) | Auth + university codes | Brevo 300/day (adds "Sent with Brevo" footer); Resend 100/day, 3,000/mo, 1 domain; Gmail SMTP 500/day (app password, not for bulk) | Supabase custom SMTP raises auth limit to 30/h |
-| Groq / Cloudflare Workers AI | Bot intent (feature-flagged off in `store-production`) | Free tiers rate-limited; data goes to US (DPF/SCC) | Keep off until DPA reviewed |
-| OSM Nominatim / Photon | City lookup (off in `store-production`) | Nominatim: max 1 req/s, attribution, no heavy use | Keep off or self-limit |
-| GeoNames | City dataset | CC BY 4.0 — attribution required in app | None |
-| Adzuna / Bundesagentur | Jobs feeds | **Disabled** per owner decision | — |
-| EAS Free | Builds | ~15 Android + 15 iOS low-priority builds/month | Queue time only |
-| Apple Developer Program | iOS distribution | **US$99/yr** | Requires approval |
-| Google Play Console | Android distribution | **US$25 one-time** | Requires approval |
-
-Web can ship at €0. iOS and Android public distribution cannot: the store fees above are unavoidable.
-
-## 13. Information only the owner can supply
-
-1. Operator legal name and postal address for service (Impressum; a home address is published unless you use a business address/c-o service).
-2. Authorised representative (you, if sole operator) and, if a company exists, register court/number and VAT ID.
-3. Contact email and privacy contact email on the chosen domain.
-4. Competent supervisory authority (Berlin: Berliner Beauftragte für Datenschutz und Informationsfreiheit).
-5. Chosen web host and email provider (`EXPO_PUBLIC_STUORA_WEB_HOST`, `EXPO_PUBLIC_STUORA_EMAIL_PROVIDER`).
-6. Confirmation that a lawyer (or a qualified reviewer) has read privacy notice, terms and Impressum → `EXPO_PUBLIC_STUORA_LEGAL_REVIEWED=confirmed`.
-7. Decisions/approvals: name (§11), domain purchase, SMTP provider, Apple/Google fees, Cloudflare Pages migration.
-8. Physical devices (one iPhone, one Android) and `eas login` for qualification builds.
+GISMATE is the permanent product name, subject to trademark clearance before
+commercial launch. It is an independent platform, not GISMA University; an
+independence notice appears in the footer, terms and Impressum. Visual identity
+(violet #5B34E6, cyan #19BAEF, ink #17152F; "G" mark app icon) is deliberately
+distinct from GISMA's lime/navy palette; see the brand document and the design
+system artifact.
