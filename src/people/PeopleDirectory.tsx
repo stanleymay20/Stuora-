@@ -86,7 +86,7 @@ export default function PeopleDirectory({ search: searchInput, onAccount }: { se
       <View style={styles.filters}>
         <View style={styles.filterCopy}>
           <Text style={styles.subheading}>Meet your community</Text>
-          <Text style={styles.muted}>Only students who explicitly opt in appear here.</Text>
+          <Text style={styles.muted}>Only members who explicitly opt in appear here.</Text>
         </View>
         <TextInput
           accessibilityLabel="Filter people by city"

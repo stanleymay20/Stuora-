@@ -113,7 +113,7 @@ function webp(raw: Uint8Array): ImageHeader {
 }
 export function inspectImageHeader(raw: Uint8Array): ImageHeader {
   if (!(raw instanceof Uint8Array) || !raw.length || raw.length > MAX_INPUT_BYTES)
-    throw new MediaRejection('SIZE_LIMIT',413,'Photo exceeds the 5 MB upload limit');
+    throw new MediaRejection('SIZE_LIMIT',413,'Photo exceeds the 2 MB upload limit');
   if (raw.length >= 8 &&
     [137,80,78,71,13,10,26,10].every((n,i)=>raw[i]===n)) return png(raw);
   if (raw.length >= 4 && raw[0]===255 && raw[1]===216) return jpeg(raw);

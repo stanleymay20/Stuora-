@@ -349,7 +349,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const openListingConversation = (conversationId: string) => { setPreferredConversationId(conversationId); setTab('messages'); };
 
   const categoryCopy: Record<Category, string> = {
-    Housing: 'Find shared spaces and student rooms posted by real members.',
+    Housing: 'Find rooms and shared flats posted by confirmed members.',
     Marketplace: 'Make more of student life with local, secondhand essentials.',
     Trips: 'Browse student trips or plan a train journey.',
     Jobs: 'Browse student jobs and open opportunities on the provider’s site.',
@@ -425,7 +425,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           <ArrivalGuide key={access === 'member' ? `student-${session?.user.id}` : 'guest'} studentId={access === 'member' ? session?.user.id : undefined} onSignIn={() => setTab('profile')} />
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Browse by category</Text>
-            <Text style={styles.sectionHint}>Three student spaces: Uni, Life and Business</Text>
+            <Text style={styles.sectionHint}>Three spaces: Uni, Life and Business</Text>
           </View>
           <View testID="three-discovery-sections" style={styles.discoverySections}>
             {discoverySections.map(section => <DiscoverySectionPanel key={section.id} section={section} desktop={isDesktop} onOpen={goToCategory} />)}
@@ -443,7 +443,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
               <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{category}</Text>
               <Text style={styles.pageSubtitle}>{categoryCopy[category]}</Text>
               {(category === 'Housing' || category === 'Marketplace') ? (
-                <Text style={styles.spotlightPostingNote}>Free to post · Real student listings only</Text>
+                <Text style={styles.spotlightPostingNote}>Free to post · Posted by confirmed members</Text>
               ) : null}
             </View>
             {isDesktop ? <EditorialImage kind={category === 'Groups' ? 'Community' : category} style={styles.categorySpotlightPhoto} label={`GISMATE ${category} editorial image; actual posts come from the database`} /> : null}

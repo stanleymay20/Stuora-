@@ -21,23 +21,26 @@ Migrations added: `20261209100000_institution_verification`, `20261209110000_ope
 
 ## 2. Gate matrix
 
-| Gate | Status (9 Dec 2026) | Closes in step |
+| Gate | Status (9 Dec 2026, evening) | Evidence |
 |---|---|---|
-| Exact-head CI (verify, rls-authorization, trusted-media-edge, dependency-audit) | Green on `edce09a`; re-check final head | 3 |
-| Postgres authorization tests incl. review regressions F1–F8 | Pass (PGlite, exact-schema round trip) | 3 |
-| Independent forensic security review | Done; 0 critical/high; 8 findings + L1 fixed with mutation-checked tests | 3 |
-| Staging migration 1 (`institution_verification`) | **Applied**; 16 functions byte-identical to repo (per-function md5); grants service_role-only; RLS on | 4 |
-| Staging migrations 2–4 (`open_member_access`, export, server copy) | **Waiting** — Supabase's apply confirmation was not answered; nothing partially applied | 4 |
-| Staging rollback rehearsal | Pending migrations 2–4 | 4 |
-| Supabase security advisor clean | Pending migrations 2–4 | 4 |
-| Owner/admin/moderator | Stanley (`stanley.oseiwusu@gisma-student.com`) is platform **owner** (`private.platform_admins`) and **moderator** (`public.moderators`) on staging — separate tables, separately revocable | 6 |
-| Real signup confirmation, password reset, university code delivery | **Blocked on SMTP choice** (OWNER) | 5, 7 |
-| Listing photos (trusted intake: strip metadata, WebP re-encode) | Built + tested; staging enablement after migrations | 7 |
-| Auth redirect allow-list (prod web origin + `stuora://auth-callback`) | Not done (needs domain) | 9 |
-| Physical iPhone + Android qualification | Not done — needs devices + EAS login (OWNER) | 8 |
-| Error monitoring + backup/restore | Not done; free tier has no PITR — weekly `pg_dump` procedure required | 10 |
-| Privacy, terms, Impressum, community guidelines | Drafted in-app; production build refuses to start until operator data + `LEGAL_REVIEWED=confirmed` | 9 |
-| Name/trademark (GISMATE vs. GISMA) | **Risk — legal authorization needed** (see §11) | OWNER |
+| Staging migrations 1–6 | **Applied** (institution_verification, open_member_access, export_verification_data, gismate_server_copy, admin_affiliation_lookup, am_i_platform_admin) | 45 functions byte-identical to the repo (body, security definer, search_path); 45 policies, 49 triggers, 153 columns identical to the repo chain |
+| Staging rollback rehearsal | **Passed**: all four GA migrations rolled back in one transaction, restored state identical to the pre-migration repo schema (17 functions, 37 policies, 39 triggers), no residue; then re-applied identically | Hashes recorded in the session log |
+| Live role matrix (rollback-only) | **62/62 pass**: member, unconfirmed, legacy GISMA student, personal-email verified student, moderator-only, admin-only, suspended, owner, signed-out | `tests/hosted/gismate-role-matrix-staging-rollback.sql`; no residue |
+| Owner/admin/moderator | Stanley = platform **owner** (`private.platform_admins`) and **moderator** (`public.moderators`), separate tables, separately revocable; admin and moderator powers proven separate | Role matrix |
+| Security advisor (staging) | 0 errors. Warnings: 30 SECURITY DEFINER RPCs callable by signed-in users (by design, each checks identity/role inside); leaked-password protection needs a paid plan | `get_advisors` |
+| Edge Functions on staging | institution-email v1 (fails closed until SMTP), group-file-download v5 (L1 fix), listing-photo-intake v16 (2 MB / 2048 px limits) | Deployed from the repo |
+| Unit, database and Edge tests | **188/188** Node, **71/71** Deno | Local run 9 Dec |
+| Browser tests (3 workers) | **238 passed**, 18 project-specific skips, 0 failed; includes PWA offline, admin panel, axe accessibility (0 serious/critical violations) | Local run 9 Dec |
+| Exact-head CI | Re-check on the final head | GitHub Actions |
+| PWA + Cloudflare Pages | Built and tested (manifest, icons, service worker, `_headers`, origin binding). Not yet deployed: needs a Cloudflare account and Pages project (free) | `tests/pwa-postexport.test.mjs`, `tests/cloudflare-build.test.mjs`, `tests/web/pwa.spec.ts` |
+| Listing photos on staging | Code deployed; activation waits for the stable staging web origin (Cloudflare) | §4 |
+| Real email (signup, reset, university code) | **Blocked**: domain purchase + Brevo account (OWNER) | docs/GISMATE_DOMAIN_AND_EMAIL.md |
+| Legal texts | Six documents in the app; operator data and lawyer review outstanding (OWNER) | docs/GISMATE_LEGAL_PACK.md |
+| Trademark | No GISMATE mark found (TMview incl. EUIPO, DPMA, WIPO). Relevant earlier right: EUTM 008236085 "GISMA BUSINESS SCHOOL" (GUS), classes 35/41 overlap | docs/GISMATE_TRADEMARK_DUE_DILIGENCE.md |
+| Store readiness | Existing Play app and App Store Connect record reusable; listing text, privacy answers, screenshots generator ready | docs/store/GISMATE_STORE_PREP.md |
+| Physical devices | Not done (OWNER devices) | docs/store/GISMATE_STORE_PREP.md §8 |
+| **Production project** | **Paused (INACTIVE)** by the Supabase free tier; untouched. Restoring it is part of the production go | — |
+| Backups | Free tier has no PITR: weekly `pg_dump` procedure required before public launch | §10 |
 
 ## 3. Code gate (engineering)
 
