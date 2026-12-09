@@ -902,6 +902,25 @@ export type Database = {
         Returns: string
       }
       am_i_platform_admin: { Args: Record<string, never>; Returns: boolean }
+      save_student_listing_for_audience: {
+        Args: {
+          p_audience: Database["public"]["Enums"]["content_audience"]; p_kind: Database["public"]["Enums"]["listing_kind"]
+          p_title: string; p_description: string; p_city: string; p_price_cents: number; p_housing_type: string | null
+          p_furnished: boolean | null; p_bills_included: boolean | null; p_condition: Database["public"]["Enums"]["marketplace_condition"] | null
+        }
+        Returns: string
+      }
+      publish_student_activity_for_audience: {
+        Args: {
+          p_audience: Database["public"]["Enums"]["content_audience"]; p_kind: Database["public"]["Enums"]["listing_kind"]
+          p_title: string; p_city: string; p_description: string; p_details: Json
+        }
+        Returns: string
+      }
+      create_student_group_for_audience: {
+        Args: { p_audience: Database["public"]["Enums"]["content_audience"]; p_name: string; p_description: string; p_city: string; p_topic: string }
+        Returns: string
+      }
       admin_list_institution_requests: {
         Args: Record<string, never>
         Returns: {

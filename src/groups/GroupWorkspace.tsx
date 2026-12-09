@@ -9,6 +9,8 @@ import { features } from '../backend/features';
 import { saveSharedGroupFile } from './groupFileSave';
 import { selectAndSubmitGroupPdf } from './groupDocumentPick';
 import { groupUploadRequest, MAX_FILE_BYTES, type DownloadableGroupFile } from './groupFileTransfer';
+import { AudienceChoice, StudentOnlyBadge, type Audience } from '../account/AudienceChoice';
+import { useStudentVerification } from '../account/verification';
 
 /** A stable per-group pseudonym, so members can tell authors apart without
  * exposing account ids or linking the same student across groups. */
@@ -95,6 +97,8 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
   const [description, setDescription] = useState('');
   const [groupCity, setGroupCity] = useState('');
   const [groupTopic, setGroupTopic] = useState<(typeof TOPICS)[number]>('Study');
+  const [groupAudience, setGroupAudience] = useState<Audience>('members');
+  const { verifiedStudent } = useStudentVerification(showCreate ? session : null);
   const [draft, setDraft] = useState('');
   const chosen = groups.find(group => group.id === selectedId);
   const joined = Boolean(selectedId && memberIds.includes(selectedId));
@@ -232,7 +236,7 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
 
   function openCreate() {
     if (!userId || !profile) { onAccount(); return; }
-    setName(''); setDescription(''); setGroupCity(profile.city?.trim() || ''); setGroupTopic('Study');
+    setName(''); setDescription(''); setGroupCity(profile.city?.trim() || ''); setGroupTopic('Study'); setGroupAudience('members');
     setActionIssue(''); setNotice(''); setShowCreate(true); setEditing(false);
   }
   function editGroup(group: Group) {
@@ -256,9 +260,11 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
         if (error || !data) throw error ?? new Error('Group update denied');
         setNotice('Group updated.');
       } else if (!editing) {
-        const { data, error } = await supabase.rpc('create_student_group', {
-          p_name: name.trim(), p_description: description.trim(), p_city: groupCity.trim(), p_topic: groupTopic,
-        });
+        const groupArgs = { p_name: name.trim(), p_description: description.trim(), p_city: groupCity.trim(), p_topic: groupTopic };
+        // A student-only group is created and narrowed in one server transaction.
+        const { data, error } = groupAudience === 'verified_students'
+          ? await supabase.rpc('create_student_group_for_audience', { p_audience: groupAudience, ...groupArgs })
+          : await supabase.rpc('create_student_group', groupArgs);
         if (error || !data) throw error ?? new Error('Group creation unavailable');
         setSelectedId(data); setNotice('Your group was created.');
       }
@@ -436,16 +442,18 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
       <View style={styles.topics}>{TOPICS.map(t => <Pressable key={t} accessibilityRole="button" accessibilityLabel={`Topic ${t}`}
         accessibilityState={{ selected: groupTopic === t }} onPress={() => setGroupTopic(t)}
         style={[styles.topic, groupTopic === t && styles.topicActive]}><Text style={groupTopic === t ? styles.topicSelectedText : styles.topicText}>{t}</Text></Pressable>)}</View>
+      {!editing ? <AudienceChoice value={groupAudience} onChange={setGroupAudience} disabled={busy} verifiedStudent={verifiedStudent} /> : null}
       <View style={styles.actions}>
         <Action name={editing ? 'Save group changes' : 'Publish group'} disabled={busy} onPress={() => void saveGroup()} />
         <Action name="Cancel group form" secondary disabled={busy} onPress={() => { setShowCreate(false); setActionIssue(''); }} />
       </View>
-      {!editing ? <Text style={styles.muted}>Groups are public and searchable. Student membership is required to read or write discussion messages. Up to 3 new groups per 24 hours and 10 active groups per creator.</Text> : null}
+      {!editing ? <Text style={styles.muted}>Groups are visible to signed-in members (or only to verified students, if you choose that). Join a group to read and write its discussion. Up to 3 new groups per 24 hours and 10 active groups per creator.</Text> : null}
     </View> : null}
     {chosen ? <View style={styles.panel}>
       <Action name="Back to all groups" secondary onPress={closeDetails} />
       <Text style={styles.title}>{chosen.name}</Text>
       <Text style={styles.meta}>{chosen.topic} · {chosen.city}</Text>
+      <StudentOnlyBadge audience={(chosen as { audience?: string }).audience} />
       <Text style={styles.body}>{chosen.description || 'The creator has not added a description.'}</Text>
       <View style={styles.actions}>
         {owner ? <>

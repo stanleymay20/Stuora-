@@ -256,10 +256,10 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
         <Text style={styles.label}>Password</Text>
         <TextInput accessibilityLabel="Password" autoComplete={signup ? 'new-password' : 'current-password'} secureTextEntry value={password} onChangeText={setPassword} editable={!busy} style={styles.input} />
         {signup ? <>
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: ageConfirmed }} accessibilityLabel="I am at least 16 years old" disabled={busy} onPress={() => setAgeConfirmed(v => !v)} style={styles.check}>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: ageConfirmed }} aria-checked={ageConfirmed} accessibilityLabel="I am at least 16 years old" disabled={busy} onPress={() => setAgeConfirmed(v => !v)} style={styles.check}>
             <Text style={styles.checkText}>{ageConfirmed ? '☑' : '☐'} I am at least 16 years old</Text>
           </Pressable>
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: termsAccepted }} accessibilityLabel="I accept the terms of use and have read the privacy notice" disabled={busy} onPress={() => setTermsAccepted(v => !v)} style={styles.check}>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: termsAccepted }} aria-checked={termsAccepted} accessibilityLabel="I accept the terms of use and have read the privacy notice" disabled={busy} onPress={() => setTermsAccepted(v => !v)} style={styles.check}>
             <Text style={styles.checkText}>{termsAccepted ? '☑' : '☐'} I accept the terms of use and have read the privacy notice</Text>
           </Pressable>
         </> : null}

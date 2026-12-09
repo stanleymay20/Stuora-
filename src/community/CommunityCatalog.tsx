@@ -6,6 +6,7 @@ import { ActivityComposer, ActivityResponse } from './ActivityActions';
 import ExternalFeed from './ExternalFeed';
 import { features } from '../backend/features';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { StudentOnlyBadge } from '../account/AudienceChoice';
 
 export type CommunityCategory = 'Trips' | 'Jobs' | 'Events';
 type CommunityKind = 'trip' | 'job' | 'event';
@@ -101,7 +102,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
     setEntries([]);
     const timeout = setTimeout(() => { if (!ac.signal.aborted) { setBusy(false); setError(true); ac.abort(); } }, 15000);
     const detail = DETAIL[category];
-    const select = 'id,owner_id,title,description,city,price_cents,created_at,review_status,' +
+    const select = 'id,owner_id,title,description,city,price_cents,created_at,review_status,audience,' +
       detail + '(' + (category === 'Trips' ? 'destination,starts_at,ends_at,capacity' :
         category === 'Events' ? 'venue_name,starts_at,ends_at,capacity' :
           'company_name,compensation_text,workplace_mode') + ')';
@@ -151,6 +152,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   if (active) return <View style={styles.panel}>
     {action(`Back to ${category}`, () => setSelected(null), 'quiet')}
     <Text style={styles.title}>{active.title}</Text>
+    <StudentOnlyBadge audience={(styles as { audience?: string }).audience} />
     <ReviewNotice review={active.review} />
     <Text style={styles.detailMeta}>{active.city}</Text>
     {fields(active)}
@@ -199,6 +201,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
       <Pressable accessibilityRole="button" accessibilityLabel={`View ${item.title}`} key={item.id}
         onPress={() => setSelected(item.id)} style={styles.card}>
         <Text style={styles.title}>{item.title}</Text>
+        <StudentOnlyBadge audience={(styles as { audience?: string }).audience} />
         <ReviewNotice review={item.review} />
         <Text style={styles.detailMeta}>{item.city}</Text>
         {fields(item)}

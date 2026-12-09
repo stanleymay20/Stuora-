@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, TextInput, View, StyleSheet } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { useAuth } from '../account/AuthProvider';
+import { AudienceChoice, type Audience } from '../account/AudienceChoice';
+import { useStudentVerification } from '../account/verification';
 import type { CommunityCategory } from './CommunityCatalog';
 import type { Json } from '../backend/database.types';
 
@@ -24,6 +26,8 @@ export function ActivityComposer({ category, city, onSignIn, onPublished }: {
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
+  const [audience, setAudience] = useState<Audience>('members');
+  const { verifiedStudent } = useStudentVerification(open ? session : null);
   const kind = category === 'Events' ? 'event' : category === 'Trips' ? 'trip' : 'job';
   const field = (name: string, label: string) => <Field label={label} value={draft[name] ?? ''}
     change={value => setDraft(old => ({ ...old, [name]: value }))} />;
@@ -43,8 +47,11 @@ export function ActivityComposer({ category, city, onSignIn, onPublished }: {
           throw new Error('Enter a future start date and time in the format shown.');
         details = { [kind === 'trip' ? 'destination' : 'venue_name']: draft.place ?? '', starts_at: start.toISOString(), capacity: Number(draft.capacity) };
       }
-      const { error } = await supabase.rpc('publish_student_activity', { p_kind: kind, p_title: draft.title || '',
-        p_city: draft.city || '', p_description: draft.description || '', p_details: details });
+      const args = { p_kind: kind as 'job' | 'trip' | 'event', p_title: draft.title || '', p_city: draft.city || '', p_description: draft.description || '', p_details: details };
+      // A student-only post is created and narrowed in one server transaction.
+      const { error } = audience === 'verified_students'
+        ? await supabase.rpc('publish_student_activity_for_audience', { p_audience: audience, ...args })
+        : await supabase.rpc('publish_student_activity', args);
       if (error) throw new Error(error.code === '42501' ? 'Publishing requires a confirmed GISMATE account.' :
         error.code === '22023' ? 'Check the title, city and activity details.' : 'Could not confirm publication. Refresh listings before retrying.');
       setOpen(false); setDraft({}); setMessage('Submitted for review. GISMATE moderators check every job, trip and event before other members can see it.'); onPublished();
@@ -59,11 +66,12 @@ export function ActivityComposer({ category, city, onSignIn, onPublished }: {
           label={(mode === (draft.mode || 'onsite') ? '✓ ' : '') + mode} onPress={() => setDraft(old => ({ ...old, mode }))} />)}</> :
         <>{field('place',kind === 'trip' ? 'Destination' : 'Venue')}{field('start','Start in your local time (YYYY-MM-DD HH:MM)')}
           {field('capacity',kind === 'trip' ? 'Capacity (2–100)' : 'Capacity (1–100)')}</>}
+      <AudienceChoice value={audience} onChange={setAudience} disabled={busy} verifiedStudent={verifiedStudent} />
       <Button label="Publish" disabled={busy} onPress={() => void publish()} />
       <Button label="Cancel" disabled={busy} onPress={() => { setOpen(false); setMessage(''); }} />
     </> : <Button label={kind === 'event' ? 'Post an event' : `Post a ${kind}`} onPress={() => {
       if (!session) { onSignIn(); return; }
-      setDraft({city}); setMessage(''); setOpen(true);
+      setDraft({city}); setAudience('members'); setMessage(''); setOpen(true);
     }} />}
     {message ? <Text accessibilityRole="alert">{message}</Text> : null}
   </View>;

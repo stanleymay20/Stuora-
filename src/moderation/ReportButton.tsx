@@ -55,7 +55,7 @@ export default function ReportButton({ kind, targetId, label = 'Report', compact
                 <Text style={styles.hint}>Choose what is wrong. The other student is not told who reported them.</Text>
                 <View style={styles.reasons}>
                   {reasons.map(r => (
-                    <Pressable key={r.value} accessibilityRole="radio" accessibilityState={{ checked: reason === r.value }}
+                    <Pressable key={r.value} accessibilityRole="radio" accessibilityState={{ checked: reason === r.value }} aria-checked={reason === r.value}
                       onPress={() => setReason(r.value)} style={[styles.reason, reason === r.value && styles.reasonActive]}>
                       <Text style={[styles.reasonText, reason === r.value && styles.reasonTextActive]}>{r.label}</Text>
                     </Pressable>

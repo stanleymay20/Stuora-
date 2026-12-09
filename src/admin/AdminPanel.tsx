@@ -19,7 +19,7 @@ function PolicyPicker({ value, onChange, label }: { value: Policy | null; onChan
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.actions}>
       {POLICIES.map(p => (
-        <Pressable key={p.value} accessibilityRole="radio" accessibilityState={{ checked: value === p.value }}
+        <Pressable key={p.value} accessibilityRole="radio" accessibilityState={{ checked: value === p.value }} aria-checked={value === p.value}
           accessibilityHint={p.hint} onPress={() => onChange(p.value)}
           style={[styles.chip, value === p.value && styles.chipOn]}>
           <Text style={[styles.chipText, value === p.value && styles.chipTextOn]}>{p.label}</Text>
@@ -127,7 +127,7 @@ export function AdminPanel() {
           <Text style={styles.meta}>@{r.email_domain}{r.country_code ? ` · ${r.country_code}` : ''} · {new Date(r.created_at).toLocaleDateString()}</Text>
           {r.website ? <Text style={styles.details} selectable>{r.website}</Text> : null}
           <PolicyPicker label={`Policy for ${r.email_domain}`} value={policy[r.id] ?? null} onChange={p => setPolicy(x => ({ ...x, [r.id]: p }))} />
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: subdomains[r.id] ?? false }}
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: subdomains[r.id] ?? false }} aria-checked={subdomains[r.id] ?? false}
             onPress={() => setSubdomains(x => ({ ...x, [r.id]: !(x[r.id] ?? false) }))} style={styles.check}>
             <Text style={styles.details}>{subdomains[r.id] ? '☑' : '☐'} Include subdomains (for example stud.{r.email_domain})</Text>
           </Pressable>

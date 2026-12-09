@@ -10,6 +10,8 @@ import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useListingPhotoUrl } from './listingPhotoUrls';
 import { pickPrepareAndUpload } from './listingPhotoUpload';
 import { features } from '../backend/features';
+import { AudienceChoice, StudentOnlyBadge, type Audience } from '../account/AudienceChoice';
+import { useStudentVerification } from '../account/verification';
 
 type Row = Database['public']['Tables']['listings']['Row'];
 type Housing = Database['public']['Tables']['housing_details']['Row'];
@@ -101,6 +103,8 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
   const [filtersOpen, setFiltersOpen] = useState(false);
   const activeFilterCount = (cityFilter.trim() && cityFilter.trim() !== preferredCity.trim() ? 1 : 0) + (maxPrice.trim() ? 1 : 0);
   const [draft, setDraft] = useState<Draft>(() => blank());
+  const [audience, setAudience] = useState<Audience>('members');
+  const { verifiedStudent } = useStudentVerification(mode === 'create' ? session : null);
   useEffect(() => {
     // Suggested city comes from real profile/selection; never silently assume Berlin.
     if (mode === 'create' && !editing && !draft.city.trim()) {
@@ -244,9 +248,13 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     const cents = Math.round(Number(draft.price.trim()) * 100);
     setBusy(true);
     try {
-      const { data: savedId, error: issue } = await supabase.rpc('save_student_listing', { p_id: editing ? selected!.id : null, p_kind: kind, p_title: draft.title.trim(), p_description: draft.description.trim(), p_city: draft.city.trim(), p_price_cents: cents, p_housing_type: draft.housingType, p_furnished: draft.furnished, p_bills_included: draft.bills, p_condition: draft.condition });
+      const fields = { p_kind: kind, p_title: draft.title.trim(), p_description: draft.description.trim(), p_city: draft.city.trim(), p_price_cents: cents, p_housing_type: draft.housingType, p_furnished: draft.furnished, p_bills_included: draft.bills, p_condition: draft.condition };
+      // A new student-only listing is created and narrowed in one server transaction.
+      const { data: savedId, error: issue } = !editing && audience === 'verified_students'
+        ? await supabase.rpc('save_student_listing_for_audience', { p_audience: audience, ...fields })
+        : await supabase.rpc('save_student_listing', { p_id: editing ? selected!.id : null, ...fields });
       if (issue || !savedId) throw issue ?? new Error('Missing listing id');
-      setDraft(blank()); setEditing(false); setRevision(v => v + 1);
+      setDraft(blank()); setAudience('members'); setEditing(false); setRevision(v => v + 1);
       try {
         const item = await fetchItem(savedId);
         replaceItem(item);
@@ -349,6 +357,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       <Text style={s.label}>{kind === 'housing' ? 'Housing type' : 'Item condition'}</Text>
       <View style={s.wrap}>{(kind === 'housing' ? ['room', 'wg', 'studio', 'apartment', 'sublet', 'temporary'] : ['new', 'like_new', 'good', 'fair']).map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value} accessibilityState={{ selected: value === (kind === 'housing' ? draft.housingType : draft.condition) }} onPress={() => kind === 'housing' ? change('housingType', value) : change('condition', value as Condition)} style={[s.choice, value === (kind === 'housing' ? draft.housingType : draft.condition) && s.chosen]}><Text style={[s.choiceText, value === (kind === 'housing' ? draft.housingType : draft.condition) && s.chosenText]}>{kind === 'housing' ? housingTypeLabel(value) : conditionLabel(value)}</Text></Pressable>)}</View>
       {kind === 'housing' ? <><Toggle label="Furnished" value={draft.furnished} onChange={v => change('furnished', v)} /><Toggle label="Bills included" value={draft.bills} onChange={v => change('bills', v)} /></> : <Text style={s.hint}>One item · pickup only.</Text>}
+      {!editing ? <AudienceChoice value={audience} onChange={setAudience} disabled={busy} verifiedStudent={verifiedStudent} /> : null}
       <Button title={busy ? 'Saving listing…' : editing ? 'Save listing changes' : 'Publish listing'} onPress={() => void save()} disabled={busy} />
       {editing ? <Button variant="secondary" title="Cancel editing" onPress={() => { setEditing(false); setActionError(''); }} disabled={busy} /> : null}
     </View> : selected ? <View style={s.card}>
@@ -356,6 +365,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
         <Icon name="back" size={20} color="#5B34E6" /><Text style={s.backText}>{mode === 'create' ? 'Create another listing' : 'All listings'}</Text>
       </Pressable>
       <Text style={s.title}>{selected.title}</Text>
+      <StudentOnlyBadge audience={(selected as { audience?: string }).audience} />
       <View style={s.photoGrid}>{selected.listing_media.map((media, index) => <Photo key={media.id} media={media} title={selected.title} index={index} removable={selected.owner_id === userId} disabled={busy} onRemove={() => void removePhoto(media)} />)}</View>
       <Text style={s.price}>{money(selected.price_cents)}{kind === 'housing' && selected.price_cents ? ' / month' : ''}</Text>
       <View style={s.listingMeta}><Icon name="location" size={16} color="#555C72" /><Text style={s.metaText}>{selected.city}{statusLabel(selected.status) ? ` · ${statusLabel(selected.status)}` : ''}</Text></View>
@@ -464,6 +474,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
               {!cover ? <View style={s.cardIcon}><Icon name={kind === 'housing' ? 'housing' : 'marketplace'} size={24} color="#5B34E6" /></View> : null}
               <View style={s.listingCopy}>
                 <Text style={s.cardTitle} numberOfLines={2}>{item.title}</Text>
+                <StudentOnlyBadge audience={(item as { audience?: string }).audience} />
                 <Text style={s.price}>{money(item.price_cents)}{kind === 'housing' && item.price_cents ? ' / month' : ''}</Text>
                 <View style={s.listingMeta}><Icon name="location" size={15} color="#555C72" /><Text style={s.metaText} numberOfLines={1}>{[item.city, facts, statusLabel(item.status)].filter(Boolean).join(' · ')}</Text></View>
               </View>

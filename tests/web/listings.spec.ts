@@ -476,3 +476,36 @@ test('trusted listing photos: owner picks a photo, the client re-encodes it and 
   expect([width, height]).toEqual([1600, 1067]);
   expect(data.uploadedPhotos, 'nothing goes directly to Storage').toHaveLength(0);
 });
+
+test('a verified student can create a student-only listing in one call; members never see the choice', async ({ page }) => {
+  const data = api(); await data.install(page); await account(page); await signin(page);
+  const audienceCalls: Record<string, unknown>[] = [];
+  await page.route('**/rest/v1/rpc/save_student_listing_for_audience', route => {
+    audienceCalls.push(route.request().postDataJSON());
+    return route.fulfill({ status: 403, json: { code: '42501', message: 'stop here' } });
+  });
+  await page.getByRole('button', { name: 'Create listing', exact: true }).click();
+  await page.getByRole('button', { name: 'Post Marketplace', exact: true }).click();
+  const choice = page.getByTestId('audience-choice');
+  await expect(choice).toBeVisible();
+  await expect(choice.getByRole('radio', { name: 'All members' })).toBeChecked();
+  await choice.getByRole('radio', { name: 'Verified students only' }).click();
+  await page.getByLabel('Listing title').fill('Student-only desk');
+  await page.getByLabel('Listing description').fill('For verified students');
+  await page.getByLabel('Listing city').fill('Berlin');
+  await page.getByLabel('Price (EUR)').fill('0');
+  await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
+  await expect.poll(() => audienceCalls.length).toBe(1);
+  expect(audienceCalls[0]).toMatchObject({ p_audience: 'verified_students', p_kind: 'marketplace', p_title: 'Student-only desk', p_price_cents: 0 });
+  expect(audienceCalls[0]).not.toHaveProperty('p_id');
+});
+
+test('a member who is not a verified student is not offered the student-only audience', async ({ page }) => {
+  const data = api(); await data.install(page); await account(page); await signin(page);
+  await page.route('**/rest/v1/rpc/my_student_verification', route =>
+    route.fulfill({ json: { verified_student: false, via_login_email: false, affiliations: [], pending_requests: [] } }));
+  await page.getByRole('button', { name: 'Create listing', exact: true }).click();
+  await page.getByRole('button', { name: 'Post Marketplace', exact: true }).click();
+  await expect(page.getByLabel('Listing title')).toBeVisible();
+  await expect(page.getByTestId('audience-choice')).toHaveCount(0);
+});
