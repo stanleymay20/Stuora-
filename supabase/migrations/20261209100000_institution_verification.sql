@@ -67,10 +67,15 @@ create policy institutions_read_members on public.institutions for select to aut
 create policy institution_domains_read_active on public.institution_email_domains for select to authenticated using (active);
 
 -- 2. Platform administrators (staff; granted with SQL only) -------------------
+-- 'owner' is the accountable platform owner (also an administrator);
+-- 'admin' manages institutions and requests. Moderation is separate
+-- (public.moderators). Granted and revoked with SQL by the owner only.
 create table private.platform_admins (
   user_id uuid primary key references auth.users(id) on delete cascade,
+  role text not null default 'admin' check (role in ('owner', 'admin')),
   added_at timestamptz not null default now()
 );
+create unique index platform_admins_single_owner on private.platform_admins (role) where role = 'owner';
 alter table private.platform_admins enable row level security;
 revoke all on private.platform_admins from public, anon, authenticated;
 

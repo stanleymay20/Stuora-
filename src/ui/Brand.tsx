@@ -5,9 +5,8 @@ export function StuoraMark({ size = 40 }: { size?: number }) {
   const id = useId().replace(/:/g, '');
   return <Svg width={size} height={size} viewBox="0 0 64 64" accessibilityLabel="GISMATE logo">
     <Defs><LinearGradient id={`${id}blue`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#7348FF" /><Stop offset="1" stopColor="#19BAEF" /></LinearGradient><LinearGradient id={`${id}purple`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#A744F8" /><Stop offset="1" stopColor="#6645FA" /></LinearGradient></Defs>
-    <Path d="M13 18L48 4Q57 1 57 11V19Q57 23 52 25L20 37Q7 40 7 28V26Q7 20 13 18Z" fill={`url(#${id}blue)`} />
-    <Path d="M12 39L44 27Q57 23 57 36V40Q57 44 51 47L17 61Q7 65 7 54V47Q7 42 12 39Z" fill={`url(#${id}blue)`} />
-    <Path d="M7 26Q7 18 16 21L50 34Q57 37 57 44Q57 49 49 47L15 34Q7 31 7 26Z" fill={`url(#${id}purple)`} />
+    <Path d="M57 7V18H21Q18 18 18 21V43Q18 46 21 46H43Q46 46 46 43V33H57V43Q57 57 43 57H21Q7 57 7 43V21Q7 7 21 7Z" fill={`url(#${id}blue)`} />
+    <Path d="M35 26H53Q57 26 57 30V33Q57 37 53 37H35Q30 37 30 31.5Q30 26 35 26Z" fill={`url(#${id}purple)`} />
   </Svg>;
 }
 const paths: Record<string, string> = {

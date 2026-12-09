@@ -1,17 +1,17 @@
 'use strict';
-// Deterministic offline rendering of the approved Stuora mark, no binary blobs,
+// Deterministic offline rendering of the approved GISMATE mark, no binary blobs,
 // network calls or extra NPM dependencies. Generated files are ignored by git.
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),zlib=require('node:zlib');
 const root=path.join(__dirname,'..'),vectorFile=path.join(root,'assets/stuora-mark.svg');
-const outDir=path.join(root,'assets/generated-stuora'),size=1024,aa=2;
+const outDir=path.join(root,'assets/generated-stuora'),aa=2;
+let size=1024;
 const ribbons=[
- ['blue','M13 18L48 4Q57 1 57 11V19Q57 23 52 25L20 37Q7 40 7 28V26Q7 20 13 18Z'],
- ['blue','M12 39L44 27Q57 23 57 36V40Q57 44 51 47L17 61Q7 65 7 54V47Q7 42 12 39Z'],
- ['purple','M7 26Q7 18 16 21L50 34Q57 37 57 44Q57 49 49 47L15 34Q7 31 7 26Z']
+ ['blue','M57 7V18H21Q18 18 18 21V43Q18 46 21 46H43Q46 46 46 43V33H57V43Q57 57 43 57H21Q7 57 7 43V21Q7 7 21 7Z'],
+ ['purple','M35 26H53Q57 26 57 30V33Q57 37 53 37H35Q30 37 30 31.5Q30 26 35 26Z']
 ];
 const stops={blue:['#7348FF','#19BAEF'],purple:['#A744F8','#6645FA']};
 function polygon(d){
- const tokens=d.match(/[MLQHVZ]|-?\d+(?:\.\d+)?/g);if(!tokens)throw Error('Invalid Stuora path');
+ const tokens=d.match(/[MLQHVZ]|-?\d+(?:\.\d+)?/g);if(!tokens)throw Error('Invalid GISMATE path');
  let i=0,x=0,y=0,start=null;const out=[];
  const num=()=>{const v=Number(tokens[i++]);if(!Number.isFinite(v))throw Error('Invalid coordinate');return v;};
  const point=(a,b)=>{x=a;y=b;out.push([x,y]);};
@@ -25,7 +25,7 @@ function polygon(d){
    for(let k=1;k<=24;k++){const t=k/24,a=1-t;out.push([a*a*ox+2*a*t*cx+t*t*ex,a*a*oy+2*a*t*cy+t*t*ey]);}
    x=ex;y=ey;
   }else if(t==='Z'){if(start)out.push(start);}
-  else throw Error('Unsupported Stuora vector command');
+  else throw Error('Unsupported GISMATE vector command');
  }
  return out;
 }
@@ -84,8 +84,8 @@ function render({fraction,background,transparent}){
 }
 function generate(){
  const svg=fs.readFileSync(vectorFile,'utf8');
- for(const [,d] of ribbons)if(!svg.includes(d))throw Error('Stuora source ribbon mismatch');
- for(const c of Object.values(stops).flat())if(!svg.includes(c))throw Error('Stuora source gradient mismatch');
+ for(const [,d] of ribbons)if(!svg.includes(d))throw Error('GISMATE source ribbon mismatch');
+ for(const c of Object.values(stops).flat())if(!svg.includes(c))throw Error('GISMATE source gradient mismatch');
  const hash=crypto.createHash('sha256').update(svg).update(fs.readFileSync(__filename)).digest('hex');
  const stamp=path.join(outDir,'.source-sha256');
  const outputs=['icon.png','adaptive-foreground.png','splash-icon.png'];
@@ -100,5 +100,11 @@ function generate(){
  fs.writeFileSync(stamp,hash);
  return outputs.map(x=>path.join(outDir,x));
 }
-if(require.main===module)console.log(generate());
-module.exports={generate};
+// 64 px web favicon on the brand navy, written to the committed asset path.
+function generateFavicon(target=path.join(root,'assets/stuora-favicon.png')){
+ const previous=size;size=64;
+ try{fs.writeFileSync(target,render({fraction:0.8,background:'#17152F',transparent:false}));}finally{size=previous;}
+ return target;
+}
+if(require.main===module){console.log(generate());console.log(generateFavicon());}
+module.exports={generate,generateFavicon};

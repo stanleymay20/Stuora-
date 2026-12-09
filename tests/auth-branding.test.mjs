@@ -28,7 +28,7 @@ test('authentication UI maps errors rather than showing provider strings',()=>{
 test('canonical vector mark mirrors the three ribbon shapes and gradients from the app',()=>{
  const svg=readFileSync('assets/stuora-mark.svg','utf8');
  const tsx=readFileSync('src/ui/Brand.tsx','utf8');
- const paths=["M13 18L48 4Q57 1 57 11V19Q57 23 52 25L20 37Q7 40 7 28V26Q7 20 13 18Z","M12 39L44 27Q57 23 57 36V40Q57 44 51 47L17 61Q7 65 7 54V47Q7 42 12 39Z","M7 26Q7 18 16 21L50 34Q57 37 57 44Q57 49 49 47L15 34Q7 31 7 26Z"];
+ const paths=["M57 7V18H21Q18 18 18 21V43Q18 46 21 46H43Q46 46 46 43V33H57V43Q57 57 43 57H21Q7 57 7 43V21Q7 7 21 7Z","M35 26H53Q57 26 57 30V33Q57 37 53 37H35Q30 37 30 31.5Q30 26 35 26Z"];
  for(const d of paths){assert.ok(svg.includes(d));assert.ok(tsx.includes(d));}
  for(const color of ['#7348FF','#19BAEF','#A744F8','#6645FA']){
   assert.ok(svg.includes(color));assert.ok(tsx.includes(color));
