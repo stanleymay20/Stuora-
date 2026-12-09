@@ -17,7 +17,7 @@ Authoritative gate list: [GA_RELEASE_GATE.md](./GA_RELEASE_GATE.md). This pack m
 | Rebrand | Visible copy, Auth email templates, web metadata → GISMATE. Bundle IDs `com.stuora.app`, scheme `stuora://`, EAS project and function names unchanged on purpose | 221 browser contracts, branding tests |
 | Store builds | New `store-production` EAS profile, production backend only, external feeds/AI/city lookup/group files off | `tests/eas-production-profile.test.mjs` |
 
-Migrations added: `20261209100000_institution_verification`, `20261209110000_open_member_access`, each with a verbatim rollback in `supabase/rollback/` (exact-schema round trip tested).
+Migrations added: `20261209100000_institution_verification`, `20261209110000_open_member_access`, `20261209120000_export_verification_data` (GDPR export covers the new data), each with a verbatim rollback in `supabase/rollback/` (exact-schema round trip tested).
 
 ## 2. Gate matrix
 
@@ -48,11 +48,11 @@ Migrations added: `20261209100000_institution_verification`, `20261209110000_ope
 Staging `uptjcspizukpjcoayhtn` has every repo migration through `20261127090000` except `20261124121000_private_listing_media_bucket` (held on purpose).
 
 1. Preflight (read-only): counts of profiles, listings, groups; confirm `public.hook_require_gisma_signup` and the three `a_student_only_read` policies exist.
-2. Apply `20261209100000_institution_verification`, then `20261209110000_open_member_access`.
+2. Apply `20261209100000_institution_verification`, `20261209110000_open_member_access`, then `20261209120000_export_verification_data`.
 3. Read-back: new tables have RLS enabled; `begin_institution_email_challenge` executable by `service_role` only; eight `a_member_only_read`/`a_student_only_read` policies; existing listings/groups have `audience = 'verified_students'`; GISMA profiles have `student_status = 'verified'`.
 4. `get_advisors(security)` → zero findings.
 5. Regenerate `src/backend/database.types.ts` from staging and commit.
-6. Rollback: run `supabase/rollback/20261209110000_open_member_access.down.sql` then `20261209100000_institution_verification.down.sql`.
+6. Rollback: run the three `.down.sql` files in reverse order (120000, 110000, 100000).
 
 ## 5. Email (OWNER — choose a provider; no paid service without approval)
 

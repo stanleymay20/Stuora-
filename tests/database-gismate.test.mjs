@@ -292,6 +292,14 @@ test('Verification: emailed code proves an institutional address; only student d
   // One address, one account.
   assert.equal((await begin(svc, Y, 'pat.personal@gisma-student.com')).status, 'address_unavailable');
 
+  // The personal data export includes the institutional address and its history.
+  const exported = (await as(P, `select public.export_my_data() d`)).rows[0].d;
+  assert.equal(exported.student_affiliations.length, 1);
+  assert.equal(exported.student_affiliations[0].email, 'pat.personal@gisma-student.com');
+  assert.ok(Array.isArray(exported.institution_requests));
+  assert.equal(exported.directory_audience, 'members');
+  assert.equal((await as(Q, `select public.export_my_data() d`)).rows[0].d.student_affiliations.length, 0, 'only the caller');
+
   // Mixed domains record ownership without granting student status.
   const mixed = await begin(svc, Y, 'yara@mixed.example');
   const mixedOk = await confirm(Y, mixed.code);
