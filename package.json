@@ -12,7 +12,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "export:web": "expo export --platform web --output-dir dist --clear",
+    "export:web": "expo export --platform web --output-dir dist --clear && node scripts/web-postexport.mjs dist",
     "test:database": "node --test tests/database.test.mjs tests/database-gen3.test.mjs tests/database-gismate.test.mjs tests/staging-rollback.test.mjs",
     "test:web": "playwright test",
     "check:environment": "node scripts/check-environment.mjs",

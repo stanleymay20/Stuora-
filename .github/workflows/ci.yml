@@ -152,6 +152,9 @@ jobs:
       - name: Test isolated Vercel preview origin binding
         run: node --test tests/vercel-preview-origin.test.mjs
 
+      - name: Test Cloudflare Pages origin binding and the installable web app
+        run: node --test tests/cloudflare-build.test.mjs tests/pwa-postexport.test.mjs
+
       - name: Validate Stuora Auth email and branded error copy
         run: node --test tests/auth-branding.test.mjs
 

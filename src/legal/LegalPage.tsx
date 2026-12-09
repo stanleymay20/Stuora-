@@ -40,6 +40,9 @@ function privacy(): Section[] {
 
 function terms(): Section[] {
   return [
+    { heading: 'About GISMATE', body: [
+      INDEPENDENCE_NOTICE + ' University names appear in GISMATE only to describe which email domains can verify student status; this does not mean that a university works with GISMATE.',
+    ] },
     { heading: 'Who may use GISMATE', body: [
       'GISMATE is open to everyone aged 16 or older. You must give accurate information and keep your password secret. One person, one account.',
       'Some offers and spaces are for verified students. Only verify a university email address that is yours and that you are entitled to use as a student. Using someone else’s address, or keeping student status you no longer hold, can lead to removal of the status or suspension.',
@@ -60,6 +63,7 @@ function imprint(): Section[] {
   return [
     { heading: 'Provider (§ 5 DDG)', body: [operator.name, operator.address, `Represented by: ${operator.representative}`] },
     { heading: 'Contact', body: [`Email: ${operator.email}`] },
+    { heading: 'Independence', body: [INDEPENDENCE_NOTICE] },
     ...(operator.register ? [{ heading: 'Register', body: [operator.register] }] : []),
     ...(operator.vatId ? [{ heading: 'VAT ID (§ 27a UStG)', body: [operator.vatId] }] : []),
     { heading: 'Responsible for content (§ 18(2) MStV)', body: [`${operator.representative}, ${operator.address}`] },
@@ -103,8 +107,12 @@ export default function LegalPage({ document, onNavigate }: { document: LegalDoc
   );
 }
 
+/** Shown wherever the legal links appear: GISMATE is an independent brand. */
+export const INDEPENDENCE_NOTICE = 'GISMATE is an independent platform open to everyone. It is not operated, endorsed or sponsored by any university, including Gisma University of Applied Sciences.';
+
 export function LegalLinks({ current, onNavigate }: { current?: LegalDocument; onNavigate: (doc: LegalDocument) => void }) {
   return (
+    <View style={styles.footer}>
     <View style={styles.links} accessibilityRole="none">
       {(Object.keys(legalTitles) as LegalDocument[]).filter(d => d !== current).map(doc => (
         <Pressable key={doc} accessibilityRole="link" onPress={() => onNavigate(doc)} style={styles.link}>
@@ -117,10 +125,14 @@ export function LegalLinks({ current, onNavigate }: { current?: LegalDocument; o
         </Pressable>
       ) : null}
     </View>
+    <Text style={styles.independence} testID="independence-notice">{INDEPENDENCE_NOTICE}</Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  footer: { gap: 8 },
+  independence: { fontSize: 12, lineHeight: 17, color: '#4A5166' },
   card: { backgroundColor: '#FFFFFF', borderRadius: 20, borderWidth: 1, borderColor: '#E9EAF1', padding: 20, gap: 14 },
   title: { fontSize: 26, fontWeight: '900', color: '#11162F' },
   draft: { backgroundColor: '#FFF4D6', color: '#6B4A00', padding: 12, borderRadius: 12, fontSize: 13, fontWeight: '700' },

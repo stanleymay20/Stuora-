@@ -106,5 +106,11 @@ function generateFavicon(target=path.join(root,'assets/stuora-favicon.png')){
  try{fs.writeFileSync(target,render({fraction:0.8,background:'#17152F',transparent:false}));}finally{size=previous;}
  return target;
 }
+// Any square size, for web app (PWA) icons. Same deterministic renderer.
+function renderPng(px,opts){
+ if(!Number.isInteger(px)||px<16||px>1024)throw Error('Unsupported icon size');
+ const previous=size;size=px;
+ try{return render(opts);}finally{size=previous;}
+}
 if(require.main===module){console.log(generate());console.log(generateFavicon());}
-module.exports={generate,generateFavicon};
+module.exports={generate,generateFavicon,renderPng};
