@@ -11,7 +11,7 @@ import AnimatedStuoraMascot from './AnimatedStuoraMascot';
 /**
  * The floating Bot is a character, not a cropped illustration in a round icon.
  * Motion remains decorative and never moves the tappable, accessible Pressable.
- * Only the existing deterministic, read-only Stuora Bot opens on press.
+ * Only the existing deterministic, read-only GISMATE Bot opens on press.
  */
 export default function FloatingStuoraBot({
   onPress,
@@ -45,8 +45,8 @@ export default function FloatingStuoraBot({
         <Pressable
           testID="floating-stuora-bot"
           accessibilityRole="button"
-          accessibilityLabel="Open Stuora Bot"
-          accessibilityHint="Open the beta assistant for read-only searches of Stuora"
+          accessibilityLabel="Open GISMATE Bot"
+          accessibilityHint="Open the beta assistant for read-only searches of GISMATE"
           onPress={onPress}
           style={({ pressed }) => [styles.fab, pressed && styles.pressed]}
         >
@@ -61,15 +61,15 @@ export default function FloatingStuoraBot({
       <Pressable
         testID="floating-stuora-bot"
         accessibilityRole="button"
-        accessibilityLabel="Open Stuora Bot"
-        accessibilityHint="Open the beta assistant for read-only searches of Stuora"
+        accessibilityLabel="Open GISMATE Bot"
+        accessibilityHint="Open the beta assistant for read-only searches of GISMATE"
         onPress={onPress}
         style={({ pressed }) => [styles.launcher, pressed && styles.pressed]}
       >
         <View pointerEvents="none" style={styles.mascotFrame}>
           <View style={styles.mascotScaled}><AnimatedStuoraMascot reducedMotion={reduceMotion} active={visible} /></View>
         </View>
-        <View style={styles.caption}><Text style={styles.captionText}>Ask Stuora</Text></View>
+        <View style={styles.caption}><Text style={styles.captionText}>Ask me</Text></View>
         <Text style={styles.beta}>SEARCH BETA</Text>
       </Pressable>
     </View>

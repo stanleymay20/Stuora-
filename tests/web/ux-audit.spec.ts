@@ -52,7 +52,7 @@ test('phone controls meet the 44 px touch target and text stays readable', async
   }
 });
 
-test('the floating Stuora Bot steps aside while scrolling down and returns on scroll up', async ({ page }) => {
+test('the floating GISMATE Bot steps aside while scrolling down and returns on scroll up', async ({ page }) => {
   await asStudent(page); await backend(page); await withListings(page);
   await page.goto('/');
   const bot = page.getByTestId('floating-stuora-bot');
@@ -68,7 +68,7 @@ test('the floating Stuora Bot steps aside while scrolling down and returns on sc
 test('signed-out visitors get a sign-in action instead of searches that cannot return results', async ({ page }) => {
   await backend(page);
   await page.goto('/');
-  await expect(page.getByRole('button', { name: 'Sign in with your GISMA email' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in or join free' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: /Search .* listings/ })).toHaveCount(0);
   await page.goto('/?stuora=housing');
   await expect(page.getByRole('textbox', { name: /Search housing listings/ })).toHaveCount(0);

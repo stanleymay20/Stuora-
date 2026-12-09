@@ -88,7 +88,7 @@ test('People lets members view opt-in public profiles and filter by city without
   await expect(page.getByRole('button',{name:'Clear city filter'})).toBeVisible();
   await page.getByRole('button',{name:'View Public member profile'}).click();
   await expect(page.getByText('Sharing a public academic bio',{exact:true})).toBeVisible();
-  await expect(page.getByText('Shared publicly with signed-in Stuora members')).toBeVisible();
+  await expect(page.getByText('Shared publicly with signed-in GISMATE members')).toBeVisible();
   await expect(page.getByText('Private conversations currently begin from real marketplace or housing listings.')).toBeVisible();
   await expect(page.getByText(/@example|phone number|date of birth/i)).toHaveCount(0);
   await page.getByRole('button',{name:'Back to people'}).click();

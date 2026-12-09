@@ -179,7 +179,7 @@ export function ModerationNotices({ userId }: { userId: string }) {
   if (!notices.length) return null;
   return (
     <View style={styles.card} testID="moderation-notices">
-      <Text accessibilityRole="header" style={styles.title}>Notices from Stuora</Text>
+      <Text accessibilityRole="header" style={styles.title}>Notices from GISMATE</Text>
       {notices.map(n => (
         <View key={n.id} style={[styles.item, !n.read_at && styles.unread]}>
           <Text style={styles.meta}>{new Date(n.created_at).toLocaleString()}</Text>

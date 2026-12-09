@@ -39,7 +39,7 @@ async function safetyBackend(page: Page, closed: boolean) {
 async function openMessages(page: Page) {
   await account(page);
   await signin(page);
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
   await page.goto('/?stuora=messages');
   // Phones open a conversation from the list first.
   if (test.info().project.name === 'mobile-web') await page.getByRole('button', { name: /^Open conversation/ }).first().click();
@@ -53,7 +53,7 @@ test('a student can report a message and block the other person without seeing t
   await page.getByRole('radio', { name: 'Scam or fraud' }).click();
   await page.getByLabel('Optional details for moderators').fill('Asked for a gift card deposit');
   await page.getByRole('button', { name: 'Send report' }).click();
-  await expect(page.getByText(/A Stuora moderator will review this/)).toBeVisible();
+  await expect(page.getByText(/A GISMATE moderator will review this/)).toBeVisible();
   await page.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Block this person' }).click();
   await expect(page.getByText(/You blocked this person/)).toBeVisible();

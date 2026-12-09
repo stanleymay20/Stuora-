@@ -14,7 +14,7 @@ runInNewContext(compiled.outputText,{
 const {validateApprovedPreview,approvedPreviewFromEnvironment}=module.exports;
 const sha='a'.repeat(40),url='https://stuora-preview-frco0jbaw-stanleymay20s-projects.vercel.app';
 const valid={previewUrl:url,deploymentSha:sha,checkedOutSha:sha};
-test('only immutable Stuora Preview origin and exact matching checked-out commit qualify',()=>{
+test('only immutable GISMATE Preview origin and exact matching checked-out commit qualify',()=>{
  assert.equal(validateApprovedPreview(valid),url);
  assert.equal(validateApprovedPreview({...valid,deploymentSha:'b'.repeat(40)}),null);
  assert.equal(validateApprovedPreview({...valid,deploymentSha:sha.slice(0,39)}),null);

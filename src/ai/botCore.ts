@@ -1,4 +1,4 @@
-// Deterministic, privacy-preserving intent routing for Stuora Bot.
+// Deterministic, privacy-preserving intent routing for GISMATE Bot.
 // This parser is not a generative language model. It never invents results.
 // A byte-identical copy lives in supabase/functions/_shared/intent.ts for the
 // server-side AI gateway; a Deno parity test keeps the two in sync.
@@ -77,11 +77,11 @@ export function parseBotIntent(text: string): BotIntent {
 }
 
 export function botWelcome(): string {
-  return "I search genuine Stuora listings and student groups. Ask about housing, student jobs or study groups in your selected city. I will not invent offers, send messages or apply on your behalf.";
+  return "I search genuine GISMATE listings and student groups. Ask about housing, student jobs or study groups in your selected city. I will not invent offers, send messages or apply on your behalf.";
 }
 
 export function botGuidance(): string {
-  return "I can help you find housing, student jobs, marketplace items, events, trips and groups already posted on Stuora. Tell me a category and optionally a city or maximum price.";
+  return "I can help you find housing, student jobs, marketplace items, events, trips and groups already posted on GISMATE. Tell me a category and optionally a city or maximum price.";
 }
 
 export function safeLike(value: string): string {

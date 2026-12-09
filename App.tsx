@@ -110,11 +110,11 @@ function discoverySectionFor(category: Category): DiscoverySection {
   return discoverySections.find(section => section.categories.includes(category)) ?? discoverySections[0];
 }
 
-function BrandMark({ compact = false }: { compact?: boolean }) {
+function BrandMark({ compact = false, small = false }: { compact?: boolean; small?: boolean }) {
   return (
     <View style={styles.brandRow}>
       <StuoraMark size={compact ? 30 : 40} />
-      {!compact && <Text style={styles.brandName}>Stuora</Text>}
+      {!compact && <Text style={[styles.brandName, small && styles.brandNameSmall]}>GISMATE</Text>}
     </View>
   );
 }
@@ -137,7 +137,7 @@ function CategoryTile({ item, onPress, grouped = false }: { item: (typeof catego
       style={({ pressed }) => [styles.categoryTile, width < 360 && styles.categoryTileNarrow, width >= 960 && styles.categoryTileDesktop, grouped && styles.categoryTileGrouped, pressed && styles.pressed]}
     >
       <View style={styles.categoryArtWrap}>
-        <EditorialImage kind={item.name === 'Groups' ? 'Community' : item.name} style={styles.categoryPhoto} label={`Stuora editorial image for ${item.name}`} />
+        <EditorialImage kind={item.name === 'Groups' ? 'Community' : item.name} style={styles.categoryPhoto} label={`GISMATE editorial image for ${item.name}`} />
       </View>
       <Text style={styles.categoryName}>{item.name}</Text>
     </Pressable>
@@ -194,7 +194,7 @@ function SearchField({ value, onChangeText, placeholder, onSubmit, onClear, clea
 
 export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const { session, profile } = useAuth();
-  // Student-posted listings, photos and groups are for signed-in GISMA students only.
+  // Member-posted listings, photos and groups are for signed-in, confirmed members.
   const access = catalogueAccess(session);
   const { width, height } = useWindowDimensions();
   // 768 px: portrait iPads get the wide layout instead of a stretched phone layout.
@@ -242,7 +242,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const [cityChecking, setCityChecking] = useState(false);
   const saveCity = () => {
     const city = cityDraft.trim().replace(/\s+/g, ' ');
-    // Gen-3 audit D-16: the picker and Stuora Bot share one plausibility rule.
+    // Gen-3 audit D-16: the picker and GISMATE Bot share one plausibility rule.
     if (city.length > 80 || !isPlausibleCity(city)) {
       setCityError('Enter a real city name, for example Köln or Halle (Saale).');
       return;
@@ -334,7 +334,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
     return () => subscription.remove();
   }, [goBack]);
 
-  // The floating Stuora Bot steps aside while the student scrolls down through content.
+  // The floating GISMATE Bot steps aside while the student scrolls down through content.
   const [botTucked, setBotTucked] = useState(false);
   const lastScrollY = useRef(0);
   const onContentScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -393,13 +393,13 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
             <View pointerEvents="none" style={styles.heroOrbOne} />
             <View pointerEvents="none" style={styles.heroOrbTwo} />
             {width >= 1280 ? (
-              <EditorialImage kind="Community" style={styles.heroCommunityPhoto} label="Stuora promotional artwork depicting university students spending time together; not actual Stuora profiles" />
+              <EditorialImage kind="Community" style={styles.heroCommunityPhoto} label="GISMATE promotional artwork depicting university students spending time together; not actual GISMATE profiles" />
             ) : null}
             <View style={styles.heroCopy}>
               <Text style={styles.eyebrow}>STUDENT LIFE, CONNECTED</Text>
               <Text style={[styles.heroTitle, isDesktop ? styles.heroTitleDesktop : styles.heroTitleMobile, width < 360 && styles.heroTitleNarrow]}>{isDesktop ? 'Find your people.\nFind your place.\nMake the most of student life.' : 'Find your people.\nFind your place.'}</Text>
               <Text style={styles.heroText}>Housing, things, trips, jobs and student communities — all in one trusted local network.</Text>
-              {access === 'student' ? (
+              {access === 'member' ? (
                 <View style={styles.heroSearchWrap}>
                   <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow} accessibilityLabel="Choose search category">
                     {(['Housing','Marketplace','Events','Trips','Jobs','People'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Search in ${item}`} accessibilityState={{selected: homeSearchCategory === item}} onPress={() => setHomeSearchCategory(item)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}><Pill active={homeSearchCategory === item}>{item}</Pill></Pressable>)}
@@ -407,22 +407,22 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                   <SearchField value={search} onChangeText={setSearch} label={homeSearchCategory === 'People' ? 'Search people by name' : `Search ${homeSearchCategory.toLowerCase()} listings`} placeholder={homeSearchCategory === 'People' ? 'Search people…' : `Search ${homeSearchCategory.toLowerCase()} listings…`} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
                 </View>
               ) : (
-                <Pressable accessibilityRole="button" accessibilityLabel="Sign in with your GISMA email" onPress={() => setTab('profile')} style={({ pressed }) => [styles.heroSignIn, pressed && styles.pressed]}>
-                  <Text style={styles.heroSignInText}>Sign in with your GISMA email</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Sign in or join free" onPress={() => setTab('profile')} style={({ pressed }) => [styles.heroSignIn, pressed && styles.pressed]}>
+                  <Text style={styles.heroSignInText}>Sign in or join free</Text>
                 </Pressable>
               )}
             </View>
           </View>
 
           {/* Signed-in students see real listings before the category tiles. */}
-          {access === 'student' ? <>
+          {access === 'member' ? <>
           <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>Community housing</Text><Pressable accessibilityRole="button" accessibilityLabel="See all housing" onPress={() => goToCategory('Housing')} style={styles.seeAllHitArea}><Text style={styles.linkText}>See all</Text></Pressable></View>
           <ListingWorkspace key={`home-${session?.user.id ?? 'public'}`} category="Housing" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Housing')} />
 
           <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>Marketplace</Text><Pressable accessibilityRole="button" accessibilityLabel="See all marketplace" onPress={() => goToCategory('Marketplace')} style={styles.seeAllHitArea}><Text style={styles.linkText}>See all</Text></Pressable></View>
           <ListingWorkspace key={`home-market-${session?.user.id ?? 'public'}`} category="Marketplace" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Marketplace')} />
           </> : null}
-          <ArrivalGuide key={access === 'student' ? `student-${session?.user.id}` : 'guest'} studentId={access === 'student' ? session?.user.id : undefined} onSignIn={() => setTab('profile')} />
+          <ArrivalGuide key={access === 'member' ? `student-${session?.user.id}` : 'guest'} studentId={access === 'member' ? session?.user.id : undefined} onSignIn={() => setTab('profile')} />
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Browse by category</Text>
             <Text style={styles.sectionHint}>Three student spaces: Uni, Life and Business</Text>
@@ -430,7 +430,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           <View testID="three-discovery-sections" style={styles.discoverySections}>
             {discoverySections.map(section => <DiscoverySectionPanel key={section.id} section={section} desktop={isDesktop} onOpen={goToCategory} />)}
           </View>
-          {access !== 'student' ? <StudentCatalogueGate access={access} onAccount={() => setTab('profile')} /> : null}
+          {access !== 'member' ? <StudentCatalogueGate access={access} onAccount={() => setTab('profile')} /> : null}
           <LegalLinks onNavigate={openLegal} />
         </ScrollView>
       )}
@@ -439,14 +439,14 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
         <ScrollView ref={exploreScrollRef} testID="explore-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
           <View style={[styles.categorySpotlight, !isDesktop && styles.categorySpotlightMobile]}>
             <View style={styles.categorySpotlightText}>
-              <Text style={styles.spotlightEyebrow}>STUORA / {category.toUpperCase()}</Text>
+              <Text style={styles.spotlightEyebrow}>GISMATE / {category.toUpperCase()}</Text>
               <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{category}</Text>
               <Text style={styles.pageSubtitle}>{categoryCopy[category]}</Text>
               {(category === 'Housing' || category === 'Marketplace') ? (
                 <Text style={styles.spotlightPostingNote}>Free to post · Real student listings only</Text>
               ) : null}
             </View>
-            {isDesktop ? <EditorialImage kind={category === 'Groups' ? 'Community' : category} style={styles.categorySpotlightPhoto} label={`Stuora ${category} editorial image; actual posts come from the database`} /> : null}
+            {isDesktop ? <EditorialImage kind={category === 'Groups' ? 'Community' : category} style={styles.categorySpotlightPhoto} label={`GISMATE ${category} editorial image; actual posts come from the database`} /> : null}
           </View>
           <View testID="discovery-section-switcher" style={styles.discoverySectionSwitcher}>
             {discoverySections.map(section => (
@@ -469,12 +469,12 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
               ))}
             </View>
           ) : null}
-          {category !== 'Groups' && access === 'student' ? (
+          {category !== 'Groups' && access === 'member' ? (
             <View style={styles.exploreSearchPanel}>
               <SearchField value={search} onChangeText={setSearch} onClear={() => setSearch('')} clearLabel={`Clear ${category.toLowerCase()} search`} label={category === 'People' ? 'Search people by name' : `Search ${category.toLowerCase()} listings`} placeholder={`Search ${category.toLowerCase()}…`} />
             </View>
           ) : null}
-          {access !== 'student' ? <StudentCatalogueGate access={access} onAccount={() => setTab('profile')} /> : category === 'Housing' || category === 'Marketplace' ? <ListingWorkspace key={`${category}-${session?.user.id ?? 'public'}`} category={category} preferredCity={preferredCity} search={search} onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing(category)} onClearSearch={() => setSearch('')} /> : category === 'People' ? <PeopleDirectory key={session?.user.id ?? 'public'} search={search} onAccount={() => setTab('profile')} /> : category === 'Groups' ? <GroupWorkspace key={session?.user.id ?? 'public'} onAccount={() => setTab('profile')} /> : <CommunityCatalog key={category + (session?.user.id ?? 'public')} onSignIn={() => setTab('profile')} category={category} search={search} preferredCity={preferredCity} onHousing={() => goToCategory('Housing')} />}
+          {access !== 'member' ? <StudentCatalogueGate access={access} onAccount={() => setTab('profile')} /> : category === 'Housing' || category === 'Marketplace' ? <ListingWorkspace key={`${category}-${session?.user.id ?? 'public'}`} category={category} preferredCity={preferredCity} search={search} onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing(category)} onClearSearch={() => setSearch('')} /> : category === 'People' ? <PeopleDirectory key={session?.user.id ?? 'public'} search={search} onAccount={() => setTab('profile')} /> : category === 'Groups' ? <GroupWorkspace key={session?.user.id ?? 'public'} onAccount={() => setTab('profile')} /> : <CommunityCatalog key={category + (session?.user.id ?? 'public')} onSignIn={() => setTab('profile')} category={category} search={search} preferredCity={preferredCity} onHousing={() => goToCategory('Housing')} />}
         </ScrollView>
       )}
 
@@ -484,8 +484,8 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
             <View style={styles.formHeader}>
               <View style={styles.formIcon}><Icon name="plus" color={BRAND.purple} size={26} /></View>
               <View style={styles.formHeaderCopy}>
-                <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>Create on Stuora</Text>
-                <Text style={styles.pageSubtitle}>Posting is free for GISMA students.</Text>
+                <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>Create on GISMATE</Text>
+                <Text style={styles.pageSubtitle}>Posting is free for every GISMATE member.</Text>
               </View>
             </View>
             <Text style={styles.formLabel}>Post a listing</Text>
@@ -497,7 +497,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
               ))}
             </View>
             <ListingWorkspace key={`${draftType}-${session?.user.id ?? 'public'}`} category={draftType} mode="create" onAccount={() => setTab('profile')} onMessage={openListingConversation} />
-            {access === 'student' ? <>
+            {access === 'member' ? <>
               <Text style={styles.formLabel}>Start an activity</Text>
               <Text style={styles.noteText}>Events, trips, jobs and groups open in Explore, where you can post them for review.</Text>
               <View style={styles.wrapRow}>
@@ -570,7 +570,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           </View>
         ) : (
           <>
-            <View style={styles.mobileTopBar}><BrandMark compact={width < 390} /><View style={styles.mobileTopActions}>
+            <View style={styles.mobileTopBar}><BrandMark compact={width < 390} small={width < 430} /><View style={styles.mobileTopActions}>
               <Pressable accessibilityRole="button" accessibilityLabel="Choose student city" onPress={showCityPicker}
                 style={({ pressed }) => [styles.locationChipMobile, pressed && styles.pressed]}>
                 <Text style={styles.locationChipText} numberOfLines={1}>{preferredCity || 'All cities'}</Text>
@@ -697,6 +697,8 @@ const styles = StyleSheet.create({
   logoLetter: { color: BRAND.white, fontSize: 24, fontWeight: '900', fontStyle: 'italic', zIndex: 3 },
   logoLetterCompact: { fontSize: 18 },
   brandName: { color: BRAND.ink, fontSize: 26, fontWeight: '900', letterSpacing: -1.2 },
+  // The all-caps GISMATE wordmark is wider than the old one; phones up to 430 px use a smaller size.
+  brandNameSmall: { fontSize: 20, letterSpacing: -0.8 },
   locationChip: { backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, paddingHorizontal: 12, minHeight: 44, justifyContent: 'center', borderRadius: 999, maxWidth: 150 },
   locationChipMobile: { backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, paddingHorizontal: 12, borderRadius: 999, maxWidth: 110, minWidth: 44, minHeight: 44, justifyContent: 'center' },
   cityModalBackdrop: { flex: 1, backgroundColor: 'rgba(17,22,47,0.35)', alignItems: 'center', justifyContent: 'center', padding: 18 },

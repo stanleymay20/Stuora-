@@ -108,7 +108,7 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
     async function load() {
       try {
         let query = supabase.from('student_groups')
-          .select('id,owner_id,name,description,city,topic,created_at,updated_at')
+          .select('id,owner_id,name,description,city,topic,created_at,updated_at,audience')
           .order('created_at', { ascending: false }).order('id')
           .range(0, pages * PAGE).abortSignal(ac.signal);
         if (search.trim()) query = query.ilike('name', `%${escapedLike(search.trim())}%`);
@@ -571,7 +571,7 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
       {loading ? <ActivityIndicator accessibilityLabel="Loading student groups" /> : issue
         ? <View style={styles.panel}><Text accessibilityRole="alert" style={styles.issue}>{issue}</Text><Action name="Retry groups" onPress={() => setRevision(v => v + 1)} /></View>
         : !groups.length ? <View style={styles.panel}><Text style={styles.subtitle}>No student groups found.</Text>
-          <Text style={styles.muted}>Be the first to create one or try another search. Stuora doesn't show fictional communities.</Text></View>
+          <Text style={styles.muted}>Be the first to create one or try another search. GISMATE doesn't show fictional communities.</Text></View>
           : <View style={styles.groupGrid}>{groups.map(g => <Pressable key={g.id} accessibilityRole="button"
             accessibilityLabel={`Open group ${g.name}`} onPress={() => { setSelectedId(g.id); setConfirmDelete(false); setNotice(''); setActionIssue(''); }}
             style={({ pressed }) => [styles.groupCard, pressed && styles.pressed]}>

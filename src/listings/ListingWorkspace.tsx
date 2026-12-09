@@ -248,7 +248,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       try {
         const item = await fetchItem(savedId);
         replaceItem(item);
-        setNotice('Listing saved. Photo uploads are temporarily paused while Stuora completes secure processing.');
+        setNotice('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.');
       } catch {
         setSelected(null);
         setNotice('Listing saved. Refresh My listings to manage this listing.');
@@ -346,7 +346,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       {selected.housing_details ? <Text style={s.facts}>{housingTypeLabel(selected.housing_details.housing_type)} · {selected.housing_details.furnished ? 'Furnished' : 'Unfurnished'} · {selected.housing_details.bills_included ? 'Bills included' : 'Bills extra'}</Text> : null}
       {selected.marketplace_details ? <Text style={s.facts}>Condition: {conditionLabel(selected.marketplace_details.item_condition)} · Pickup only</Text> : null}
       <Text style={s.text}>{selected.description || 'No description provided.'}</Text>
-      {selected.owner_id === userId && selected.status === 'active' ? <Text style={s.hint}>Photo uploads are temporarily paused while Stuora completes secure processing.</Text> : null}
+      {selected.owner_id === userId && selected.status === 'active' ? <Text style={s.hint}>Photo uploads are temporarily paused while GISMATE completes secure processing.</Text> : null}
       {selected.owner_id !== userId && selected.status === 'active' ? <>
         <Button title={session && profile && !profileError ? 'Message owner' : 'Sign in to message owner'} onPress={() => void messageOwner()} disabled={busy} />
         {!session || !profile || profileError
@@ -420,7 +420,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       </View>
       {loading ? <ActivityIndicator accessibilityLabel="Loading listings" /> : error ? <View><Text accessibilityRole="alert" style={s.error}>{error}</Text><Button variant="secondary" title="Retry listings" onPress={() => setRevision(v => v + 1)} /></View> : <>
         {!items.length ? <View style={[s.emptyListings, preview && s.emptyPreview, compactWideEmpty && s.emptyPreviewWide]}>
-          <EditorialImage kind={search.trim() ? 'EmptySearch' : category === 'Housing' ? 'EmptyHousing' : 'Marketplace'} style={[s.emptyArt, compactWideEmpty && s.emptyArtWide]} cover={false} label="Stuora decorative illustration for an empty category; not a real listing" />
+          <EditorialImage kind={search.trim() ? 'EmptySearch' : category === 'Housing' ? 'EmptyHousing' : 'Marketplace'} style={[s.emptyArt, compactWideEmpty && s.emptyArtWide]} cover={false} label="GISMATE decorative illustration for an empty category; not a real listing" />
           <View style={[s.emptyCopy, compactWideEmpty && s.emptyCopyWide]}>
             <Text style={[s.emptyTitle, compactWideEmpty && s.emptyTitleWide]}>No {category.toLowerCase()} listings found.</Text>
             <Text style={[s.emptyCaption, compactWideEmpty && s.emptyCaptionWide]}>{search.trim()

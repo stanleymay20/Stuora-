@@ -13,7 +13,7 @@ test('profile creation, editing, privacy, reload persistence and logout', async 
   await page.getByRole('button', { name: 'Create profile', exact: true }).click();
   await expect(page.getByText('Your profile has been saved.')).toBeVisible();
   // Access comes from the confirmed GISMA email; never show a misleading 'unverified' status.
-  await expect(page.getByText(/GISMA email confirmed · Student access active/).first()).toBeVisible();
+  await expect(page.getByText(/Member · Verified student/).first()).toBeVisible();
   await expect(page.getByText(/unverified/)).toHaveCount(0);
   await page.getByLabel('Bio', { exact: true }).fill('Looking for flatmates');
   await page.getByRole('switch', { name: 'Profile discoverable' }).click();
@@ -56,7 +56,7 @@ test('confirmation-required signup never shows a signed-in account', async ({ pa
   await expect(page.getByLabel('Display name')).toHaveCount(0);
 });
 
-test('Stuora resend-confirmation is available after signup and rate-limits accidental repeats', async ({ page }) => {
+test('GISMATE resend-confirmation is available after signup and rate-limits accidental repeats', async ({ page }) => {
   const api = await backend(page); await account(page);
   await page.getByRole('button', { name: 'New here? Create an account' }).click();
   await page.getByLabel('Email', { exact: true }).fill('pending@gisma-student.com');
@@ -72,7 +72,7 @@ test('Stuora resend-confirmation is available after signup and rate-limits accid
   await expect(page.getByText('Please wait a minute before requesting another confirmation email.')).toBeVisible();
   expect(api.confirmationsResent()).toBe(1);
 });
-test('Stuora confirmation resend is accessible after reload, with non-enumerating rate limit messaging', async ({ page }) => {
+test('GISMATE confirmation resend is accessible after reload, with non-enumerating rate limit messaging', async ({ page }) => {
   const api = await backend(page,false,429); await account(page);
   await page.getByRole('button', { name: 'Resend confirmation email' }).click();
   await expect(page.getByText('Enter a valid email address.')).toBeVisible();

@@ -11,7 +11,7 @@ type Section = { heading: string; body: string[] };
 
 function privacy(): Section[] {
   const optional: string[] = [];
-  if (features.aiAssistant) optional.push('Stuora Bot (optional): when you ask the Bot a question, the text of that question — never your name, email or messages — is sent from our server to Groq, Inc. (USA) and, if Groq is unavailable, to Cloudflare, Inc. (USA) to recognise what you are looking for. Results always come from Stuora itself. Transfers rely on the EU–US Data Privacy Framework or standard contractual clauses.');
+  if (features.aiAssistant) optional.push('GISMATE Bot (optional): when you ask the Bot a question, the text of that question — never your name, email or messages — is sent from our server to Groq, Inc. (USA) and, if Groq is unavailable, to Cloudflare, Inc. (USA) to recognise what you are looking for. Results always come from GISMATE itself. Transfers rely on the EU–US Data Privacy Framework or standard contractual clauses.');
   if (features.externalFeeds) optional.push('Jobs and events feeds (optional): the city and search words you choose are sent from our server — not from your device — to Ticketmaster, Adzuna and/or the Bundesagentur für Arbeit to show their public listings. Opening a listing takes you to that provider, whose own privacy notice applies.');
   if (features.cityLookup) optional.push('City check (optional): the city name you type is sent from our server to OpenStreetMap Nominatim (OpenStreetMap Foundation, UK) or, if that is unavailable, to Photon (komoot GmbH, Germany), which uses the same OpenStreetMap data. No location, GPS or IP address of yours is shared.');
   return [
@@ -19,7 +19,7 @@ function privacy(): Section[] {
     { heading: 'What we process and why', body: [
       'Account: email address and password hash, to provide your account (Art. 6(1)(b) GDPR).',
       'Profile: display name, city and bio. Your profile only appears in the student directory after you switch on discovery and confirm it (Art. 6(1)(a) GDPR); you can switch it off at any time.',
-      'Listings, photos, saved items, messages, groups and group posts you create, to run the service (Art. 6(1)(b) GDPR). Listing photos added through Stuora’s photo processing are re-encoded on our server and their camera and location metadata is removed before anyone can see them. Photos uploaded before that processing was introduced are stored as uploaded; remove and re-add them to strip their metadata.',
+      'Listings, photos, saved items, messages, groups and group posts you create, to run the service (Art. 6(1)(b) GDPR). Listing photos added through GISMATE’s photo processing are re-encoded on our server and their camera and location metadata is removed before anyone can see them. Photos uploaded before that processing was introduced are stored as uploaded; remove and re-add them to strip their metadata.',
       'Reports, moderation decisions, blocks, rate-limit counters and security logs, to keep students safe and prevent abuse (Art. 6(1)(f) GDPR). Moderators see the reported content, never who reported it, and the person reported is not told who reported them.',
     ] },
     { heading: 'Service providers', body: [
@@ -33,20 +33,20 @@ function privacy(): Section[] {
       'You can access and download your data (Profile → Download my data), correct your profile, switch off discovery and delete your account (Profile → Delete account) yourself. You also have the rights to restriction, objection and data portability, and you can withdraw consent at any time without affecting earlier processing.',
       `You may complain to a data-protection supervisory authority, for example ${operator.supervisoryAuthority}.`,
     ] },
-    { heading: 'No tracking, no advertising', body: ['Stuora uses no advertising trackers and does not sell personal data. Device storage is used only to keep you signed in and to remember your selected city.'] },
+    { heading: 'No tracking, no advertising', body: ['GISMATE uses no advertising trackers and does not sell personal data. Device storage is used only to keep you signed in and to remember your selected city.'] },
   ];
 }
 
 function terms(): Section[] {
   return [
-    { heading: 'Who may use Stuora', body: ['Stuora is for students aged 16 or older. You must give accurate information and keep your password secret.'] },
+    { heading: 'Who may use GISMATE', body: ['GISMATE is for students aged 16 or older. You must give accurate information and keep your password secret.'] },
     { heading: 'What you post', body: [
       'Only post genuine housing and marketplace offers that you are entitled to make. Do not post prohibited, illegal, discriminatory, misleading or unsafe content, and do not harass other students.',
-      'You keep the rights to your content and allow Stuora to display it within the service for as long as it is published.',
+      'You keep the rights to your content and allow GISMATE to display it within the service for as long as it is published.',
     ] },
-    { heading: 'Deals between students', body: ['Stuora does not take part in, guarantee or process payments for deals between students. Never pay a deposit before viewing a room or meeting the seller, and never share bank or identity documents in messages.'] },
-    { heading: 'Moderation', body: ['We may remove content or suspend accounts that break these terms. You will be told why in your Stuora notices and can reply to the contact address below if you disagree.'] },
-    { heading: 'External listings', body: ['Jobs and events marked with a provider name come from that provider. Stuora does not check or guarantee them, and the provider’s terms apply once you follow a link.'] },
+    { heading: 'Deals between students', body: ['GISMATE does not take part in, guarantee or process payments for deals between students. Never pay a deposit before viewing a room or meeting the seller, and never share bank or identity documents in messages.'] },
+    { heading: 'Moderation', body: ['We may remove content or suspend accounts that break these terms. You will be told why in your GISMATE notices and can reply to the contact address below if you disagree.'] },
+    { heading: 'External listings', body: ['Jobs and events marked with a provider name come from that provider. GISMATE does not check or guarantee them, and the provider’s terms apply once you follow a link.'] },
     { heading: 'Liability', body: ['We are liable without limitation for intent and gross negligence and for injury to life, body or health. For slight negligence we are liable only for breaches of essential obligations and limited to typical, foreseeable damage. Statutory consumer rights are unaffected.'] },
     { heading: 'Contact', body: [`${operator.name}, ${operator.address}, ${operator.email}.`] },
   ];
@@ -64,7 +64,7 @@ function imprint(): Section[] {
 
 function safety(): Section[] {
   return [
-    { heading: 'Report anything that feels wrong', body: ['Every listing, message, group post and profile has a Report button. Reports go to Stuora moderators; the person you report is not told who reported them. In a one-to-one conversation they may still be able to guess, so block them as well if you feel unsafe.'] },
+    { heading: 'Report anything that feels wrong', body: ['Every listing, message, group post and profile has a Report button. Reports go to GISMATE moderators; the person you report is not told who reported them. In a one-to-one conversation they may still be able to guess, so block them as well if you feel unsafe.'] },
     { heading: 'Block someone', body: ['In a conversation, choose Block to stop that person from contacting you. You can unblock them later from the same conversation.'] },
     { heading: 'Common scams', body: ['Requests to pay a deposit before a viewing, to move to another app straight away, to send ID documents or to pay by gift card are warning signs. Report them.'] },
     { heading: 'Emergencies', body: ['If you or someone else is in immediate danger, call 112.'] },

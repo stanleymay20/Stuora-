@@ -9,25 +9,25 @@ import AccountDataControls from './AccountDataControls';
 import { LegalLinks, type LegalDocument } from '../legal/LegalPage';
 import { ActivityReviewQueue, ModerationNotices, ModerationQueue } from '../moderation/ModerationQueue';
 import { catalogueAccess } from './studentAccess';
+import { useStudentVerification } from './verification';
+import UniversityVerification from './UniversityVerification';
 
 const authRedirectUrl = () => Platform.OS === 'web' && typeof window !== 'undefined'
   ? window.location.origin
   : 'stuora://auth-callback';
 
-// The server grants student access from a confirmed @gisma-student.com email
-// (private.is_gisma_student_account). There is no separate student-number check,
-// so never show "unverified" to a student who already has full access.
-function studentAccessLabel(session: Parameters<typeof catalogueAccess>[0], status: string | null | undefined) {
-  if (status === 'rejected') return 'Student access removed by GISMATE';
-  if (!session?.user.email_confirmed_at) return 'Email not confirmed. Confirm it to use GISMATE.';
-  return catalogueAccess(session) === 'student'
-    ? 'GISMA email confirmed · Student access active'
-    : 'Email confirmed · University verification required for student-only features';
+// Any confirmed email is a member (private.is_member_account). Verified-student
+// status is a separate server entitlement (private.is_verified_student).
+function studentAccessLabel(session: Parameters<typeof catalogueAccess>[0], status: string | null | undefined, verifiedStudent: boolean) {
+  if (catalogueAccess(session) !== 'member') return 'Email not confirmed. Confirm it to use GISMATE.';
+  if (status === 'rejected') return 'Member · Student status removed by GISMATE';
+  return verifiedStudent ? 'Member · Verified student' : 'Member · Student verification optional';
 }
 
 export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocument) => void } = {}) {
   const { session, initializing, profile, profileLoading, recoveryMode, error, reloadProfile, finishRecovery } = useAuth();
-  const canEnableDiscovery = catalogueAccess(session) === 'student' && profile?.student_status !== 'rejected';
+  const canEnableDiscovery = catalogueAccess(session) === 'member';
+  const verification = useStudentVerification(session);
   const [signup, setSignup] = useState(false);
   const [forgot, setForgot] = useState(false);
   const [email, setEmail] = useState('');
@@ -231,7 +231,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       <View style={styles.passportAvatar}><Text style={styles.passportInitial}>{profile.display_name.charAt(0).toUpperCase()}</Text></View>
       <View style={styles.passportInfo}>
         <Text style={styles.passportName}>{profile.display_name}</Text>
-        <Text style={styles.passportMeta}>{profile.city} · {studentAccessLabel(session, profile.student_status)}</Text>
+        <Text style={styles.passportMeta}>{profile.city} · {studentAccessLabel(session, profile.student_status, verification.verifiedStudent)}</Text>
         {profile.bio ? <Text style={styles.passportBio}>{profile.bio}</Text> : null}
       </View>
     </View> : null}
@@ -266,10 +266,10 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     </> : <>
       <Text style={styles.description}>{session.user.email}</Text>
       {/* The access line already sits in the profile header once a profile exists. */}
-      {!profile ? <Text style={styles.trust}>{studentAccessLabel(session, null)}</Text> : null}
+      {!profile ? <Text style={styles.trust}>{studentAccessLabel(session, null, verification.verifiedStudent)}</Text> : null}
       {legacyDiscovery ? (
         <View style={styles.banner} testID="legacy-discovery-banner">
-          <Text style={styles.bannerText}>Your profile was set to appear in the student directory before GISMATE asked for your confirmation. It is hidden until you choose.</Text>
+          <Text style={styles.bannerText}>Your profile was set to appear in the directory before GISMATE asked for your confirmation. It is hidden until you choose.</Text>
           <View style={styles.bannerActions}>
             <Pressable accessibilityRole="button" disabled={busy || !canEnableDiscovery} onPress={() => void resolveLegacyDiscovery(true)} style={styles.bannerPrimary}><Text style={styles.bannerPrimaryText}>Show my profile</Text></Pressable>
             <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resolveLegacyDiscovery(false)} style={styles.bannerSecondary}><Text style={styles.bannerSecondaryText}>Keep it private</Text></Pressable>
@@ -284,10 +284,11 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
         <TextInput accessibilityLabel="City" placeholder="Enter your actual city" maxLength={120} value={city} onChangeText={setCity} editable={!busy} style={styles.input} />
         <Text style={styles.label}>Bio (optional)</Text>
         <TextInput accessibilityLabel="Bio" maxLength={600} multiline value={bio} onChangeText={setBio} editable={!busy} style={[styles.input, styles.bio]} />
-        <Pressable accessibilityRole="switch" aria-checked={discoverable} accessibilityState={{ checked: discoverable, disabled: busy || (!canEnableDiscovery && !discoverable) }} accessibilityLabel="Profile discoverable" disabled={busy || (!canEnableDiscovery && !discoverable)} onPress={() => setDiscoverable(v => !v)} style={styles.switchRow}><View style={[styles.switchTrack, discoverable && styles.switchTrackOn]}><View style={[styles.switchThumb, discoverable && styles.switchThumbOn]} /></View><Text style={styles.switchText}>Let signed-in students discover my profile</Text></Pressable>
-        <Text style={styles.description}>{canEnableDiscovery ? 'Your profile is private by default. Only enable discovery if you want signed-in students to see your display name, city and bio. Your email is never shown in the directory.' : 'Your profile remains private. University verification is required to appear in the existing student directory.'}</Text>
+        <Pressable accessibilityRole="switch" aria-checked={discoverable} accessibilityState={{ checked: discoverable, disabled: busy || (!canEnableDiscovery && !discoverable) }} accessibilityLabel="Profile discoverable" disabled={busy || (!canEnableDiscovery && !discoverable)} onPress={() => setDiscoverable(v => !v)} style={styles.switchRow}><View style={[styles.switchTrack, discoverable && styles.switchTrackOn]}><View style={[styles.switchThumb, discoverable && styles.switchThumbOn]} /></View><Text style={styles.switchText}>Let signed-in GISMATE members discover my profile</Text></Pressable>
+        <Text style={styles.description}>{canEnableDiscovery ? 'Your profile is private by default. Turning discovery on lets every signed-in GISMATE member see your display name, city and bio. Your email is never shown in the directory.' : 'Confirm your email address before appearing in the directory.'}</Text>
         {button(profile ? 'Save profile' : 'Create profile', () => void save())}
       </>}
+      {profile ? <UniversityVerification state={verification.state} loading={verification.loading} failed={verification.failed} onChanged={() => void verification.reload()} /> : null}
       <ModerationNotices userId={session.user.id} />
       {isModerator ? <ModerationQueue /> : null}
       {isModerator ? <ActivityReviewQueue /> : null}

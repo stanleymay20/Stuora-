@@ -26,7 +26,7 @@ test('responsive branding and real empty Housing without invented offers', async
 test('styled email login and secure messaging gate expose no fake conversations', async ({ page }) => {
   await backend(page); await page.goto('/');
   await page.getByText('You', { exact: true }).click();
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('welcome.png') });
   await page.getByText('Messages', { exact: true }).first().click();
@@ -93,7 +93,7 @@ test('mobile homepage retains a location-neutral hero and four-up responsive dis
   await expect(page.getByText('Browse by category', { exact: true })).toBeVisible();
   // Signed-out visitors cannot search student listings, so the hero offers sign-in instead.
   await expect(page.getByPlaceholder('Search housing listings…')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Sign in with your GISMA email' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Sign in or join free' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 
@@ -314,26 +314,26 @@ test('user-selected photos replace original category thumbnails and remain bundl
   await expect(page.getByText('No student-posted events found.', { exact: true })).toBeVisible();
 });
 
-test('all Stuora web destinations load from shareable URLs and retain their page identity on refresh', async ({ page }) => {
+test('all GISMATE web destinations load from shareable URLs and retain their page identity on refresh', async ({ page }) => {
   await backend(page);
   for (const [slug, label] of [
     ['housing', 'Housing'], ['marketplace', 'Marketplace'], ['trips', 'Trips'],
     ['jobs', 'Jobs'], ['events', 'Events'], ['people', 'People'],
   ] as const) {
     await page.goto('/?utm_source=testing&stuora=' + slug);
-    await expect(page.getByText('STUORA / ' + label.toUpperCase(), { exact: true })).toBeVisible();
+    await expect(page.getByText('GISMATE / ' + label.toUpperCase(), { exact: true })).toBeVisible();
     await expect.poll(() => new URL(page.url()).searchParams.get('stuora')).toBe(slug);
     await expect.poll(() => new URL(page.url()).searchParams.get('utm_source')).toBe('testing');
     await page.reload();
-    await expect(page.getByText('STUORA / ' + label.toUpperCase(), { exact: true })).toBeVisible();
+    await expect(page.getByText('GISMATE / ' + label.toUpperCase(), { exact: true })).toBeVisible();
   }
   await page.goto('/?stuora=messages');
   await expect(page.getByText('Sign in to use secure messaging', { exact: true })).toBeVisible();
   await page.goto('/?stuora=profile');
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
   for (const slug of ['create-housing', 'create-marketplace'] as const) {
     await page.goto('/?stuora=' + slug);
-    await expect(page.getByText('Create on Stuora', { exact: true })).toBeVisible();
+    await expect(page.getByText('Create on GISMATE', { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: slug === 'create-housing' ? 'Post Housing' : 'Post Marketplace' })).toBeVisible();
   }
 });
@@ -347,13 +347,13 @@ test('browser Back and Forward restore the correct category, without breaking qu
   await page.getByRole('button', { name: 'Browse Events', exact: true }).click();
   await expect.poll(() => new URL(page.url()).searchParams.get('stuora')).toBe('events');
   await page.goBack();
-  await expect(page.getByText('STUORA / TRIPS', { exact: true })).toBeVisible();
+  await expect(page.getByText('GISMATE / TRIPS', { exact: true })).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.get('stuora')).toBe('trips');
   await page.goBack();
   await expect(page.getByText('Browse by category', { exact: true })).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.get('stuora')).toBe(null);
   await page.goForward();
-  await expect(page.getByText('STUORA / TRIPS', { exact: true })).toBeVisible();
+  await expect(page.getByText('GISMATE / TRIPS', { exact: true })).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.get('utm_source')).toBe('partner');
 });
 
@@ -367,10 +367,10 @@ test('desktop and mobile navigation buttons each reach the correct functional de
   await expect(page.getByText('Sign in to use secure messaging', { exact: true })).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.get('stuora')).toBe('messages');
   await page.getByRole('button', { name: isMobile ? 'You' : 'Open your profile', exact: true }).click();
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.get('stuora')).toBe('profile');
   await page.getByRole('button', { name: 'Create listing' }).click();
-  await expect(page.getByText('Create on Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Create on GISMATE', { exact: true })).toBeVisible();
   await expect.poll(() => new URL(page.url()).searchParams.get('stuora')).toBe('create-marketplace');
   await page.getByRole('button', { name: isMobile ? 'Home' : 'Open Home', exact: true }).click();
   await expect(page.getByText('Browse by category', { exact: true })).toBeVisible();
@@ -389,7 +389,7 @@ test('switching Explore categories restores the top of the new category rather t
   await scroll.evaluate(node => { node.scrollTop = 400; });
   await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(30);
   await page.getByRole('button', { name: 'Browse Marketplace', exact: true }).click();
-  await expect(page.getByText('STUORA / MARKETPLACE', { exact: true })).toBeVisible();
+  await expect(page.getByText('GISMATE / MARKETPLACE', { exact: true })).toBeVisible();
   await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBe(0);
 });
 
@@ -426,7 +426,7 @@ test('wide desktop homepage uses the available canvas without hiding controls be
   expect(bounds!.width).toBeGreaterThan(1250);
   expect(bounds!.x).toBeGreaterThan(24);
   expect(bounds!.x + bounds!.width).toBeLessThan(1576);
-  const launcher = page.getByRole('button', { name: 'Open Stuora Bot' });
+  const launcher = page.getByRole('button', { name: 'Open GISMATE Bot' });
   const botBounds = await launcher.boundingBox();
   expect(botBounds).not.toBeNull();
   expect(botBounds!.x).toBeGreaterThan(bounds!.x + bounds!.width - 150);
@@ -455,10 +455,10 @@ test('professor three-section discovery keeps all seven categories in clear spac
 
   // Every category retains its existing route and the category-specific content.
   await campus.getByRole('button', { name: 'Browse Events' }).click();
-  await expect(page.getByText('STUORA / EVENTS', { exact: true })).toBeVisible();
+  await expect(page.getByText('GISMATE / EVENTS', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open Life section' })).toBeVisible();
   await page.getByRole('button', { name: 'Open Business section' }).click();
-  await expect(page.getByText('STUORA / MARKETPLACE', { exact: true })).toBeVisible();
+  await expect(page.getByText('GISMATE / MARKETPLACE', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open Uni section' }).click();
-  await expect(page.getByText('STUORA / GROUPS', { exact: true })).toBeVisible();
+  await expect(page.getByText('GISMATE / GROUPS', { exact: true })).toBeVisible();
 });

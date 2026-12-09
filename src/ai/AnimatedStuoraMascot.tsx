@@ -3,7 +3,7 @@ import { Animated, Platform, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, Ellipse, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 /**
- * Stuora Bot's complete, transparent, vector character rig. Nothing is cropped
+ * GISMATE Bot's complete, transparent, vector character rig. Nothing is cropped
  * or read from a flattened mascot photo. The face blinks independently of the
  * hovering chassis; the greeting arm and ground shadow have separate motion.
  *

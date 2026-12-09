@@ -1,9 +1,9 @@
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page } from '@playwright/test';
 const userId = '00000000-0000-0000-0000-000000000001';
-export function session(email = 'alice@gisma-student.com', id = userId) {
+export function session(email = 'alice@gisma-student.com', id = userId, confirmed = true) {
   const now = Math.floor(Date.now() / 1000);
-  const user = { id, email, aud: 'authenticated', app_metadata: { provider: 'email' }, user_metadata: {}, created_at: new Date().toISOString(), email_confirmed_at: new Date().toISOString() };
+  const user = { id, email, aud: 'authenticated', app_metadata: { provider: 'email' }, user_metadata: {}, created_at: new Date().toISOString(), email_confirmed_at: confirmed ? new Date().toISOString() : null };
   const jwt = [Buffer.from('{"alg":"HS256"}').toString('base64url'), Buffer.from(JSON.stringify({ sub: id, exp: now + 3600, iat: now, role: 'authenticated' })).toString('base64url'), 'test-signature'].join('.');
   return { access_token: jwt, refresh_token: 'test-refresh-token', token_type: 'bearer', expires_in: 3600, expires_at: now + 3600, user };
 }
@@ -50,6 +50,8 @@ export async function backend(page: Page, failProfile = false, resendStatus = 20
     }
     if (url.pathname.endsWith('/logout')) return route.fulfill({ status: 204 });
     if (url.pathname.endsWith('/rpc/am_i_moderator')) return route.fulfill({ json: false });
+    // The default fixture user has a GISMA login address, which the server counts as verified.
+    if (url.pathname.endsWith('/rpc/my_student_verification')) return route.fulfill({ json: { verified_student: true, via_login_email: true, affiliations: [], pending_requests: [] } });
     if (url.pathname.endsWith('/moderation_notices')) return route.fulfill({ json: [] });
     if (url.pathname.endsWith('/rpc/set_profile_discovery')) {
       writes++;
@@ -86,7 +88,7 @@ export async function backend(page: Page, failProfile = false, resendStatus = 20
 export async function account(page: Page) {
   await page.goto('/');
   await page.getByText('You', { exact: true }).click();
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
 }
 export async function signin(page: Page, password = 'correct-password') {
   await page.getByLabel('Email', { exact: true }).fill('alice@gisma-student.com');
@@ -98,8 +100,8 @@ export async function signin(page: Page, password = 'correct-password') {
  * students. Start the page with a stored, confirmed student session (the same
  * shape supabase-js persists), so browsing tests exercise the student view.
  */
-export async function asStudent(page: Page, email = 'alice@gisma-student.com', id?: string) {
-  const stored = session(email, id);
+export async function asStudent(page: Page, email = 'alice@gisma-student.com', id?: string, confirmed = true) {
+  const stored = session(email, id, confirmed);
   await page.addInitScript(value => {
     localStorage.setItem('sb-stuora-test-auth-token', value);
   }, JSON.stringify(stored));

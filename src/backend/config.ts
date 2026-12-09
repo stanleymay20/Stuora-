@@ -9,7 +9,7 @@ export type BackendEnvironment = {
   webOriginAlias?: string;
 };
 
-function fail(message: string): never { throw new Error(`Stuora configuration: ${message}`); }
+function fail(message: string): never { throw new Error(`GISMATE configuration: ${message}`); }
 function origin(value: string, label: string): URL {
   let parsed: URL;
   try { parsed = new URL(value); } catch { return fail(`${label} must be a valid origin.`); }
@@ -25,7 +25,7 @@ export function validateBackendConfig(input: BackendEnvironment, currentWebOrigi
   const backend = origin(url, 'Backend URL');
   if (!/^sb_publishable_[A-Za-z0-9_-]+$/.test(key)) fail('only publishable keys are permitted.');
   if (mode === 'production') {
-    if (url !== productionBackendUrl) fail('production must use the controlled Stuora project.');
+    if (url !== productionBackendUrl) fail('production must use the controlled GISMATE project.');
   } else if (url === productionBackendUrl) fail('nonproduction environments cannot use the production project.');
   if (mode === 'test') {
     if (url !== testBackendUrl || key !== 'sb_publishable_test_fixture') fail('tests must use the reserved mock backend.');

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { asStudent, backend } from './account-fixtures';
 
-// Stuora moderators approve or reject student Jobs, Trips and Events before
+// GISMATE moderators approve or reject student Jobs, Trips and Events before
 // publication. The server enforces it; this checks the moderator screen sends
 // exactly one reviewed decision with a reason, and students never see it.
 const pending = [{

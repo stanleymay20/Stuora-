@@ -75,7 +75,7 @@ export default function PeopleDirectory({ search: searchInput, onAccount }: { se
         <View style={styles.detailText}>
           <Text style={styles.detailName}>{selected.display_name}</Text>
           <Text style={styles.city}>{selected.city}</Text>
-          <Text style={styles.consentNote}>Shared publicly with signed-in Stuora members</Text>
+          <Text style={styles.consentNote}>Shared publicly with signed-in GISMATE members</Text>
         </View>
       </View>
       <Text style={styles.subheading}>About</Text>
@@ -103,7 +103,7 @@ export default function PeopleDirectory({ search: searchInput, onAccount }: { se
         {button('Retry people', () => setRevision(v => v + 1))}
       </View> : <>
         <View style={styles.actions}>{button('Refresh people', () => setRevision(v => v + 1))}</View>
-        {!people.length ? <View style={styles.empty}><EditorialImage kind="People" style={styles.emptyPhoto} label="Editorial artwork for Stuora student community; not real public profile data" /><Text style={styles.subheading}>No discoverable profiles found.</Text>
+        {!people.length ? <View style={styles.empty}><EditorialImage kind="People" style={styles.emptyPhoto} label="Editorial artwork for GISMATE student community; not real public profile data" /><Text style={styles.subheading}>No discoverable profiles found.</Text>
           <Text style={styles.muted}>Try another name or city. Private profiles are never shown.</Text>
         </View> : <View style={styles.grid}>
           {people.map(person => <Pressable key={person.id} accessibilityRole="button" accessibilityLabel={`View ${person.display_name} profile`} onPress={() => setSelected(person)} style={[styles.person, width >= 960 && styles.personDesktop]}>

@@ -12,7 +12,7 @@ const base = {
   EXPO_PUBLIC_STUORA_WEB_ORIGIN: 'https://older-preview.example.com',
 };
 
-test('derives exact immutable deployment origin for Stuora staging only', () => {
+test('derives exact immutable deployment origin for GISMATE staging only', () => {
   const approved = derivePreviewWebOrigin(base);
   assert.equal(approved, 'https://' + base.VERCEL_URL);
   assert.equal(validateBackendConfig({

@@ -2,7 +2,7 @@ import React, { useId } from 'react';
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg';
 
 /**
- * A lightweight, decorative, original Stuora illustration. Runs natively on
+ * A lightweight, decorative, original GISMATE illustration. Runs natively on
  * Expo Web, iOS, and Android without external image hosts or fake listing data.
  * Photographic category banner candidates are maintained separately until
  * static asset ingestion is verified in the existing repository.

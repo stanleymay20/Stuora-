@@ -3,7 +3,7 @@
  * can deliver unrelated or attacker-created Linking events to an application;
  * never hand their contents to a session manager.
  *
- * Gen-3 audit (login CSRF): Stuora uses the PKCE flow only. A callback carries
+ * Gen-3 audit (login CSRF): GISMATE uses the PKCE flow only. A callback carries
  * a one-time `code` that Supabase Auth exchanges together with the code
  * verifier stored on THIS device when the email was requested. A link created
  * by someone else (or an implicit-flow URL carrying ready-made access and

@@ -110,7 +110,7 @@ for (const category of ['Housing', 'Marketplace']) for (const closure of ['archi
     await page.getByLabel('Listing city').fill('Aachen');
     await page.getByLabel(category === 'Housing' ? 'Monthly rent (EUR)' : 'Price (EUR)').fill(category === 'Housing' ? '650.25' : '0');
     await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
-    await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while Stuora completes secure processing.')).toBeVisible();
+    await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.')).toBeVisible();
     await expect(page.getByRole('button', { name: /^Add photo/ })).toHaveCount(0);
     expect(data.rows[0].price_cents).toBe(category === 'Housing' ? 65025 : 0);
     const secondContext = await browser.newContext(); const second = await secondContext.newPage();
@@ -131,7 +131,7 @@ for (const category of ['Housing', 'Marketplace']) for (const closure of ['archi
     await page.getByRole('button', { name: 'Edit listing', exact: true }).click();
     await page.getByLabel('Listing title').fill(`${category} edited`);
     await page.getByRole('button', { name: 'Save listing changes' }).click();
-    await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while Stuora completes secure processing.')).toBeVisible();
+    await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.')).toBeVisible();
     await expect(page.getByText(`${category} edited`, { exact: true })).toBeVisible();
     const action = closure === 'archive' ? 'Archive listing' : category === 'Housing' ? 'Mark room as taken' : 'Mark as sold';
     const confirm = closure === 'archive' ? 'Confirm archive' : category === 'Housing' ? 'Confirm room taken' : 'Confirm sold';
@@ -156,7 +156,7 @@ for (const category of ['Housing', 'Marketplace']) for (const closure of ['archi
   });
 }
 
-test('Stuora paused-photo release blocks direct Storage uploading for owners and visitors', async ({page,browser}) => {
+test('GISMATE paused-photo release blocks direct Storage uploading for owners and visitors', async ({page,browser}) => {
   const data=api(); await data.install(page); await account(page); await signin(page);
   await page.getByRole('button',{name:'Create listing',exact:true}).click();
   await page.getByRole('button',{name:'Post Marketplace',exact:true}).click();
@@ -164,9 +164,9 @@ test('Stuora paused-photo release blocks direct Storage uploading for owners and
   await page.getByLabel('Listing city').fill('Aachen');
   await page.getByLabel('Price (EUR)').fill('25');
   await page.getByRole('button',{name:'Publish listing',exact:true}).click();
-  await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while Stuora completes secure processing.')).toBeVisible();
+  await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.')).toBeVisible();
   await expect(page.getByRole('button',{name:/^Add photo/})).toHaveCount(0);
-  await expect(page.getByText('Photo uploads are temporarily paused while Stuora completes secure processing.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Photo uploads are temporarily paused while GISMATE completes secure processing.', { exact: true })).toBeVisible();
   expect(data.uploadedPhotos).toHaveLength(0);
   await page.reload(); await explore(page,'Marketplace');
   await page.getByRole('button',{name:'My listings',exact:true}).click();
@@ -202,7 +202,7 @@ test('anonymous posting gate, listing read failure, validation and save retry pr
   await expect(page.getByText(/Could not save. Your input is preserved./)).toBeVisible();
   await expect(page.getByLabel('Listing title')).toHaveValue('Desk from Alice');
   await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
-  await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while Stuora completes secure processing.')).toBeVisible();
+  await expect(page.getByText('Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.')).toBeVisible();
   await explore(page, 'Marketplace');
   await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeEnabled();
   data.fail('listings'); await page.getByRole('button', { name: 'Refresh listings' }).click();

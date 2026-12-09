@@ -17,7 +17,7 @@ test('classifies unusable email-link callbacks without trusting provider text', 
   for (const kind of ['code', 'expired', 'error']) assert.doesNotMatch(m.authCallbackMessage(kind), /<|script/);
 });
 
-test('strips callback parameters but keeps the Stuora route', () => {
+test('strips callback parameters but keeps the GISMATE route', () => {
   assert.equal(m.stripAuthCallbackParams(base + '?stuora=profile&code=abc'), '/?stuora=profile');
   assert.equal(m.stripAuthCallbackParams(base + '?error=x&error_code=otp_expired&error_description=y'), '/');
   assert.equal(m.stripAuthCallbackParams(base + '#error=access_denied&error_code=otp_expired'), '/');

@@ -16,7 +16,7 @@ function RootContent() {
       <SafeAreaView style={styles.root}>
       <ScrollView contentContainerStyle={styles.recovery} keyboardShouldPersistTaps="handled">
         <View style={styles.recoveryCard}><AccountPanel /></View>
-        {recoveryComplete && !session && <Pressable accessibilityRole="button" style={styles.bannerClose} onPress={dismissRecovery}><Text style={styles.bannerCloseText}>Continue to Stuora</Text></Pressable>}
+        {recoveryComplete && !session && <Pressable accessibilityRole="button" style={styles.bannerClose} onPress={dismissRecovery}><Text style={styles.bannerCloseText}>Continue to GISMATE</Text></Pressable>}
       </ScrollView>
       </SafeAreaView>
     );

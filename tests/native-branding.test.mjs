@@ -4,7 +4,7 @@ import {readFileSync,statSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
 const {generate}=require('../scripts/generate-stuora-native-icons.cjs');
-test('native branding generated from approved Stuora vector with correct PNG dimensions',()=>{
+test('native branding generated from approved GISMATE vector with correct PNG dimensions',()=>{
  const paths=generate();
  assert.equal(paths.length,3);
  for(const p of paths){
@@ -18,7 +18,7 @@ test('native branding generated from approved Stuora vector with correct PNG dim
  assert.equal(readFileSync(paths[1])[25],6); // transparent adaptive PNG
  assert.equal(readFileSync(paths[2])[25],6); // transparent splash PNG
 });
-test('Expo config points iOS and Android to Stuora icon assets',()=>{
+test('Expo config points iOS and Android to GISMATE icon assets',()=>{
  const app=JSON.parse(readFileSync('app.json','utf8')).expo;
  assert.equal(app.icon,'./assets/generated-stuora/icon.png');
  assert.equal(app.ios.icon,app.icon);
@@ -27,7 +27,7 @@ test('Expo config points iOS and Android to Stuora icon assets',()=>{
  assert.match(readFileSync('app.config.js','utf8'),/generate\(\)/);
 });
 
-test('Stuora native splash is configured with SDK-matched plugin and current icon',()=>{
+test('GISMATE native splash is configured with SDK-matched plugin and current icon',()=>{
  const app=JSON.parse(readFileSync('app.json','utf8')).expo;
  const pkg=JSON.parse(readFileSync('package.json','utf8'));
  const lock=JSON.parse(readFileSync('package-lock.json','utf8'));

@@ -8,7 +8,7 @@ export default class ErrorBoundary extends React.Component<{ children: React.Rea
   static getDerivedStateFromError(): State { return { failed: true }; }
   componentDidCatch(error: unknown) {
     // Log the error type only; component state may contain private messages.
-    console.error('Stuora render failure', error instanceof Error ? error.name : 'unknown');
+    console.error('GISMATE render failure', error instanceof Error ? error.name : 'unknown');
   }
   private reload = () => {
     if (Platform.OS === 'web' && typeof window !== 'undefined') {
@@ -22,8 +22,8 @@ export default class ErrorBoundary extends React.Component<{ children: React.Rea
     return (
       <View style={styles.wrap} accessibilityRole="alert">
         <Text style={styles.title}>Something went wrong</Text>
-        <Text style={styles.body}>Stuora hit an unexpected problem. Your data is safe. Reload to continue.</Text>
-        <Pressable accessibilityRole="button" onPress={this.reload} style={styles.button}><Text style={styles.buttonText}>Reload Stuora</Text></Pressable>
+        <Text style={styles.body}>GISMATE hit an unexpected problem. Your data is safe. Reload to continue.</Text>
+        <Pressable accessibilityRole="button" onPress={this.reload} style={styles.button}><Text style={styles.buttonText}>Reload GISMATE</Text></Pressable>
       </View>
     );
   }

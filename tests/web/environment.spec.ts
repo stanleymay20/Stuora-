@@ -13,7 +13,7 @@ test('account flow uses mock backend and never contacts production', async ({ pa
   await backend(page);
   await account(page);
   await signin(page);
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
   expect(backendRequests.some(url => new URL(url).pathname.endsWith('/token'))).toBe(true);
   expect(productionRequests).toEqual([]);
 });

@@ -63,6 +63,6 @@ export function assertLegalReady(mode: string | undefined, env: OperatorEnvironm
     ...(config.legalReviewed ? [] : [LEGAL_REVIEW_FLAG + '=confirmed']),
   ];
   if (config.placeholder || missing.length) {
-    throw new Error(`Stuora configuration: production requires completed legal pages. Missing or placeholder: ${missing.join(', ') || 'contact email format'}.`);
+    throw new Error(`GISMATE configuration: production requires completed legal pages. Missing or placeholder: ${missing.join(', ') || 'contact email format'}.`);
   }
 }

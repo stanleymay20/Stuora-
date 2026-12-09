@@ -56,5 +56,5 @@ export async function saveSharedGroupFile(
     if (target.exists) target.delete();
     throw new Error('Could not save the file to this iPhone.');
   }
-  return 'Saved to Files → On My iPhone → Stuora → Shared files.';
+  return 'Saved to Files → On My iPhone → GISMATE → Shared files.';
 }

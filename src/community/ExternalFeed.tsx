@@ -15,7 +15,7 @@ export default function ExternalFeed({ kind, city, search, refreshKey = 0 }: { k
   return (
     <View style={styles.panel} testID={`external-${kind}`}>
       <Text accessibilityRole="header" style={styles.title}>More {kind} from external sources</Text>
-      <Text style={styles.muted}>These come from the providers named on each entry, not from Stuora students. Opening one takes you to the provider’s site.</Text>
+      <Text style={styles.muted}>These come from the providers named on each entry, not from GISMATE students. Opening one takes you to the provider’s site.</Text>
       {!session ? <Text style={styles.muted}>Sign in to see external {kind}.</Text>
         : !isPlausibleCity(cityName) ? <Text style={styles.muted}>Choose a city using the filter above to see external {kind}.</Text>
         : <ExternalFeedRequest key={JSON.stringify([session.user.id, kind, cityName, query])} kind={kind} city={cityName} query={query} refreshKey={refreshKey} />}
@@ -54,7 +54,7 @@ function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind
   return (
     <>
       {state.phase === 'loading' ? <ActivityIndicator accessibilityLabel={`Loading external ${kind}`} /> : null}
-      {state.phase === 'disabled' ? <Text style={styles.muted}>External {kind} aren’t enabled yet. Stuora listings are separate.</Text> : null}
+      {state.phase === 'disabled' ? <Text style={styles.muted}>External {kind} aren’t enabled yet. GISMATE listings are separate.</Text> : null}
       {state.phase === 'error' ? <Text accessibilityRole="alert" style={styles.error}>{state.message}</Text> : null}
       {outcome === 'unavailable' ? <Text accessibilityRole="alert" style={styles.error}>External {kind} couldn’t be checked. Try again shortly.</Text> : null}
       {outcome === 'partial' ? <Text accessibilityRole="alert" style={styles.error}>Some external sources are unavailable. Results may be incomplete.</Text> : null}

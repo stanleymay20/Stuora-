@@ -67,7 +67,7 @@ test('signed-in student can start and persist a listing conversation', async ({ 
   await page.getByLabel('Email', { exact: true }).fill('alice@gisma-student.com');
   await page.getByLabel('Password', { exact: true }).fill('correct-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
 
   await page.getByText('Home', { exact: true }).first().click();
   await expect(page.getByRole('button', { name: 'View Room near campus' }).first()).toBeVisible();
@@ -112,7 +112,7 @@ test('Messages show newest entries first and load older history without losing n
   await page.getByLabel('Email', { exact: true }).fill('alice@gisma-student.com');
   await page.getByLabel('Password', { exact: true }).fill('correct-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
   await page.getByText('Home', { exact: true }).first().click();
   await page.getByRole('button', { name: 'View Room near campus' }).first().click();
   await page.getByRole('button', { name: 'Message owner' }).click();
@@ -142,7 +142,7 @@ test('private inbox clears an unsent draft on thread switch and does not mislabe
   await page.getByLabel('Email', { exact: true }).fill('alice@gisma-student.com');
   await page.getByLabel('Password', { exact: true }).fill('correct-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
   await page.goto('/?stuora=messages');
   await openThread(page, 'Listing: Room near campus');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Draft for one recipient only');
@@ -181,7 +181,7 @@ test('a delayed send completion never clears a newly selected conversation draft
   await page.getByLabel('Email', { exact: true }).fill('alice@gisma-student.com');
   await page.getByLabel('Password', { exact: true }).fill('correct-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
   await page.goto('/?stuora=messages');
   await openThread(page, 'Listing: Room near campus');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Message sent to the first listing');

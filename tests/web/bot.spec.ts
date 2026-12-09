@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { backend, asStudent } from './account-fixtures';
 
-test('Stuora Bot finds real affordable rooms with backend filters and opens Housing', async ({ page }) => {
+test('GISMATE Bot finds real affordable rooms with backend filters and opens Housing', async ({ page }) => {
   await asStudent(page);
   await backend(page);
   const calls: { kind: string | null; city: string | null; price: string | null; select: string | null }[] = [];
@@ -17,13 +17,13 @@ test('Stuora Bot finds real affordable rooms with backend filters and opens Hous
     }] });
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
+  await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
   await expect(page.getByText('Search beta · Read-only')).toBeVisible();
   // The floating launcher is hidden behind the open modal; only the Bot header mascot remains.
   await expect(page.locator('img[src*="stuora-bot"]')).toHaveCount(1);
-  await expect(page.getByRole('button', { name: 'Open Stuora Bot' })).toHaveCount(0);
-  await page.getByRole('textbox', { name: 'Ask Stuora Bot' }).fill('Find rooms in Berlin under €650');
-  await page.getByRole('button', { name: 'Ask Stuora Bot' }).click();
+  await expect(page.getByRole('button', { name: 'Open GISMATE Bot' })).toHaveCount(0);
+  await page.getByRole('textbox', { name: 'Ask GISMATE Bot' }).fill('Find rooms in Berlin under €650');
+  await page.getByRole('button', { name: 'Ask GISMATE Bot' }).click();
   await expect(page.getByRole('dialog').getByText('Student room near campus', { exact: true })).toBeVisible();
   await expect(page.getByText('Berlin · 590,00', { exact: false })).toBeVisible();
   expect(calls.some(x => x.kind === 'eq.housing' && x.city === 'ilike.%Berlin%' && x.price === 'lte.65000')).toBe(true);
@@ -36,21 +36,21 @@ test('Stuora Bot finds real affordable rooms with backend filters and opens Hous
   await expect.poll(() => new URL(page.url()).searchParams.get('stuora')).toBe('housing');
 });
 
-test('Stuora Bot never fabricates jobs or implies a real generative model is active', async ({ page }) => {
+test('GISMATE Bot never fabricates jobs or implies a real generative model is active', async ({ page }) => {
   await asStudent(page);
   await backend(page);
   await page.route('**/rest/v1/listings?*', async route => route.fulfill({ json: [] }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
+  await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
   await page.getByRole('button', { name: 'Working-student jobs' }).click();
   await expect(page.getByText(/No matching jobs were returned/)).toBeVisible();
   await expect(page.getByText(/It does not use generative AI,/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Explore Jobs' })).toBeVisible();
-  await page.getByRole('button', { name: 'Close Stuora Bot' }).click();
-  await expect(page.getByRole('button', { name: 'Open Stuora Bot' })).toBeVisible();
+  await page.getByRole('button', { name: 'Close GISMATE Bot' }).click();
+  await expect(page.getByRole('button', { name: 'Open GISMATE Bot' })).toBeVisible();
 });
 
-test('Stuora Bot searches only public group metadata, not member messages', async ({ page }) => {
+test('GISMATE Bot searches only public group metadata, not member messages', async ({ page }) => {
   await asStudent(page);
   await backend(page);
   const searched: string[] = [];
@@ -64,9 +64,9 @@ test('Stuora Bot searches only public group metadata, not member messages', asyn
     await route.fulfill({ json: [{ id: 'g-1', name: 'Potsdam Study Circle', city: 'Potsdam', topic: 'Study', description: 'Weekly sessions' }] });
   });
   await page.goto('/?stuora=groups');
-  await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
-  await page.getByRole('textbox', { name: 'Ask Stuora Bot' }).fill('Study groups in Potsdam');
-  await page.getByRole('button', { name: 'Ask Stuora Bot' }).click();
+  await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
+  await page.getByRole('textbox', { name: 'Ask GISMATE Bot' }).fill('Study groups in Potsdam');
+  await page.getByRole('button', { name: 'Ask GISMATE Bot' }).click();
   await expect(page.getByText('Potsdam Study Circle', { exact: true })).toBeVisible();
   expect(searched.length).toBeGreaterThan(0);
   await expect(page.getByText('Study · Potsdam · Weekly sessions')).toBeVisible();
@@ -74,7 +74,7 @@ test('Stuora Bot searches only public group metadata, not member messages', asyn
   await expect.poll(() => new URL(page.url()).searchParams.get('stuora')).toBe('groups');
 });
 
-test('Stuora Bot interprets German and international thousands separators as euros, not cents', async ({ page }) => {
+test('GISMATE Bot interprets German and international thousands separators as euros, not cents', async ({ page }) => {
   await asStudent(page);
   await backend(page);
   const filtered: string[] = [];
@@ -86,14 +86,14 @@ test('Stuora Bot interprets German and international thousands separators as eur
     await route.fulfill({ json: [] });
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
+  await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
   for (const [request, expected] of [
     ['Find housing in Berlin under €1.200,50', 'lte.120050'],
     ['Find housing in Berlin under €1,200', 'lte.120000'],
     ['Find housing in Berlin under €650,50', 'lte.65050'],
   ] as const) {
-    const composer = page.getByRole('textbox', { name: 'Ask Stuora Bot' });
-    const send = page.getByRole('button', { name: 'Ask Stuora Bot' });
+    const composer = page.getByRole('textbox', { name: 'Ask GISMATE Bot' });
+    const send = page.getByRole('button', { name: 'Ask GISMATE Bot' });
     // Backend interception fires BEFORE the UI receives the async response.
     // Wait for a complete rendered reply before launching the next search;
     // clicking while busy is intentionally blocked to prevent duplicate queries.
@@ -108,7 +108,7 @@ test('Stuora Bot interprets German and international thousands separators as eur
   }
 });
 
-test('Stuora Bot blocks duplicate requests while an async search is pending and restores input when finished', async ({ page }) => {
+test('GISMATE Bot blocks duplicate requests while an async search is pending and restores input when finished', async ({ page }) => {
   await asStudent(page);
   await backend(page);
   let begin!: () => void;
@@ -126,9 +126,9 @@ test('Stuora Bot blocks duplicate requests while an async search is pending and 
     await route.fulfill({ json: [] }).catch(() => {});
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
-  const input = page.getByRole('textbox', { name: 'Ask Stuora Bot' });
-  const send = page.getByRole('button', { name: 'Ask Stuora Bot' });
+  await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
+  const input = page.getByRole('textbox', { name: 'Ask GISMATE Bot' });
+  const send = page.getByRole('button', { name: 'Ask GISMATE Bot' });
   const question = 'Housing in Potsdam under €600';
   await input.fill(question);
   await send.click();
@@ -145,10 +145,10 @@ test('Stuora Bot blocks duplicate requests while an async search is pending and 
   expect(requests).toBe(1);
 });
 
-test('floating Stuora Bot launcher stays above navigation, opens read-only search, and clears form space', async ({ page }) => {
+test('floating GISMATE Bot launcher stays above navigation, opens read-only search, and clears form space', async ({ page }) => {
   await backend(page);
   await page.goto('/');
-  const launcher = page.getByRole('button', { name: 'Open Stuora Bot' });
+  const launcher = page.getByRole('button', { name: 'Open GISMATE Bot' });
   await expect(launcher).toHaveCount(1);
   await expect(launcher).toBeVisible();
   if (test.info().project.name === 'mobile-web') {
@@ -179,7 +179,7 @@ test('floating Stuora Bot launcher stays above navigation, opens read-only searc
   await launcher.click();
   await expect(page.getByText('Search beta · Read-only')).toBeVisible();
   await expect(launcher).toHaveCount(0);
-  await page.getByRole('button', { name: 'Close Stuora Bot' }).click();
+  await page.getByRole('button', { name: 'Close GISMATE Bot' }).click();
   await expect(launcher).toBeVisible();
 
   // Do not overlay compose controls, publish actions or private account inputs.
@@ -194,10 +194,10 @@ test('floating Stuora Bot launcher stays above navigation, opens read-only searc
 });
 
 
-test('Stuora Bot 2.0 renders a full transparent vector character without a cropped photo', async ({ page }) => {
+test('GISMATE Bot 2.0 renders a full transparent vector character without a cropped photo', async ({ page }) => {
   await backend(page);
   await page.goto('/');
-  const launcher = page.getByRole('button', { name: 'Open Stuora Bot' });
+  const launcher = page.getByRole('button', { name: 'Open GISMATE Bot' });
   const rig = page.getByTestId('stuora-mascot-rig');
   await expect(launcher).toBeVisible();
   await expect(rig).toBeVisible();
@@ -219,7 +219,7 @@ test('Stuora Bot 2.0 renders a full transparent vector character without a cropp
   await expect(page.getByText('Search beta · Read-only')).toBeVisible();
 });
 
-test('Stuora Bot 2.0 blinks independently of hover motion when animations are enabled', async ({ page }) => {
+test('GISMATE Bot 2.0 blinks independently of hover motion when animations are enabled', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await backend(page);
   await page.goto('/');
@@ -233,14 +233,14 @@ test('Stuora Bot 2.0 blinks independently of hover motion when animations are en
     if (transform === 'none') return false;
     return new DOMMatrixReadOnly(transform).m22 < 0.6;
   }, undefined, { timeout: 10000, polling: 'raf' });
-  await expect(page.getByRole('button', { name: 'Open Stuora Bot' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open GISMATE Bot' })).toBeVisible();
 });
 
 
 test('desktop assistant is a bounded side panel; mobile remains a full-screen modal', async ({ page }) => {
   await backend(page);
   await page.goto('/');
-  await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
+  await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
   const panel = page.getByTestId('stuora-bot-panel');
   await expect(panel).toBeVisible();
   await expect(page.getByText('Search beta · Read-only')).toBeVisible();
@@ -255,9 +255,9 @@ test('desktop assistant is a bounded side panel; mobile remains a full-screen mo
   } else {
     expect(bounds!.width).toBeGreaterThanOrEqual(viewport!.width - 2);
     await expect(page.getByRole('button', { name: 'Dismiss assistant backdrop' })).toHaveCount(0);
-    await page.getByRole('button', { name: 'Close Stuora Bot' }).click();
+    await page.getByRole('button', { name: 'Close GISMATE Bot' }).click();
   }
-  await expect(page.getByRole('button', { name: 'Open Stuora Bot' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open GISMATE Bot' })).toBeVisible();
 });
 
 test('selected student city drives grounded Bot results and no Berlin fallback', async ({ page }) => {
@@ -279,24 +279,24 @@ test('selected student city drives grounded Bot results and no Berlin fallback',
   await page.getByRole('textbox', { name: 'Student city name' }).fill('Aachen');
   await page.getByRole('button', { name: 'Save student city' }).click();
   await expect(location).toContainText('Aachen');
-  await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
+  await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
   await page.getByRole('button', { name: 'Study groups in Aachen' }).click();
   await expect.poll(() => botCities).toContain('ilike.%Aachen%');
-  await page.getByRole('button', { name: 'Close Stuora Bot' }).click();
+  await page.getByRole('button', { name: 'Close GISMATE Bot' }).click();
   await page.reload();
   await expect(location).toContainText('Aachen');
   await location.click();
   await page.getByRole('button', { name: 'Show all cities' }).click();
   await expect(location).toContainText('All cities');
-  await page.getByRole('button', { name: 'Open Stuora Bot' }).click();
+  await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
   await page.getByRole('button', { name: 'Study groups' }).click();
   await expect.poll(() => botCities).toContain('');
 });
 
-test('small full-body Stuora mascot keeps blinking and click affordance', async ({ page }) => {
+test('small full-body GISMATE mascot keeps blinking and click affordance', async ({ page }) => {
   await backend(page);
   await page.goto('/');
-  const launcher = page.getByRole('button', { name: 'Open Stuora Bot' });
+  const launcher = page.getByRole('button', { name: 'Open GISMATE Bot' });
   const box = await launcher.boundingBox();
   expect(box).not.toBeNull();
   expect(box!.width).toBeLessThanOrEqual(110);

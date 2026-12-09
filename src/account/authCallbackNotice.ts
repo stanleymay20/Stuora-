@@ -24,7 +24,7 @@ export function classifyAuthCallback(href: string | null | undefined): AuthCallb
 
 export function authCallbackMessage(kind: AuthCallbackKind): string {
   switch (kind) {
-    case 'code': return 'This link was opened in a different browser than the one you used on Stuora. If you were confirming your email, it is confirmed: sign in below. For a password reset, request a new link and open it in this browser.';
+    case 'code': return 'This link was opened in a different browser than the one you used on GISMATE. If you were confirming your email, it is confirmed: sign in below. For a password reset, request a new link and open it in this browser.';
     case 'expired': return 'This link has expired or was already used. Sign in, or request a new link.';
     default: return 'This sign-in link could not be used. Sign in, or request a new link.';
   }

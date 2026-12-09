@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {CORE,OPTIONAL,STAGING_REF,preparePatch,report,applyStaging} from '../scripts/stuora-auth-branding.mjs';
-test('Stuora hosted Auth dry-run includes only six core templates, not unrelated settings',()=>{
+test('GISMATE hosted Auth dry-run includes only six core templates, not unrelated settings',()=>{
  assert.equal(STAGING_REF,'uptjcspizukpjcoayhtn');
  assert.equal(CORE.length,6);assert.equal(OPTIONAL.length,7);
  const p=preparePatch();
@@ -10,8 +10,8 @@ test('Stuora hosted Auth dry-run includes only six core templates, not unrelated
  assert.equal(report(p).fields.length,12);
  assert.ok(!Object.keys(p).some(k=>k.includes('smtp')||k.includes('redirect')||k.includes('enabled')));
  for(const key of CORE){
-   assert.match(p['mailer_subjects_'+key],/^Stuora \|/);
-   assert.match(p['mailer_templates_'+key+'_content'],/>Stuora</);
+   assert.match(p['mailer_subjects_'+key],/^GISMATE \|/);
+   assert.match(p['mailer_templates_'+key+'_content'],/>GISMATE</);
  }
 });
 test('No management token or explicit approval means no API request',async()=>{
@@ -59,7 +59,7 @@ test('Installer performs a tightly scoped staging PATCH after a complete backup 
    else process.env.STUORA_AUTH_BRANDING_APPROVAL=old;
  }
 });
-test('Already-installed Stuora templates produce zero changes',async()=>{
+test('Already-installed GISMATE templates produce zero changes',async()=>{
  const patch=preparePatch();
  let calls=0,patches=0;
  const old=process.env.STUORA_AUTH_BRANDING_APPROVAL;

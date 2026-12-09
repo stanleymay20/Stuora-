@@ -443,7 +443,7 @@ test('[rollback target] GISMA-only signup hook accepts only exact @gisma-student
   await db.close();
 });
 
-test('Activity review: Jobs, Trips and Events publish only after a Stuora moderator approves them', async () => {
+test('Activity review: Jobs, Trips and Events publish only after a GISMATE moderator approves them', async () => {
   const { db } = await harness(); await seed(db);
   const { as, deny } = actors(db);
   await db.exec(`insert into public.moderators(user_id) values ('${M}')`);
@@ -459,11 +459,11 @@ test('Activity review: Jobs, Trips and Events publish only after a Stuora modera
   assert.equal(await visible(null, `select id from public.listings where id='${ev}'`), 0);
   assert.equal(await visible(B, `select listing_id from public.event_details where listing_id='${ev}'`), 0, 'details follow the post');
   // Nobody can act on it yet, through the RPCs or directly.
-  await assert.rejects(as(B, `select public.student_activity_response('${ev}','join')`), e => /awaiting Stuora review|unavailable/i.test(e.message));
+  await assert.rejects(as(B, `select public.student_activity_response('${ev}','join')`), e => /awaiting GISMATE review|unavailable/i.test(e.message));
   await deny(B, `select public.student_activity_response('${job}','apply','Hello')`);
   await assert.rejects(as(B, `select public.listing_participation('${ev}','join')`));
   await assert.rejects(db.query(`insert into public.event_participants(event_listing_id, user_id) values ('${ev}', '${B}')`),
-    e => /awaiting Stuora review/.test(e.message), 'even trusted inserts need approval');
+    e => /awaiting GISMATE review/.test(e.message), 'even trusted inserts need approval');
   await assert.rejects(as(B, `select public.start_listing_conversation('${job}')`));
 
   // Students cannot approve anything, including by writing the column.

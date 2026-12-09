@@ -87,10 +87,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       try {
         const callback = parseStuoraNativeAuthCallback(raw);
         if (!callback) {
-          // Only Stuora callback-shaped links get a visible retry message.
+          // Only GISMATE callback-shaped links get a visible retry message.
           // Unrelated app links must never become authentication attempts.
           if (/^stuora:\/\/auth-callback(?:[/?#]|$)/i.test(raw))
-            setError('This Stuora sign-in link is invalid or expired. Request a new one.');
+            setError('This GISMATE sign-in link is invalid or expired. Request a new one.');
           return;
         }
         // PKCE: the code is only usable with the verifier stored on this device.

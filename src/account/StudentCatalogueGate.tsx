@@ -2,18 +2,18 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { CatalogueAccess } from './studentAccess';
 
-// Shown instead of student-posted listings, photos and groups when the viewer
-// is not a signed-in GISMA student. Sign-in, recovery, legal, privacy, safety
-// and support stay reachable from the Profile tab and the legal links.
+// Shown instead of member-posted listings, photos and groups when the viewer
+// is signed out or has not confirmed their email yet. Sign-in, recovery,
+// legal, privacy, safety and support stay reachable from Profile.
 export default function StudentCatalogueGate({ access, onAccount }: {
-  access: Exclude<CatalogueAccess, 'student'>; onAccount: () => void;
+  access: Exclude<CatalogueAccess, 'member'>; onAccount: () => void;
 }) {
   const signedOut = access === 'signed-out';
   return <View accessibilityRole="summary" testID="student-catalogue-gate" style={s.panel}>
-    <Text style={s.title}>{signedOut ? 'For GISMA students' : 'Stuora is only for GISMA students'}</Text>
+    <Text style={s.title}>{signedOut ? 'For GISMATE members' : 'Confirm your email address'}</Text>
     <Text style={s.body}>{signedOut
-      ? 'Student listings, profiles, photos and groups are visible only to signed-in students. Sign in with your @gisma-student.com email to browse.'
-      : 'Student listings, profiles, photos and groups are visible only to confirmed @gisma-student.com accounts. You can still export your data or delete your account from Profile.'}</Text>
+      ? 'Listings, profiles, photos and groups are visible only to signed-in members. Sign in, or create a free account with any email address.'
+      : 'Open the confirmation link we emailed you, then come back. You can still export your data or delete your account from Profile.'}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={signedOut ? 'Sign in to browse' : 'Open Profile'}
       onPress={onAccount} style={({ pressed }) => [s.button, pressed && s.pressed]}>
       <Text style={s.buttonText}>{signedOut ? 'Sign in to browse' : 'Open Profile'}</Text>

@@ -11,13 +11,13 @@ export const OPTIONAL=['password_changed_notification','email_changed_notificati
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../supabase/auth-branding');
 export function preparePatch(includeOptional=false){
  const manifest=JSON.parse(readFileSync(join(root,'subjects.json'),'utf8'));
- if(manifest.brand!=='Stuora'||manifest.stagingOnly!==true||manifest.installed!==false)
+ if(manifest.brand!=='GISMATE'||manifest.stagingOnly!==true||manifest.installed!==false)
    throw Error('Unreviewed brand manifest');
  const patch={};
  for(const key of [...CORE,...(includeOptional?OPTIONAL:[])]){
    const body=readFileSync(join(root,key+'.html'),'utf8');
    const subject=manifest.subjects[key];
-   if(!subject?.startsWith('Stuora | ')||!body.includes('Stuora')||!body.includes('#7048FF')||/<script|https?:\/\/|supabase\.co/i.test(body))throw Error('Unsafe template '+key);
+   if(!subject?.startsWith('GISMATE | ')||!body.includes('GISMATE')||!body.includes('#7048FF')||/<script|https?:\/\/|supabase\.co/i.test(body))throw Error('Unsafe template '+key);
    if(['confirmation','invite','magic_link','email_change','recovery'].includes(key)&&!body.includes('{{ .ConfirmationURL }}'))throw Error('Missing secure link '+key);
    if(key==='reauthentication'&&!body.includes('{{ .Token }}'))throw Error('Missing security code');
    patch['mailer_subjects_'+key]=subject;

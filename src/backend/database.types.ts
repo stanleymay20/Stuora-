@@ -318,6 +318,7 @@ export type Database = {
       }
       listings: {
         Row: {
+          audience: Database["public"]["Enums"]["content_audience"]
           city: string
           created_at: string
           currency: string
@@ -459,6 +460,7 @@ export type Database = {
       profiles: {
         Row: {
           account_kind: Database["public"]["Enums"]["account_kind"]
+          discovery_audience: Database["public"]["Enums"]["content_audience"]
           avatar_path: string | null
           bio: string
           city: string
@@ -663,7 +665,7 @@ export type Database = {
         ]
       }
       student_groups: {
-        Row: { id: string; owner_id: string; name: string; description: string; city: string; topic: string; created_at: string; updated_at: string }
+        Row: { id: string; owner_id: string; name: string; description: string; city: string; topic: string; created_at: string; updated_at: string; audience: Database["public"]["Enums"]["content_audience"] }
         Insert: { id?: string; owner_id: string; name: string; description?: string; city: string; topic: string; created_at?: string; updated_at?: string }
         Update: { id?: string; owner_id?: string; name?: string; description?: string; city?: string; topic?: string; created_at?: string; updated_at?: string }
         Relationships: [
@@ -889,6 +891,16 @@ export type Database = {
       }
       set_conversation_block: { Args: { p_conversation: string; p_block: boolean }; Returns: undefined }
       set_profile_discovery: { Args: { p_discoverable: boolean }; Returns: string | null }
+      set_profile_discovery_audience: { Args: { p_audience: Database["public"]["Enums"]["content_audience"] }; Returns: undefined }
+      set_listing_audience: { Args: { p_listing: string; p_audience: Database["public"]["Enums"]["content_audience"] }; Returns: undefined }
+      set_student_group_audience: { Args: { p_group: string; p_audience: Database["public"]["Enums"]["content_audience"] }; Returns: undefined }
+      my_student_verification: { Args: Record<string, never>; Returns: Json }
+      confirm_institution_email: { Args: { p_code: string }; Returns: Json }
+      remove_student_affiliation: { Args: { p_affiliation: string }; Returns: undefined }
+      request_institution: {
+        Args: { p_name: string; p_email_domain: string; p_country_code?: string | null; p_website?: string | null }
+        Returns: string
+      }
       create_student_group: {
         Args: { p_name: string; p_description: string; p_city: string; p_topic: string }
         Returns: string
@@ -927,6 +939,8 @@ export type Database = {
     }
     Enums: {
       account_kind: "student" | "employer" | "partner"
+      content_audience: "verified_students" | "members"
+      institution_domain_policy: "students" | "mixed" | "staff"
       application_status: "submitted" | "reviewing" | "accepted" | "rejected"
       benefit_type: "discount" | "subsidy" | "freebie" | "cashback"
       listing_kind: "housing" | "marketplace" | "trip" | "job" | "event"
@@ -1073,6 +1087,8 @@ export const Constants = {
   public: {
     Enums: {
       account_kind: ["student", "employer", "partner"],
+      content_audience: ["verified_students", "members"],
+      institution_domain_policy: ["students", "mixed", "staff"],
       application_status: ["submitted", "reviewing", "accepted", "rejected"],
       benefit_type: ["discount", "subsidy", "freebie", "cashback"],
       listing_kind: ["housing", "marketplace", "trip", "job", "event"],

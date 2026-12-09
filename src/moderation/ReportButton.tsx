@@ -38,7 +38,7 @@ export default function ReportButton({ kind, targetId, label = 'Report', compact
         : 'We could not send this report. Please try again.' });
       return;
     }
-    setStatus({ ok: true, text: 'Thank you. A Stuora moderator will review this. You will see the outcome in your notices.' });
+    setStatus({ ok: true, text: 'Thank you. A GISMATE moderator will review this. You will see the outcome in your notices.' });
   };
   return (
     <>
@@ -49,7 +49,7 @@ export default function ReportButton({ kind, targetId, label = 'Report', compact
       <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
         <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.card} accessibilityViewIsModal>
-            <Text accessibilityRole="header" style={styles.title}>Report to Stuora</Text>
+            <Text accessibilityRole="header" style={styles.title}>Report to GISMATE</Text>
             {status?.ok ? <Text accessibilityRole="alert" style={styles.ok}>{status.text}</Text> : (
               <>
                 <Text style={styles.hint}>Choose what is wrong. The other student is not told who reported them.</Text>

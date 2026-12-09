@@ -425,7 +425,7 @@ for (const inheritedGrants of [false, true]) {
         // Students cannot review, not even their own submission.
         await deny(a, review('approve'), '42501');
         await deny(b, review('approve'), '42501');
-        // A Stuora moderator (staff, not a GISMA student) approves it.
+        // A GISMATE moderator (staff, not a GISMA student) approves it.
         await db.exec(`insert into public.moderators(user_id) values ('${c}') on conflict do nothing`);
         await as('authenticated', c, review('approve'));
         await count('authenticated', b, `select id from public.listings where id='${activity}'`, 1);

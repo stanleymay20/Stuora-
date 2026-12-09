@@ -5,12 +5,15 @@ import type { Database } from './backend/database.types';
 import StudentFunding from './StudentFunding';
 import { useAuth } from './account/AuthProvider';
 import { catalogueAccess } from './account/studentAccess';
+import { useStudentVerification } from './account/verification';
 type Benefit = Database['public']['Tables']['student_benefits']['Row'];
 function euro(cents: number, currency: string) { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(cents / 100); }
 function date(value: string | null) { return value ? new Date(value).toLocaleDateString(undefined, { timeZone: 'Europe/Berlin' }) : 'No end date specified'; }
 export default function StudentSavingsOverlay({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { session } = useAuth();
-  const canBrowse = catalogueAccess(session) === 'student';
+  const canBrowse = catalogueAccess(session) === 'member';
+  // Partner student offers are returned by the server to verified students only.
+  const { verifiedStudent } = useStudentVerification(open ? session : null);
   const [funding, setFunding] = useState(false);
   const [filter, setFilter] = useState<'all' | 'subscription' | 'coupon'>('all');
   const [linkError, setLinkError] = useState(false);
@@ -44,7 +47,7 @@ export default function StudentSavingsOverlay({ open, onOpenChange }: { open: bo
   }, [open, pages, revision, filter]);
   return <>
     <Modal visible={open} animationType="slide" onRequestClose={() => onOpenChange(false)}><SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}><View><Text style={styles.eyebrow}>STUORA SAVINGS</Text><Text style={styles.title}>{funding ? 'Scholarships and grants' : 'Student life for less.'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close Student Savings" onPress={() => onOpenChange(false)} style={styles.closeButton}><Text style={styles.closeText}>Close</Text></Pressable></View>
+      <View style={styles.header}><View><Text style={styles.eyebrow}>GISMATE SAVINGS</Text><Text style={styles.title}>{funding ? 'Scholarships and grants' : 'Student life for less.'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close Student Savings" onPress={() => onOpenChange(false)} style={styles.closeButton}><Text style={styles.closeText}>Close</Text></Pressable></View>
       <ScrollView contentContainerStyle={styles.page}>
         {funding && canBrowse && session ? <>
           <Pressable accessibilityRole="button" onPress={() => setFunding(false)}><Text style={styles.closeText}>Back to savings</Text></Pressable>
@@ -53,6 +56,7 @@ export default function StudentSavingsOverlay({ open, onOpenChange }: { open: bo
         {/* Scholarships are always available, so they lead; partner offers follow. */}
         {canBrowse && <Pressable accessibilityRole="button" accessibilityLabel="Browse scholarships and grants" onPress={() => setFunding(true)} style={({ pressed }) => [styles.fundingCard, pressed && styles.pressed]}><Text style={styles.fundingTitle}>Scholarships and grants</Text><Text style={styles.fundingText}>Funding open to international students in Germany →</Text></Pressable>}
         <Text style={styles.sectionTitle}>Partner discounts</Text>
+        {canBrowse && !verifiedStudent ? <Text testID="savings-verify-hint" style={styles.integrityText}>Student offers appear here once you verify a university email in Profile.</Text> : null}
         {benefits.length || filter !== 'all' ? <><View style={styles.integrityCard}><Text style={styles.integrityTitle}>Verified partner benefits</Text><Text style={styles.integrityText}>Check eligibility and terms before redeeming with the partner.</Text></View>
         <View style={styles.filterRow}>
           {([['all', 'All offers'], ['subscription', 'Free subscriptions'], ['coupon', 'Coupons']] as const).map(([value, label]) => (

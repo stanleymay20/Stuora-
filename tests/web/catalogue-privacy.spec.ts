@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { asStudent, backend } from './account-fixtures';
 
-// Student-posted listings, photos and groups are for signed-in GISMA students.
+// Member-posted listings, photos and groups are for signed-in, confirmed GISMATE members.
 // The server enforces it (RLS and a private listing-media bucket); these tests
 // check every client asks for nothing it may not have and loads photos only
 // through short-lived signed URLs.
@@ -18,10 +18,10 @@ function watchStudentContent(page: Page) {
 }
 
 for (const [who, setup, title, button] of [
-  ['signed-out visitor', async (_: Page) => {}, 'For GISMA students', 'Sign in to browse'],
-  ['legacy non-GISMA account', (p: Page) => asStudent(p, 'legacy@example.com'), 'Stuora is only for GISMA students', 'Open Profile'],
+  ['signed-out visitor', async (_: Page) => {}, 'For GISMATE members', 'Sign in to browse'],
+  ['account with an unconfirmed email', (p: Page) => asStudent(p, 'new@example.com', undefined, false), 'Confirm your email address', 'Open Profile'],
 ] as const) {
-  test(`a ${who} sees the student-only gate and requests no student listings, groups or photos`, async ({ page }) => {
+  test(`a ${who} sees the members-only gate and requests no listings, groups or photos`, async ({ page }) => {
     await setup(page);
     await backend(page);
     const seen = watchStudentContent(page);
@@ -39,6 +39,17 @@ for (const [who, setup, title, button] of [
     expect(seen).toEqual([]);
   });
 }
+
+test('a confirmed personal-email member browses listings without any student verification', async ({ page }) => {
+  await asStudent(page, 'pat@gmail.example');
+  await backend(page);
+  await page.route('https://stuora-test.invalid/rest/v1/rpc/my_student_verification', route =>
+    route.fulfill({ json: { verified_student: false, via_login_email: false, affiliations: [], pending_requests: [] } }));
+  const seen = watchStudentContent(page);
+  await page.goto('/?stuora=housing');
+  await expect(page.getByTestId('student-catalogue-gate')).toHaveCount(0);
+  await expect.poll(() => seen.some(r => r.startsWith('GET /rest/v1/listings'))).toBe(true);
+});
 
 test('a GISMA student loads listing photos through signed URLs, never the public bucket path', async ({ page }) => {
   await asStudent(page);

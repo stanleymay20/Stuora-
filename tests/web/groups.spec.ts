@@ -18,7 +18,7 @@ test('signed-out visitors never load group names and are sent to sign in', async
   await expect(page.getByTestId('student-catalogue-gate')).toBeVisible();
   expect(groupReads).toBe(0);
   await page.getByRole('button', { name: 'Sign in to browse' }).click();
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
 });
 
 test('a real saved group is discoverable, editable and discussed through its controlled RPCs', async ({ page }) => {

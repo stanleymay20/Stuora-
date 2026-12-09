@@ -20,11 +20,11 @@ const listKinds: Record<Exclude<BotDomain, 'groups'>, 'housing'|'marketplace'|'j
   housing: 'housing', marketplace: 'marketplace', jobs: 'job', events: 'event', trips: 'trip',
 };
 
-/** Server-side assistant: an LLM only parses intent; results still come from Stuora under RLS. */
+/** Server-side assistant: an LLM only parses intent; results still come from GISMATE under RLS. */
 async function askAssistant(prompt: string, preferredCity: string): Promise<BotReply> {
   const reply = await invokeFunction<AssistantReply>('stuora-assistant', { query: prompt, selectedCity: preferredCity || null });
   const results = Array.isArray(reply.results) ? reply.results.slice(0, PAGE_SIZE) : [];
-  return { prompt, answer: String(reply.answer ?? ''), results, domain: reply.intent?.domain ?? null, sourceLabel: String(reply.sourceLabel ?? 'Stuora') };
+  return { prompt, answer: String(reply.answer ?? ''), results, domain: reply.intent?.domain ?? null, sourceLabel: String(reply.sourceLabel ?? 'GISMATE') };
 }
 
 async function searchStuora(prompt: string, signal: AbortSignal, preferredCity = '', student = true): Promise<BotReply> {
@@ -33,7 +33,7 @@ async function searchStuora(prompt: string, signal: AbortSignal, preferredCity =
   if (!intent.domain) return { prompt, answer: botGuidance(), results: [], domain: null, sourceLabel: 'Keyword search' };
   // The server returns no student content to anyone else; say why instead of "no results".
   if (!student) return { prompt, results: [], domain: intent.domain, sourceLabel: 'Keyword search',
-    answer: 'Student listings and groups are visible only to signed-in GISMA students. Sign in with your @gisma-student.com email to search them.' };
+    answer: 'Listings and groups are visible only to signed-in GISMATE members. Sign in or create a free account with any email address to search them.' };
   let results: BotResult[] = [];
   if (intent.domain === 'groups') {
     let query = supabase.from('student_groups')
@@ -71,7 +71,7 @@ async function searchStuora(prompt: string, signal: AbortSignal, preferredCity =
   return {
     prompt, results, domain: intent.domain, sourceLabel: 'Keyword search',
     answer: results.length
-      ? 'Here are ' + results.length + ' real ' + plural + ' results' + area + budget + ' returned by Stuora. Open the category for the full details. Results can change.'
+      ? 'Here are ' + results.length + ' real ' + plural + ' results' + area + budget + ' returned by GISMATE. Open the category for the full details. Results can change.'
       : 'No matching ' + plural + ' were returned' + area + budget + '. Try another city or broader search. I will not invent results.',
   };
 }
@@ -92,7 +92,7 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
   const desktop = width >= 960;
   const { session } = useAuth();
   const useAssistant = features.aiAssistant && !!session;
-  const student = catalogueAccess(session) === 'student';
+  const student = catalogueAccess(session) === 'member';
   const [input, setInput] = useState('');
   const [replies, setReplies] = useState<BotReply[]>([]);
   const [busy, setBusy] = useState(false);
@@ -111,7 +111,7 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
     const text = prompt.trim().slice(0, 200);
     if (!text || busy) return;
     if (requests.current >= 15) {
-      setFailure('You have reached the current session search limit. Close and reopen Stuora Bot to continue.');
+      setFailure('You have reached the current session search limit. Close and reopen GISMATE Bot to continue.');
       return;
     }
     const ac = new AbortController();
@@ -134,7 +134,7 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
       if (ac.signal.aborted) return;
       setReplies(old => [...old.slice(-9), reply]); setInput('');
     } catch {
-      if (!ac.signal.aborted) setFailure('Stuora search could not be completed. Check your connection and try again.');
+      if (!ac.signal.aborted) setFailure('GISMATE search could not be completed. Check your connection and try again.');
       else setFailure('The search timed out. Please try again.');
     } finally {
       clearTimeout(timer);
@@ -161,12 +161,12 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
         <Image source={require('../../assets/stuora-bot.webp')} style={styles.avatar}
-          accessibilityLabel="Stuora Bot smiling robot mascot" />
+          accessibilityLabel="GISMATE Bot smiling robot mascot" />
         <View style={styles.headerCopy}>
-          <Text style={styles.title}>Stuora Bot</Text>
+          <Text style={styles.title}>GISMATE Bot</Text>
           <Text style={styles.eyebrow}>Search beta · Read-only</Text>
         </View>
-        <Action title="Close Stuora Bot" label="Close" subtle onPress={onClose} />
+        <Action title="Close GISMATE Bot" label="Close" subtle onPress={onClose} />
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body} style={styles.scroll}>
         <Text style={styles.welcome}>{botWelcome()}</Text>
@@ -186,16 +186,16 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
           {reply.domain ? <Action title={'Explore ' + resultCategories[reply.domain]} onPress={() => navigate(reply.domain!)} /> : null}
         </View>)}
         {failure ? <Text style={styles.error} accessibilityRole="alert">{failure}</Text> : null}
-        {busy ? <ActivityIndicator accessibilityLabel="Searching Stuora" /> : null}
+        {busy ? <ActivityIndicator accessibilityLabel="Searching GISMATE" /> : null}
         <Text style={styles.disclaimer}>{useAssistant
-          ? 'Stuora Bot searches real Stuora data. Your question (never your name, email or messages) is sent to an AI service only to understand what you are looking for; results always come from Stuora. It never publishes, applies or makes purchases.'
-          : 'Stuora Bot currently searches real public data. It does not use generative AI, cannot see private messages, and never publishes, applies or makes purchases.'}</Text>
+          ? 'GISMATE Bot searches real GISMATE data. Your question (never your name, email or messages) is sent to an AI service only to understand what you are looking for; results always come from GISMATE. It never publishes, applies or makes purchases.'
+          : 'GISMATE Bot currently searches real public data. It does not use generative AI, cannot see private messages, and never publishes, applies or makes purchases.'}</Text>
       </ScrollView>
       <View style={styles.composer}>
-        <TextInput accessibilityLabel="Ask Stuora Bot" value={input} onChangeText={value => { setInput(value); if (failure) setFailure(''); }}
+        <TextInput accessibilityLabel="Ask GISMATE Bot" value={input} onChangeText={value => { setInput(value); if (failure) setFailure(''); }}
           placeholder="Ask about housing, jobs or groups…" placeholderTextColor="#646B80"
           maxLength={200} style={styles.input} multiline />
-        <Action title="Ask Stuora Bot" label="Ask" onPress={() => void submit()} disabled={busy || !input.trim()} />
+        <Action title="Ask GISMATE Bot" label="Ask" onPress={() => void submit()} disabled={busy || !input.trim()} />
       </View>
       </KeyboardAvoidingView>
       </SafeAreaView>

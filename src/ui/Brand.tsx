@@ -3,7 +3,7 @@ import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from 'react-na
 
 export function StuoraMark({ size = 40 }: { size?: number }) {
   const id = useId().replace(/:/g, '');
-  return <Svg width={size} height={size} viewBox="0 0 64 64" accessibilityLabel="Stuora logo">
+  return <Svg width={size} height={size} viewBox="0 0 64 64" accessibilityLabel="GISMATE logo">
     <Defs><LinearGradient id={`${id}blue`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#7348FF" /><Stop offset="1" stopColor="#19BAEF" /></LinearGradient><LinearGradient id={`${id}purple`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#A744F8" /><Stop offset="1" stopColor="#6645FA" /></LinearGradient></Defs>
     <Path d="M13 18L48 4Q57 1 57 11V19Q57 23 52 25L20 37Q7 40 7 28V26Q7 20 13 18Z" fill={`url(#${id}blue)`} />
     <Path d="M12 39L44 27Q57 23 57 36V40Q57 44 51 47L17 61Q7 65 7 54V47Q7 42 12 39Z" fill={`url(#${id}blue)`} />

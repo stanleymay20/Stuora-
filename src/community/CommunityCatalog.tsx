@@ -27,7 +27,7 @@ type Entry = {
   city: string;
   price_cents: number;
   created_at: string;
-  // Jobs, Trips and Events are published only after Stuora moderators approve them.
+  // Jobs, Trips and Events are published only after GISMATE moderators approve them.
   // Other students never receive pending or rejected posts; only their author does.
   review: 'pending' | 'approved' | 'rejected';
   details: Detail;
@@ -52,8 +52,8 @@ function ReviewNotice({ review }: { review: Entry['review'] }) {
   if (review === 'approved') return null;
   return <Text accessibilityRole="text" style={styles.reviewNotice}>
     {review === 'pending'
-      ? 'Awaiting Stuora review. Only you can see this until a moderator approves it.'
-      : 'Not approved. Only you can see this. Check your Stuora notices for the reason.'}
+      ? 'Awaiting GISMATE review. Only you can see this until a moderator approves it.'
+      : 'Not approved. Only you can see this. Check your GISMATE notices for the reason.'}
   </Text>;
 }
 function normalize(row: Record<string, unknown>, table: 'trip_details' | 'job_details' | 'event_details'): Entry | null {
@@ -186,7 +186,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
     </View>
     {busy ? <ActivityIndicator accessibilityLabel={`Loading ${category.toLowerCase()}`} />
       : error ? <View style={styles.panel}>
-        <Text accessibilityRole="alert">Could not load {category.toLowerCase()} from Stuora. Check your connection and retry.</Text>
+        <Text accessibilityRole="alert">Could not load {category.toLowerCase()} from GISMATE. Check your connection and retry.</Text>
         {action('Retry listings', () => setRevision(v => v + 1), 'secondary')}
       </View>
       : !entries.length ? <View style={styles.empty}>

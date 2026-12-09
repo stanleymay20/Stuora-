@@ -10,16 +10,16 @@ test('forgot-password request validates email and returns a privacy-safe respons
   await expect(page.getByText('Enter a valid email address.')).toBeVisible();
   expect(api.recoveries()).toBe(0);
 
-  await page.getByLabel('Email', { exact: true }).fill('alice@example.invalid');
+  await page.getByLabel('Email', { exact: true }).fill('not-an-email');
   await page.getByRole('button', { name: 'Send password reset link' }).click();
-  await expect(page.getByText('Use your GISMA student email address.')).toBeVisible();
+  await expect(page.getByText('Enter a valid email address.')).toBeVisible();
   expect(api.recoveries()).toBe(0);
   await page.getByLabel('Email', { exact: true }).fill('alice@gisma-student.com');
   await page.getByRole('button', { name: 'Send password reset link' }).click();
   await expect(page.getByText('If an account exists for that email, a password reset link has been sent.')).toBeVisible();
   expect(api.recoveries()).toBe(1);
   await page.getByRole('button', { name: 'Back to sign in' }).click();
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
 });
 
 test('web recovery callback exchanges a PKCE code bound to this browser and updates password', async ({ page }) => {
@@ -59,9 +59,9 @@ test('web recovery callback exchanges a PKCE code bound to this browser and upda
   await page.getByRole('button', { name: 'Update password' }).click();
   await expect(page.getByText('Password updated successfully. Sign in again with your new password.')).toBeVisible();
   expect(api.passwordUpdates()).toBe(1);
-  await expect(page.getByRole('button', { name: 'Continue to Stuora' })).toBeVisible();
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Continue to GISMATE' })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toHaveCount(0);
 });
 
 test('an implicit-flow token link from someone else never signs this browser in (login CSRF)', async ({ page }) => {
@@ -72,9 +72,9 @@ test('an implicit-flow token link from someone else never signs this browser in 
     expires_in: String(forged.expires_in), token_type: forged.token_type, type: 'recovery',
   });
   await page.goto(`/?stuora=profile#${hash.toString()}`);
-  await expect(page.getByText('Welcome to Stuora', { exact: true })).toBeVisible();
+  await expect(page.getByText('Welcome to GISMATE', { exact: true })).toBeVisible();
   await expect(page.getByText('Choose a new password', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toHaveCount(0);
   expect(api.passwordUpdates()).toBe(0);
 });
 

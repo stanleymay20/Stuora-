@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { assertLegalReady, readOperatorConfig } from '../scripts/load-legal-config.mjs';
 
 const complete = {
-  EXPO_PUBLIC_STUORA_OPERATOR_NAME: 'Stuora UG (haftungsbeschränkt)',
+  EXPO_PUBLIC_STUORA_OPERATOR_NAME: 'GISMATE UG (haftungsbeschränkt)',
   EXPO_PUBLIC_STUORA_OPERATOR_ADDRESS: 'Musterstraße 1, 50667 Köln, Germany',
   EXPO_PUBLIC_STUORA_OPERATOR_EMAIL: 'hello@stuora.de',
   EXPO_PUBLIC_STUORA_OPERATOR_REPRESENTATIVE: 'Jane Founder',
