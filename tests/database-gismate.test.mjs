@@ -1,0 +1,356 @@
+// Gismate open registration: confirmed members, verified students, audience
+// consent and multi-university verification. Runs the REAL migration files in
+// PGlite; service_role has BYPASSRLS as in hosted Supabase. No hosted database
+// is contacted. Legacy content is created under the GISMA-only migrations and
+// the open-registration migrations are applied afterwards, as on staging.
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync, readdirSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+const id = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
+// S1/S2: legacy GISMA students. P: personal-email member. Q: second member.
+// U: unconfirmed. X: member who verifies elsewhere. M: staff moderator. ADM: platform admin.
+const S1 = id(1), S2 = id(2), P = id(3), Q = id(4), U = id(5), X = id(6), Y = id(7), M = id(9), ADM = id(10);
+const dir = new URL('../supabase/migrations/', import.meta.url);
+const files = readdirSync(dir).filter(f => f.endsWith('.sql')).sort();
+const OPEN = '20261209100000';
+
+async function harness() {
+  const db = new PGlite();
+  await db.exec(`
+    create role anon; create role authenticated; create role service_role bypassrls; create role supabase_auth_admin;
+    create schema auth;
+    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz default now(), is_anonymous boolean default false);
+    create function auth.uid() returns uuid language sql stable as
+      $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text not null, public boolean not null default false,
+      file_size_limit bigint, allowed_mime_types text[]);
+    create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text not null,
+      name text not null, unique (bucket_id, name));
+    alter table storage.objects enable row level security;
+    create function storage.foldername(name text) returns text[] language sql immutable as $$
+      select case when array_length(string_to_array(name, '/'), 1) > 1
+        then (string_to_array(name, '/'))[1:array_length(string_to_array(name, '/'), 1) - 1]
+        else array[]::text[] end $$;
+    create function storage.filename(name text) returns text language sql immutable as $$
+      select (string_to_array(name, '/'))[array_length(string_to_array(name, '/'), 1)] $$;
+    grant usage on schema public, auth, storage to anon, authenticated;
+    grant usage on schema public to service_role;
+    grant execute on function auth.uid() to anon, authenticated;
+    grant execute on function storage.foldername(text), storage.filename(text) to anon, authenticated;
+    grant select, insert, update, delete on storage.objects to authenticated;
+  `);
+  const apply = async list => { for (const f of list) await db.exec(readFileSync(new URL(f, dir), 'utf8')); };
+  await apply(files.filter(f => f < OPEN));
+  return { db, open: () => apply(files.filter(f => f >= OPEN)) };
+}
+
+function actors(db) {
+  async function as(user, sql, role) {
+    const r = role ?? (user ? 'authenticated' : 'anon');
+    await db.exec(`set role ${r}; select set_config('request.jwt.claim.sub', '${user ?? ''}', false);`);
+    try { return await db.query(sql); } finally { await db.exec('reset role'); }
+  }
+  const svc = sql => as(null, sql, 'service_role');
+  const deny = (user, sql, code = '42501') =>
+    assert.rejects(as(user, sql), e => e.code === code, `expected ${code}: ${sql.slice(0, 90)}`);
+  const rows = async (user, sql) => (await as(user, sql)).rows;
+  const sees = async (user, sql) => (await as(user, sql)).rows.length > 0;
+  const listing = async (user, kind = 'housing', title = 'Room') =>
+    (await as(user, `select public.save_student_listing(null,'${kind}','${title}','', 'Köln', 50000,'room',false,false,'good') id`)).rows[0].id;
+  const group = async (user, name) =>
+    (await as(user, `select public.create_student_group('${name}','', 'Köln','Study') id`)).rows[0].id;
+  return { as, svc, deny, rows, sees, listing, group };
+}
+
+// The Edge Function's half: a random 6-digit code and its salted hash.
+function challenge(code = String(randomBytes(4).readUInt32BE() % 1_000_000).padStart(6, '0')) {
+  const salt = randomBytes(16).toString('hex');
+  return { code, salt, hash: createHash('sha256').update(`${salt}:${code}`).digest('hex') };
+}
+async function begin(svc, user, email, c = challenge()) {
+  const r = (await svc(`select public.begin_institution_email_challenge('${user}', '${email}', '${c.salt}', '${c.hash}') r`)).rows[0].r;
+  return { ...r, code: c.code };
+}
+
+// Legacy (GISMA-only) world, then open registration.
+async function world() {
+  const { db, open } = await harness();
+  const a = actors(db);
+  await db.exec(`
+    insert into auth.users (id, email) values ('${S1}','s1@gisma-student.com'),('${S2}','s2@gisma-student.com'),('${M}','mod@example.test');
+    insert into public.profiles (id, display_name, city) values ('${S1}','Sam','Köln'),('${S2}','Sue','Köln'),('${M}','Mod','Köln');
+    insert into public.moderators (user_id) values ('${M}');`);
+  await a.as(S1, `select public.set_profile_discovery(true)`);
+  const legacyRoom = await a.listing(S1, 'housing', 'Legacy student room');
+  const legacyGroup = await a.group(S1, 'Legacy study circle');
+  await db.exec(`select set_config('request.jwt.claim.sub', '', false)`);
+  await open();
+  await db.exec(`
+    insert into auth.users (id, email, email_confirmed_at) values
+      ('${P}','pat@gmail.com',now()),('${Q}','quinn@outlook.example',now()),('${U}','unconfirmed@gmail.com',null),
+      ('${X}','xan@gmail.com',now()),('${Y}','yara@gmail.com',now()),('${ADM}','admin@example.test',now());
+    insert into private.platform_admins (user_id) values ('${ADM}');`);
+  for (const [u, n] of [[P, 'Pat'], [Q, 'Quinn'], [X, 'Xan'], [Y, 'Yara'], [ADM, 'Admin']])
+    await a.as(u, `insert into public.profiles (id, display_name, city) values ('${u}','${n}','Köln')`);
+  return { db, ...a, legacyRoom, legacyGroup };
+}
+
+test('Signup hook accepts any well-formed address, refuses malformed ones, and is Auth-only', async () => {
+  const { db } = await harness();
+  const { open } = { open: async () => { for (const f of files.filter(f => f >= OPEN)) await db.exec(readFileSync(new URL(f, dir), 'utf8')); } };
+  await open();
+  const verdict = async email => (await db.query(`select public.hook_require_gisma_signup($1::jsonb) r`,
+    [JSON.stringify({ user: { email } })])).rows[0].r;
+  for (const ok of ['pat@gmail.com', ' Name.Surname@GISMA-Student.com ', 'a.b+c@sub.uni-x.ac.uk', 'x@mail.example'])
+    assert.deepEqual(await verdict(ok), {}, ok);
+  for (const bad of ['', null, 'no-at-sign', 'a@b', 'a@b..com', 'a@-b.com', 'a b@c.com', 'a@b.com x'])
+    assert.equal((await verdict(bad)).error?.http_code, 403, String(bad));
+  const can = async role => (await db.query(`select has_function_privilege('${role}','public.hook_require_gisma_signup(jsonb)','execute') ok`)).rows[0].ok;
+  assert.equal(await can('supabase_auth_admin'), true);
+  for (const role of ['anon', 'authenticated']) assert.equal(await can(role), false, role);
+  await db.close();
+});
+
+test('Members: profiles, server-owned status, directory consent scoped to its audience', async () => {
+  const { db, as, deny, rows, sees } = await world();
+  // Unconfirmed and anonymous accounts cannot create a profile; nobody can create one for another account.
+  await deny(U, `insert into public.profiles (id, display_name, city) values ('${U}','U','Köln')`);
+  await db.exec(`insert into auth.users (id, email, is_anonymous) values ('${id(30)}', 'anon@example.test', true)`);
+  await deny(id(30), `insert into public.profiles (id, display_name, city) values ('${id(30)}','Anon','Köln')`);
+  await deny(Q, `insert into public.profiles (id, display_name, city) values ('${U}','Impersonated','Köln')`);
+  // A member is an individual account, unverified; clients cannot change either field.
+  assert.deepEqual((await rows(P, `select account_kind, student_status from public.profiles where id='${P}'`))[0],
+    { account_kind: 'student', student_status: 'unverified' });
+  await deny(P, `update public.profiles set student_status='verified' where id='${P}'`);
+  await deny(P, `update public.profiles set account_kind='partner' where id='${P}'`);
+  await deny(P, `update public.profiles set discovery_audience='members' where id='${P}'`);
+  // Legacy GISMA students are recorded as verified by the migration.
+  assert.equal((await rows(S1, `select student_status from public.profiles where id='${S1}'`))[0].student_status, 'verified');
+
+  // Directory: a member may opt in; the consent is for all members.
+  await as(P, `select public.set_profile_discovery(true)`);
+  assert.equal((await rows(P, `select discovery_audience from public.profiles where id='${P}'`))[0].discovery_audience, 'members');
+  assert.ok(await sees(Q, `select id from public.profiles where id='${P}'`), 'members see members who opted in');
+  assert.ok(await sees(S2, `select id from public.profiles where id='${P}'`), 'students see them too');
+  // S1 consented under the GISMA-only release: still visible to students, not to members.
+  assert.ok(await sees(S2, `select id from public.profiles where id='${S1}'`));
+  assert.equal(await sees(P, `select id from public.profiles where id='${S1}'`), false, 'legacy student-only consent is respected');
+  // Re-consenting today widens it; a verified student may narrow it again, a member may not.
+  await as(S1, `select public.set_profile_discovery(true)`);
+  assert.ok(await sees(P, `select id from public.profiles where id='${S1}'`));
+  await as(S1, `select public.set_profile_discovery_audience('verified_students')`);
+  assert.equal(await sees(P, `select id from public.profiles where id='${S1}'`), false);
+  await deny(P, `select public.set_profile_discovery_audience('verified_students')`);
+  // Signed-out visitors have no access to profiles at all.
+  await assert.rejects(as(null, `select id from public.profiles`), /permission denied/);
+  await db.close();
+});
+
+test('Members use Housing, Marketplace, messaging, groups and events; legacy student content keeps its audience', async () => {
+  const { db, as, svc, deny, rows, sees, listing, group, legacyRoom, legacyGroup } = await world();
+  // New listings by a member are visible to members and students; never to signed-out visitors.
+  const desk = await listing(P, 'marketplace', 'Desk');
+  assert.equal((await rows(P, `select audience from public.listings where id='${desk}'`))[0].audience, 'members');
+  assert.ok(await sees(Q, `select id from public.listings where id='${desk}'`));
+  assert.ok(await sees(S1, `select id from public.listings where id='${desk}'`));
+  assert.equal(await sees(null, `select id from public.listings where id='${desk}'`), false);
+  assert.ok(await sees(Q, `select listing_id from public.marketplace_details where listing_id='${desk}'`));
+
+  // Messaging between members works and stays participant-only.
+  const conv = (await as(Q, `select public.start_listing_conversation('${desk}') id`)).rows[0].id;
+  await as(Q, `insert into public.messages(conversation_id,sender_id,body) values ('${conv}','${Q}','Still available?')`);
+  await as(P, `insert into public.messages(conversation_id,sender_id,body) values ('${conv}','${P}','Yes')`);
+  assert.equal((await rows(P, `select id from public.messages where conversation_id='${conv}'`)).length, 2);
+  assert.equal((await rows(X, `select id from public.messages where conversation_id='${conv}'`)).length, 0, 'outsiders read nothing');
+  // A student may contact a member's listing.
+  assert.ok((await as(S2, `select public.start_listing_conversation('${desk}') id`)).rows[0].id);
+
+  // Legacy content: students only, through every path, including SECURITY DEFINER RPCs and known ids.
+  assert.equal(await sees(P, `select id from public.listings where id='${legacyRoom}'`), false);
+  assert.ok(await sees(S2, `select id from public.listings where id='${legacyRoom}'`));
+  await deny(P, `select public.start_listing_conversation('${legacyRoom}')`);
+  await deny(P, `insert into public.saved_listings(user_id, listing_id) values ('${P}','${legacyRoom}')`);
+  assert.equal(await sees(P, `select id from public.student_groups where id='${legacyGroup}'`), false);
+  await deny(P, `insert into public.student_group_members(group_id,user_id) values ('${legacyGroup}','${P}')`);
+  assert.ok(await sees(S2, `select id from public.student_groups where id='${legacyGroup}'`));
+  // The author widens their own listing and group; members can then use them.
+  await as(S1, `select public.set_listing_audience('${legacyRoom}','members')`);
+  await as(S1, `select public.set_student_group_audience('${legacyGroup}','members')`);
+  assert.ok(await sees(P, `select id from public.listings where id='${legacyRoom}'`));
+  assert.ok((await as(P, `select public.start_listing_conversation('${legacyRoom}') id`)).rows[0].id);
+  await as(P, `insert into public.student_group_members(group_id,user_id) values ('${legacyGroup}','${P}')`);
+  // Only the owner sets the audience; a member cannot restrict to verified students.
+  await deny(Q, `select public.set_listing_audience('${legacyRoom}','verified_students')`);
+  await deny(P, `select public.set_listing_audience('${desk}','verified_students')`);
+  await deny(P, `insert into public.listings(owner_id,kind,status,title,city,price_cents,audience)
+    values ('${P}','marketplace','draft','Sneaky','Köln',100,'verified_students')`);
+
+  // Groups: members create, join and talk.
+  const g = await group(P, 'Berlin climbers');
+  await as(Q, `insert into public.student_group_members(group_id,user_id) values ('${g}','${Q}')`);
+  await as(Q, `select public.send_student_group_message('${g}','Hi all')`);
+  assert.equal((await rows(P, `select id from public.student_group_messages where group_id='${g}'`)).length, 1);
+  assert.equal((await rows(X, `select id from public.student_group_messages where group_id='${g}'`)).length, 0);
+  assert.equal((await as(Q, `select public.can_read_student_group_files('${g}') ok`)).rows[0].ok, true);
+  // A student-only group created by a student stays closed to members.
+  const sg = await group(S2, 'GISMA thesis circle');
+  await as(S2, `select public.set_student_group_audience('${sg}','verified_students')`);
+  assert.equal(await sees(Q, `select id from public.student_groups where id='${sg}'`), false);
+  await deny(Q, `insert into public.student_group_members(group_id,user_id) values ('${sg}','${Q}')`);
+
+  // Events: members publish (moderator review first) and RSVP.
+  const ev = (await as(P, `select public.publish_student_activity('event','Board games night','Köln','Bring a game',
+    '{"venue_name":"Café","starts_at":"2099-01-01T18:00Z","capacity":10}') id`)).rows[0].id;
+  await deny(Q, `select public.student_activity_response('${ev}','join')`);
+  await as(M, `select public.review_student_activity('${ev}','approve','Public venue and details checked.')`);
+  await as(Q, `select public.student_activity_response('${ev}','join')`);
+  assert.equal((await rows(P, `select user_id from public.event_participants where event_listing_id='${ev}'`)).length >= 1, true);
+
+  // Jobs and Trips stay with verified students.
+  await deny(P, `select public.publish_student_activity('job','Tutor','Köln','x','{"company_name":"Muster GmbH","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}')`);
+  await deny(P, `select public.publish_student_activity('trip','Potsdam','Köln','x','{"destination":"Potsdam","starts_at":"2099-01-01T12:00Z","capacity":4}')`);
+  await deny(P, `insert into public.listings(owner_id,kind,status,title,city,price_cents) values ('${P}','job','draft','Job','Köln',0)`);
+  const job = (await as(S1, `select public.publish_student_activity('job','Werkstudent','Köln','x','{"company_name":"Muster GmbH","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}') id`)).rows[0].id;
+  await as(M, `select public.review_student_activity('${job}','approve','Employer and pay checked.')`);
+  await deny(P, `select public.student_activity_response('${job}','apply','Hi')`);
+  await as(S2, `select public.student_activity_response('${job}','apply','I study data science.')`);
+
+  // Quotas: confirmed, unsuspended members; suspension still removes them.
+  assert.equal((await svc(`select public.consume_ai_request('${P}') ok`)).rows[0].ok, true);
+  assert.equal((await svc(`select public.consume_ai_request('${U}') ok`)).rows[0].ok, false);
+  assert.equal((await svc(`select public.consume_listing_photo_attempt('${P}','${desk}') ok`)).rows[0].ok, true);
+  await db.exec(`insert into public.account_suspensions(user_id, reason) values ('${Q}', 'Suspended for testing purposes.')`);
+  assert.equal((await svc(`select public.consume_ai_request('${Q}') ok`)).rows[0].ok, false);
+  await assert.rejects(as(Q, `select public.create_student_group('Q group','', 'Köln','Study')`), e => /suspended/i.test(e.message));
+  // Moderators still act on members' content.
+  const r = (await as(S2, `select public.report_content('listing', '${desk}', 'fraud', 'Asks for payment upfront') id`)).rows[0].id;
+  await as(M, `select public.moderate_report('${r}', 'remove_content', 'Upfront payments are not allowed.')`);
+  assert.equal((await db.query(`select status from public.listings where id='${desk}'`)).rows[0].status, 'closed');
+  await db.close();
+});
+
+test('Verification: emailed code proves an institutional address; only student domains grant status', async () => {
+  const { db, as, svc, deny, rows, sees, legacyRoom } = await world();
+  const status = async u => (await as(u, `select public.my_student_verification() r`)).rows[0].r;
+  const confirm = async (u, code) => (await as(u, `select public.confirm_institution_email('${code}') r`)).rows[0].r;
+
+  // Clients can neither issue codes nor read challenges.
+  const c0 = challenge();
+  await deny(P, `select public.begin_institution_email_challenge('${P}','p@gisma-student.com','${c0.salt}','${c0.hash}')`);
+  await assert.rejects(as(P, `select * from private.institution_email_challenges`), /permission denied/);
+
+  // Unsupported, staff and malformed addresses.
+  assert.equal((await begin(svc, P, 'pat@unknown-uni.example')).status, 'unsupported_domain');
+  assert.equal((await begin(svc, P, 'not-an-email')).status, 'invalid_email');
+  assert.equal((await begin(svc, U, 'u@gisma-student.com')).status, 'profile_required');
+  await as(ADM, `select public.admin_upsert_institution_domain('Example University','DE','https://uni.example','uni.example','staff')`);
+  await as(ADM, `select public.admin_upsert_institution_domain('Example University','DE','https://uni.example','stud.uni.example','students', true)`);
+  await as(ADM, `select public.admin_upsert_institution_domain('Mixed College','AT',null,'mixed.example','mixed')`);
+  assert.equal((await begin(svc, P, 'prof@uni.example')).status, 'not_student_domain');
+  // A subdomain under a students domain with include_subdomains is matched; the most specific entry wins.
+  assert.equal((await begin(svc, X, 'x@cs.stud.uni.example')).grants_student, true);
+
+  // Wrong codes are counted even though the call returns normally; five attempts, then locked.
+  const sent = await begin(svc, P, ' Pat.Personal@GISMA-Student.com ');
+  assert.equal(sent.status, 'sent');
+  assert.equal(sent.email, 'pat.personal@gisma-student.com');
+  assert.equal(sent.institution, 'GISMA University of Applied Sciences');
+  for (let i = 0; i < 5; i++) assert.equal((await confirm(P, '000000' === sent.code ? '111111' : '000000')).status, 'incorrect');
+  assert.equal((await confirm(P, sent.code)).status, 'too_many_attempts');
+  assert.equal((await status(P)).verified_student, false);
+
+  // A new code (the old one is retired), then the right code.
+  const again = await begin(svc, P, 'pat.personal@gisma-student.com');
+  assert.equal((await confirm(P, sent.code === again.code ? '999999x' : sent.code)).status, 'incorrect', 'the old code is dead');
+  const ok = await confirm(P, again.code);
+  assert.equal(ok.status, 'verified');
+  assert.equal(ok.verified_student, true);
+  assert.equal((await rows(P, `select student_status from public.profiles where id='${P}'`))[0].student_status, 'verified');
+  assert.equal(await sees(P, `select id from public.listings where id='${legacyRoom}'`), true, 'now sees student-only content');
+  assert.equal((await confirm(P, again.code)).status, 'expired', 'a code is single-use');
+  // The institutional address is private to its owner.
+  assert.equal((await rows(P, `select email from public.student_affiliations`))[0].email, 'pat.personal@gisma-student.com');
+  assert.equal((await rows(Q, `select email from public.student_affiliations`)).length, 0);
+  assert.equal((await rows(S1, `select email from public.student_affiliations`)).length, 0);
+
+  // Partner student offers: verified students only; legacy public benefits unchanged.
+  await db.exec(`insert into public.student_benefits (id, title, benefit_type, sponsor_name, verified_at, offer_kind, redemption_instructions)
+      values ('00000000-0000-4000-8000-0000000000b1', 'Student software deal', 'discount', 'Partner GmbH', now(), 'coupon', 'Show your student status.');
+    insert into public.student_benefits (id, title, benefit_type, sponsor_name, verified_at)
+      values ('00000000-0000-4000-8000-0000000000b2', 'Public museum discount', 'discount', 'Museum', now());`);
+  const offer = `select id from public.student_benefits where id='00000000-0000-4000-8000-0000000000b1'`;
+  assert.ok(await sees(P, offer), 'verified via institutional email');
+  assert.ok(await sees(S1, offer), 'verified via GISMA login');
+  assert.equal(await sees(Q, offer), false, 'members do not see student offers');
+  assert.equal(await sees(Y, offer), false);
+  assert.ok(await sees(Q, `select id from public.student_benefits where id='00000000-0000-4000-8000-0000000000b2'`));
+
+  // One address, one account.
+  assert.equal((await begin(svc, Y, 'pat.personal@gisma-student.com')).status, 'address_unavailable');
+
+  // Mixed domains record ownership without granting student status.
+  const mixed = await begin(svc, Y, 'yara@mixed.example');
+  const mixedOk = await confirm(Y, mixed.code);
+  assert.deepEqual([mixedOk.status, mixedOk.verified_student, mixedOk.needs_manual_review], ['verified', false, true]);
+
+  // Expiry and withdrawal remove the status; 'rejected' is a moderator decision that sticks.
+  await db.exec(`update public.student_affiliations set verified_at = now() - interval '2 years', expires_at = now() - interval '1 day' where user_id='${P}'`);
+  assert.equal((await status(P)).verified_student, false);
+  await db.exec(`update public.student_affiliations set verified_at = now(), expires_at = now() + interval '1 year' where user_id='${P}'`);
+  assert.equal((await status(P)).verified_student, true);
+  const aff = (await status(P)).affiliations[0].id;
+  await deny(Q, `select public.remove_student_affiliation('${aff}')`, '22023');
+  await as(P, `select public.remove_student_affiliation('${aff}')`);
+  assert.equal((await status(P)).verified_student, false);
+  assert.equal((await rows(P, `select student_status from public.profiles where id='${P}'`))[0].student_status, 'unverified');
+  await db.exec(`update public.profiles set student_status='rejected' where id='${S2}'`);
+  assert.equal((await status(S2)).verified_student, false, 'rejected even with a GISMA login address');
+
+  // Reclassifying a domain applies to existing affiliations.
+  const xs = await begin(svc, X, 'x@stud.uni.example');
+  assert.equal((await confirm(X, xs.code)).verified_student, true);
+  await as(ADM, `select public.admin_upsert_institution_domain('Example University','DE','https://uni.example','stud.uni.example','mixed', true)`);
+  assert.equal((await status(X)).verified_student, false);
+
+  // Rate limits survive failures: 3 codes per 15 minutes per account.
+  await db.exec(`delete from private.institution_email_challenges where user_id='${Q}'`);
+  for (let i = 0; i < 3; i++) assert.equal((await begin(svc, Q, `q${i}@gisma-student.com`)).status, 'sent');
+  assert.equal((await begin(svc, Q, 'q9@gisma-student.com')).status, 'rate_limited');
+  // Suspended accounts cannot verify.
+  await db.exec(`insert into public.account_suspensions(user_id, reason) values ('${Y}', 'Suspended for testing purposes.')`);
+  assert.equal((await begin(svc, Y, 'y@gisma-student.com')).status, 'suspended');
+  await db.close();
+});
+
+test('University requests and administration are owner-scoped and admin-only', async () => {
+  const { db, as, svc, deny, rows } = await world();
+  const req = (await as(P, `select public.request_institution('Freie Universität Berlin','fu-berlin.example','de','https://fu.example') id`)).rows[0].id;
+  assert.equal((await rows(P, `select status, country_code from public.institution_requests`))[0].country_code, 'DE');
+  assert.equal((await rows(Q, `select id from public.institution_requests`)).length, 0, 'requests are private');
+  // Repeating a pending request does not duplicate it; a supported domain is refused.
+  await as(P, `select public.request_institution('FU Berlin','student@fu-berlin.example')`);
+  assert.equal((await rows(P, `select id from public.institution_requests`)).length, 1);
+  await deny(P, `select public.request_institution('GISMA','gisma-student.com')`, '22023');
+  // Only platform admins review, list or manage domains. Moderators are not admins.
+  for (const u of [P, M, S1]) {
+    await deny(u, `select * from public.admin_list_institution_requests()`);
+    await deny(u, `select public.admin_review_institution_request('${req}','approve','Checked the domain.','students')`);
+    await deny(u, `select public.admin_upsert_institution_domain('X','DE',null,'x.example','students')`);
+  }
+  assert.equal((await as(ADM, `select * from public.admin_list_institution_requests()`)).rows.length, 1);
+  // Approval needs an explicit policy chosen by the admin; it is never inferred.
+  await deny(ADM, `select public.admin_review_institution_request('${req}','approve','Checked the domain.')`, '22023');
+  await as(ADM, `select public.admin_review_institution_request('${req}','approve','Student-only subdomain confirmed with the registrar.','students')`);
+  assert.equal((await rows(P, `select status from public.institution_requests`))[0].status, 'approved');
+  assert.equal((await rows(Q, `select policy from public.institution_email_domains where domain='fu-berlin.example'`))[0].policy, 'students');
+  assert.equal((await begin(svc, P, 'pat@fu-berlin.example')).status, 'sent');
+  // Signed-out visitors cannot read the supported list; clients cannot write it.
+  await assert.rejects(as(null, `select domain from public.institution_email_domains`), /permission denied/);
+  await assert.rejects(as(P, `insert into public.institution_email_domains(domain, institution_id, policy)
+    values ('evil.example', '6a5d2c1e-0000-4000-8000-000000000001', 'students')`), /permission denied/);
+  await db.close();
+});

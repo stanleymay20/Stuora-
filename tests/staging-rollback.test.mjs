@@ -15,7 +15,8 @@ const STAGED = ['20261124100000_require_gisma_student_access', '20261124110000_s
   '20261124120000_student_only_catalogue', '20261124121000_private_listing_media_bucket',
   '20261124130000_student_access_audit_hardening', '20261125090000_job_application_integrity', '20261126090000_gismate_location_engine',
   '20261126120000_geo_city_search_exact',
-  '20261127090000_student_partner_offers'];
+  '20261127090000_student_partner_offers',
+  '20261209100000_institution_verification', '20261209110000_open_member_access'];
 
 async function database() {
   const db = new PGlite();
@@ -88,14 +89,14 @@ test('each staged migration has a rollback, and applying then rolling back resto
   await db.close();
 });
 
-test('rolling back only the private bucket keeps the student-only catalogue intact', async () => {
+test('rolling back only the private bucket keeps the signed-in catalogue intact', async () => {
   const db = await database();
   for (const f of files) await db.exec(readFileSync(new URL(f, migrationsDir), 'utf8'));
   // The private bucket is applied last, after the hardening migration that follows it in file order.
   await db.exec(readFileSync(new URL(`${STAGED[3]}.down.sql`, rollbackDir), 'utf8'));
   const { rows: bucket } = await db.query(`select public from storage.buckets where id='listing-media'`);
   assert.equal(bucket[0].public, true);
-  const { rows: policy } = await db.query(`select roles::text from pg_policies where policyname='listings_read_student_catalogue_or_owned'`);
+  const { rows: policy } = await db.query(`select roles::text from pg_policies where policyname='listings_read_member_catalogue_or_owned'`);
   assert.equal(policy[0].roles, '{authenticated}');
   await db.close();
 });

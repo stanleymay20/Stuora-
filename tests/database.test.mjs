@@ -401,7 +401,8 @@ for (const inheritedGrants of [false, true]) {
         values ('${a}','trip','draft','Direct bypass trip','Aachen',0)`, '42501');
 
       await db.exec(`update auth.users set email=id::text || '@gisma-student.com',email_confirmed_at=now() where id in ('${a}','${b}')`);
-      // c stays confirmed but outside GISMA, so it must be refused.
+      // c stays confirmed but outside GISMA: a Gismate member, not a verified student.
+      // Members may publish events; trips and jobs stay with verified students.
       await db.exec(`update auth.users set email='charlie@example.test' where id='${c}'`);
       for (const [kind, detail] of [
         ['event', {venue_name:'Campus Hall', starts_at:'2099-01-01T12:00Z', capacity:1}],
@@ -409,7 +410,7 @@ for (const inheritedGrants of [false, true]) {
         ['job', {company_name:'Test company',compensation_text:'€18/hour',workplace_mode:'hybrid'}],
       ]) {
         const publish = `select public.publish_student_activity('${kind}','Student activity','Berlin','Test','${JSON.stringify(detail)}') id`;
-        await deny(c, publish, '42501');
+        if (kind !== 'event') await deny(c, publish, '42501');
         const result = await as('authenticated', a, publish);
         const activity = result.rows[0].id;
         const response = action => `select public.student_activity_response('${activity}','${action}') result`;

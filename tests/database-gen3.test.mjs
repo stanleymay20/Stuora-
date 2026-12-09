@@ -9,9 +9,14 @@ import { test } from 'node:test';
 const id = n => `00000000-0000-0000-0000-${String(n).padStart(12, '0')}`;
 const A = id(1), B = id(2), C = id(3), D = id(4), E = id(5), M = id(9), LEGACY = id(10);
 const migrationsDir = new URL('../supabase/migrations/', import.meta.url);
-const migrationFiles = readdirSync(migrationsDir).filter(f => f.endsWith('.sql')).sort();
+const allMigrationFiles = readdirSync(migrationsDir).filter(f => f.endsWith('.sql')).sort();
+// The GISMA-only model (0.1.7) is the state the open-registration rollbacks
+// return to; its tests keep running against the migrations up to that point.
+const OPEN_REGISTRATION = '20261209100000';
+const gismaOnlyFiles = allMigrationFiles.filter(f => f < OPEN_REGISTRATION);
 
-async function harness({ stopBefore } = {}) {
+async function harness({ stopBefore, gismaOnly = false } = {}) {
+  const migrationFiles = gismaOnly ? gismaOnlyFiles : allMigrationFiles;
   const db = new PGlite();
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls; create role supabase_auth_admin;
@@ -322,9 +327,9 @@ test('D-07 UI: conversation safety state and blocking by conversation', async ()
   await db.close();
 });
 
-test('GISMA-only: non-GISMA accounts cannot use core student features; protective paths remain', async () => {
+test('[rollback target] GISMA-only: non-GISMA accounts cannot use core student features; protective paths remain', async () => {
   // Start just before the access migration so an existing outsider profile is in the directory.
-  const { db, rest } = await harness({ stopBefore: '20261124100000' });
+  const { db, rest } = await harness({ gismaOnly: true, stopBefore: '20261124100000' });
   await seed(db);
   const O = id(11), O2 = id(12), U = id(13);
   await db.exec(`insert into auth.users (id, email) values ('${O}', 'outsider@example.com');
@@ -422,8 +427,8 @@ test('GISMA-only: non-GISMA accounts cannot use core student features; protectiv
   await db.close();
 });
 
-test('GISMA-only signup hook accepts only exact @gisma-student.com addresses and is Auth-only', async () => {
-  const { db } = await harness();
+test('[rollback target] GISMA-only signup hook accepts only exact @gisma-student.com addresses and is Auth-only', async () => {
+  const { db } = await harness({ gismaOnly: true });
   const verdict = async email => (await db.query(
     `select public.hook_require_gisma_signup($1::jsonb) r`, [JSON.stringify({ user: { email } })])).rows[0].r;
   for (const ok of ['s1@gisma-student.com', ' Name.Surname@GISMA-Student.com '])
@@ -509,8 +514,8 @@ test('Activity review: Jobs, Trips and Events publish only after a Stuora modera
   await db.close();
 });
 
-test('Student-only catalogue: listings, photos and group names need a signed-in GISMA student', async () => {
-  const { db } = await harness(); await seed(db);
+test('[rollback target] Student-only catalogue: listings, photos and group names need a signed-in GISMA student', async () => {
+  const { db } = await harness({ gismaOnly: true }); await seed(db);
   const { as, listing } = actors(db);
   const O = id(11);
   await db.exec(`insert into auth.users (id, email) values ('${O}', 'legacy@example.com');
@@ -554,8 +559,8 @@ test('Student-only catalogue: listings, photos and group names need a signed-in 
   await db.close();
 });
 
-test('Audit hardening: ineligible owners cannot add photos or stay in the student catalogue', async () => {
-  const { db } = await harness(); await seed(db);
+test('[rollback target] Audit hardening: ineligible owners cannot add photos or stay in the student catalogue', async () => {
+  const { db } = await harness({ gismaOnly: true }); await seed(db);
   const { as, svc, listing } = actors(db);
   const O = id(11);
   // A legacy non-GISMA account with an active listing created before the rules.
@@ -715,48 +720,4 @@ test('Location engine: GeoNames search, umlauts, partials, ambiguity, versioned 
   }
   assert.equal((await asRole('service_role', `select public.geo_city_search('Berlin') r`)).rows[0].r[0].name, 'Berlin');
   await db.close();
-});
-
-
-test('GISMATE candidate: open email registration creates private general members without widening student access', async () => {
-  const { db } = await harness(); await seed(db);
-  const candidate = name => readFileSync(new URL('../docs/gismate/' + name, import.meta.url), 'utf8');
-  try {
-    await db.exec(candidate('01_member_account_kind.sql'));
-    await db.exec(candidate('02_open_registration_private_profiles.sql'));
-    const { as, deny, listing } = actors(db);
-    const personal = id(71), unconfirmed = id(72), other = id(73), student = id(74);
-    const verdict = async email => (await db.query(
-      'select public.hook_require_gisma_signup($1::jsonb) r',
-      [JSON.stringify({user:{email}})])).rows[0].r;
-    for (const email of ['new@gmail.com','member@example.test','student@gisma-student.com'])
-      assert.deepEqual(await verdict(email), {});
-    for (const email of ['',null,'not-an-email','a@b','a@b..com'])
-      assert.equal((await verdict(email)).error.http_code,403);
-    for (const role of ['anon','authenticated'])
-      assert.equal((await db.query(`select has_function_privilege('${role}','public.hook_require_gisma_signup(jsonb)','execute') ok`)).rows[0].ok,false);
-    await db.exec(`insert into auth.users(id,email,email_confirmed_at) values
-      ('${personal}','member@gmail.com',now()),('${unconfirmed}','unconfirmed@gmail.com',null),
-      ('${other}','other@example.test',now()),('${student}','new@gisma-student.com',now())`);
-    await deny(unconfirmed,`insert into public.profiles(id,display_name,city) values ('${unconfirmed}','Unconfirmed','Berlin')`);
-    await deny(personal,`insert into public.profiles(id,display_name,city,is_discoverable) values ('${personal}','Member','Berlin',true)`);
-    await deny(personal,`insert into public.profiles(id,display_name,city) values ('${other}','Impersonated','Berlin')`);
-    await as(personal,`insert into public.profiles(id,display_name,city) values ('${personal}','Member','Berlin')`);
-    await as(other,`insert into public.profiles(id,display_name,city) values ('${other}','Other','Berlin')`);
-    await as(student,`insert into public.profiles(id,display_name,city) values ('${student}','Student','Berlin')`);
-    const mine=(await as(personal,`select account_kind,student_status,is_discoverable from public.profiles where id='${personal}'`)).rows[0];
-    assert.deepEqual(mine,{account_kind:'member',student_status:'unverified',is_discoverable:false});
-    assert.equal((await as(student,`select account_kind from public.profiles where id='${student}'`)).rows[0].account_kind,'student');
-    await deny(personal,`update public.profiles set student_status='verified' where id='${personal}'`);
-    await deny(personal,`update public.profiles set account_kind='student' where id='${personal}'`);
-    await deny(personal,'select public.set_profile_discovery(true)');
-    await as(personal,`update public.profiles set bio='My private profile' where id='${personal}'`);
-    assert.equal((await as(other,`select id from public.profiles where id='${personal}'`)).rows.length,0);
-    assert.equal((await as(A,`select id from public.profiles where id='${personal}'`)).rows.length,0);
-    const legacy = await listing(A);
-    assert.equal((await as(personal,`select id from public.listings where id='${legacy}'`)).rows.length,0);
-    assert.equal((await as(B,`select id from public.listings where id='${legacy}'`)).rows.length,1);
-    await deny(personal,`select public.start_listing_conversation('${legacy}')`);
-    await deny(personal,"select public.create_student_group('General group','','Berlin','Study')");
-  } finally { await db.close(); }
 });
