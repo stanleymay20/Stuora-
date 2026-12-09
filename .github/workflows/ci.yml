@@ -182,6 +182,9 @@ jobs:
       - name: Verify staging-only Auth template rollout procedure
         run: node --test tests/auth-branding-rollout.test.mjs
 
+      - name: Guard the store-production EAS profile
+        run: node --test tests/eas-production-profile.test.mjs
+
       - name: Generate and verify Stuora native branding assets
         run: node --test tests/native-branding.test.mjs
 
