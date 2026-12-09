@@ -4,7 +4,7 @@ import { features, operator } from '../backend/features';
 
 export type LegalDocument = 'privacy' | 'terms' | 'imprint' | 'safety';
 export const legalTitles: Record<LegalDocument, string> = {
-  privacy: 'Privacy notice', terms: 'Terms of use', imprint: 'Imprint', safety: 'Safety and reporting',
+  privacy: 'Privacy notice', terms: 'Terms of use', imprint: 'Imprint', safety: 'Community guidelines and safety',
 };
 
 type Section = { heading: string; body: string[] };
@@ -18,12 +18,13 @@ function privacy(): Section[] {
     { heading: 'Controller', body: [`${operator.name}, ${operator.address}. Email: ${operator.email}. Privacy contact: ${operator.privacyContact}.`] },
     { heading: 'What we process and why', body: [
       'Account: email address and password hash, to provide your account (Art. 6(1)(b) GDPR).',
-      'Profile: display name, city and bio. Your profile only appears in the student directory after you switch on discovery and confirm it (Art. 6(1)(a) GDPR); you can switch it off at any time.',
+      'Profile: display name, city and bio. Your profile only appears in the directory after you switch on discovery and confirm it (Art. 6(1)(a) GDPR). It is then visible to signed-in GISMATE members, or only to verified students if you choose that; you can switch it off at any time.',
+      'University verification (optional, at your request, Art. 6(1)(b) GDPR): the university email address you enter, the institution it belongs to, and when it was verified and expires. We email a one-time code to that address; only a salted hash of the code is stored, and verification attempts are deleted after 30 days. A verified address is kept while it is active, at most one year before you renew it, and you can remove it at any time. Your university address is never shown to other members. Only the fact that you are a verified student is used, to unlock student offers and student-only content.',
       'Listings, photos, saved items, messages, groups and group posts you create, to run the service (Art. 6(1)(b) GDPR). Listing photos added through GISMATE’s photo processing are re-encoded on our server and their camera and location metadata is removed before anyone can see them. Photos uploaded before that processing was introduced are stored as uploaded; remove and re-add them to strip their metadata.',
       'Reports, moderation decisions, blocks, rate-limit counters and security logs, to keep students safe and prevent abuse (Art. 6(1)(f) GDPR). Moderators see the reported content, never who reported it, and the person reported is not told who reported them.',
     ] },
     { heading: 'Service providers', body: [
-      'Supabase, Inc. hosts our database, sign-in and file storage, and Vercel, Inc. serves the web app, both as processors under Art. 28 GDPR.',
+      `Supabase, Inc. hosts our database, sign-in and file storage (servers in Frankfurt, Germany), ${operator.webHost} serves the web app, and ${operator.emailProvider} delivers account and verification emails, each as a processor under Art. 28 GDPR.`,
       ...optional,
     ] },
     { heading: 'How long we keep data', body: [
@@ -39,9 +40,12 @@ function privacy(): Section[] {
 
 function terms(): Section[] {
   return [
-    { heading: 'Who may use GISMATE', body: ['GISMATE is for students aged 16 or older. You must give accurate information and keep your password secret.'] },
+    { heading: 'Who may use GISMATE', body: [
+      'GISMATE is open to everyone aged 16 or older. You must give accurate information and keep your password secret. One person, one account.',
+      'Some offers and spaces are for verified students. Only verify a university email address that is yours and that you are entitled to use as a student. Using someone else’s address, or keeping student status you no longer hold, can lead to removal of the status or suspension.',
+    ] },
     { heading: 'What you post', body: [
-      'Only post genuine housing and marketplace offers that you are entitled to make. Do not post prohibited, illegal, discriminatory, misleading or unsafe content, and do not harass other students.',
+      'Only post genuine offers, jobs, trips and events that you are entitled to make. Do not post prohibited, illegal, discriminatory, misleading or unsafe content, and do not harass other members. Follow the community guidelines.',
       'You keep the rights to your content and allow GISMATE to display it within the service for as long as it is published.',
     ] },
     { heading: 'Deals between students', body: ['GISMATE does not take part in, guarantee or process payments for deals between students. Never pay a deposit before viewing a room or meeting the seller, and never share bank or identity documents in messages.'] },
@@ -64,6 +68,14 @@ function imprint(): Section[] {
 
 function safety(): Section[] {
   return [
+    { heading: 'Community guidelines', body: [
+      'Be respectful. No harassment, hate, threats, sexual content involving anyone without consent, or content that targets people for who they are.',
+      'Be genuine. Post only real offers you are entitled to make, describe items and rooms honestly, and never impersonate a person, landlord, employer or university.',
+      'Be safe. No illegal goods or services, weapons, drugs, counterfeit items, or requests for payment outside a safe, traceable method. Jobs must state real pay and must not ask applicants to pay.',
+      'Respect privacy. Do not post other people’s personal data, addresses, ID documents or photos without their permission.',
+      'Student-only spaces are for verified students. Do not share their content outside them.',
+      'Breaking these guidelines can lead to removal of content, loss of student status or suspension. Every decision comes with a reason you can reply to.',
+    ] },
     { heading: 'Report anything that feels wrong', body: ['Every listing, message, group post and profile has a Report button. Reports go to GISMATE moderators; the person you report is not told who reported them. In a one-to-one conversation they may still be able to guess, so block them as well if you feel unsafe.'] },
     { heading: 'Block someone', body: ['In a conversation, choose Block to stop that person from contacting you. You can unblock them later from the same conversation.'] },
     { heading: 'Common scams', body: ['Requests to pay a deposit before a viewing, to move to another app straight away, to send ID documents or to pay by gift card are warning signs. Report them.'] },

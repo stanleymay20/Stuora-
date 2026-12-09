@@ -15,6 +15,9 @@ export type OperatorConfig = {
   supervisoryAuthority: string;
   legalReviewed: boolean;
   placeholder: boolean;
+  /** Processors named in the privacy notice; set when chosen (EXPO_PUBLIC_*, public facts). */
+  webHost: string;
+  emailProvider: string;
 };
 
 export const OPERATOR_FIELDS = {
@@ -51,6 +54,8 @@ export function readOperatorConfig(env: OperatorEnvironment): OperatorConfig {
     vatId: optional.vatId,
     legalReviewed: env[LEGAL_REVIEW_FLAG] === 'confirmed',
     placeholder,
+    webHost: clean(env.EXPO_PUBLIC_STUORA_WEB_HOST) || '[[web hosting provider — to be completed by the operator]]',
+    emailProvider: clean(env.EXPO_PUBLIC_STUORA_EMAIL_PROVIDER) || '[[email delivery provider — to be completed by the operator]]',
   };
 }
 
@@ -61,6 +66,8 @@ export function assertLegalReady(mode: string | undefined, env: OperatorEnvironm
   const missing = [
     ...Object.entries(OPERATOR_FIELDS).filter(([key]) => /^\[\[/.test(config[key as keyof typeof OPERATOR_FIELDS])).map(([, name]) => name),
     ...(config.legalReviewed ? [] : [LEGAL_REVIEW_FLAG + '=confirmed']),
+    ...(/^\[\[/.test(config.webHost) ? ['EXPO_PUBLIC_STUORA_WEB_HOST'] : []),
+    ...(/^\[\[/.test(config.emailProvider) ? ['EXPO_PUBLIC_STUORA_EMAIL_PROVIDER'] : []),
   ];
   if (config.placeholder || missing.length) {
     throw new Error(`GISMATE configuration: production requires completed legal pages. Missing or placeholder: ${missing.join(', ') || 'contact email format'}.`);

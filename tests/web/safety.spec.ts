@@ -73,7 +73,7 @@ test('an archived listing shows its conversation as closed and disables sending'
 
 test('legal pages are routable, linked from the app and flag missing operator details', async ({ page }) => {
   await backend(page);
-  for (const [route, title] of [['privacy', 'Privacy notice'], ['terms', 'Terms of use'], ['imprint', 'Imprint'], ['safety', 'Safety and reporting']] as const) {
+  for (const [route, title] of [['privacy', 'Privacy notice'], ['terms', 'Terms of use'], ['imprint', 'Imprint'], ['safety', 'Community guidelines and safety']] as const) {
     await page.goto(`/?stuora=${route}`);
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await expect(page.getByText(/Draft for review: operator details are not complete/)).toBeVisible();
