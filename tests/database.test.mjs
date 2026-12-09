@@ -123,7 +123,10 @@ for (const inheritedGrants of [false, true]) {
       await count('authenticated', a, `select * from public.housing_details where listing_id = '${house}' and rent_cents = 62000`, 1);
       await deny(b, `insert into public.job_applications (job_listing_id, applicant_id, status) values ('${job}', '${b}', 'accepted')`);
       await deny(b, `insert into public.job_applications (job_listing_id, applicant_id) values ('${job}', '${a}')`);
-      await count('authenticated', b, `insert into public.job_applications (job_listing_id, applicant_id, cover_note) values ('${job}', '${b}', 'My application') returning *`, 1);
+      // Security review F-02: applications go only through the guarded RPC.
+      await deny(b, `insert into public.job_applications (job_listing_id, applicant_id, cover_note) values ('${job}', '${b}', 'My application')`);
+      await count('authenticated', b, `select public.student_activity_response('${job}', 'apply', 'My application')`, 1);
+      await deny(b, `delete from public.job_applications`);
       await count('authenticated', a, 'select * from public.job_applications', 1);
       await count('authenticated', c, 'select * from public.job_applications', 0);
       await deny(b, `update public.job_applications set status = 'accepted'`);
@@ -172,7 +175,9 @@ for (const inheritedGrants of [false, true]) {
       await deny(a, 'update public.student_benefits set verified_at = now()');
       await deny(a, `insert into public.benefit_redemptions (benefit_id, user_id, savings_cents) select id, '${a}', 999999 from public.student_benefits`);
       await deny(a, `insert into public.reports (reporter_id, reported_user_id, reason) values ('${b}', '${c}', 'spam')`);
-      await count('authenticated', a, `insert into public.reports (reporter_id, reported_user_id, reason) values ('${a}', '${c}', 'spam') returning id`, 1);
+      // Security review F-01: direct inserts could name any account; only report_content may file.
+      await deny(a, `insert into public.reports (reporter_id, reported_user_id, reason) values ('${a}', '${c}', 'spam')`);
+      await count('authenticated', a, `select public.report_content('user', '${c}', 'spam', 'Repeated unsolicited messages') id`, 1);
       await count('authenticated', b, 'select id from public.reports', 0);
       // Existing bookmark table RLS: saved rows belong exclusively to their user.
       await count('authenticated', b, "insert into public.saved_listings (user_id,listing_id) values ('" + b + "','" + house + "') returning *", 1);

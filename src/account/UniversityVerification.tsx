@@ -32,7 +32,7 @@ export default function UniversityVerification({ state, loading, failed, onChang
   const send = () => run(async () => {
     const r = await sendInstitutionCode(email);
     setStep('code'); setCode('');
-    setNotice(`We sent a 6-digit code to ${email.trim().toLowerCase()}${r.institution ? ` (${r.institution})` : ''}. It is valid for 15 minutes.`);
+    setNotice(`We sent an 8-digit code to ${email.trim().toLowerCase()}${r.institution ? ` (${r.institution})` : ''}. It is valid for 15 minutes.`);
   });
   const confirm = () => run(async () => {
     const r = await confirmInstitutionCode(code);
@@ -78,11 +78,11 @@ export default function UniversityVerification({ state, loading, failed, onChang
         <Text style={s.buttonText}>{busy ? 'Please wait…' : 'Send code'}</Text>
       </Pressable>
     </> : <>
-      <Text style={s.label}>6-digit code</Text>
-      <TextInput accessibilityLabel="Verification code" keyboardType="number-pad" autoComplete="one-time-code" maxLength={6}
+      <Text style={s.label}>8-digit code</Text>
+      <TextInput accessibilityLabel="Verification code" keyboardType="number-pad" autoComplete="one-time-code" maxLength={8}
         value={code} onChangeText={setCode} editable={!busy} style={s.input} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Confirm code" disabled={busy || code.length !== 6}
-        onPress={() => void confirm()} style={[s.button, (busy || code.length !== 6) && s.disabled]}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Confirm code" disabled={busy || code.length !== 8}
+        onPress={() => void confirm()} style={[s.button, (busy || code.length !== 8) && s.disabled]}>
         <Text style={s.buttonText}>{busy ? 'Please wait…' : 'Confirm'}</Text>
       </Pressable>
       <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setStep('email'); setIssue(''); setNotice(''); }}>

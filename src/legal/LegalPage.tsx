@@ -84,7 +84,7 @@ function verification(): Section[] {
       'Anyone aged 16 or older can use GISMATE with a personal or institutional email address. Verifying a university email address is optional. It unlocks offers, spaces and posts that are limited to verified students. You verify from your profile without creating a second account.',
     ] },
     { heading: 'How it works', body: [
-      'You enter your university email address. If the university’s domain is in our list, we email a six-digit code to that address. Entering the code within 15 minutes proves that you can receive email there. You have five attempts per code, and requests are rate-limited.',
+      'You enter your university email address. If the university’s domain is in our list, we email an eight-digit code to that address. Entering the code within 15 minutes proves that you can receive email there. You have five attempts per code, and requests are rate-limited.',
       'A verified address counts for one year. After that, verify again to keep student status. You can remove a verified address at any time.',
       'One university address can be verified by one GISMATE account at a time, and another member’s sign-in address cannot be verified as yours.',
     ] },

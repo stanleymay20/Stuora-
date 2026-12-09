@@ -230,6 +230,33 @@ select pg_temp.expect('Signed-out: cannot confirm a code', $q$select public.conf
 select pg_temp.expect('Signed-out: cannot export data', $q$select public.export_my_data()$q$, false);
 reset role;
 
+-- Security review fixes (20261209170000) on the live schema ------------------------------
+select set_config('request.jwt.claim.sub', pg_temp.id('l')::text, true);
+set local role authenticated;
+select pg_temp.expect('F-01 L cannot insert a report directly (framing S for G''s desk)',
+  $q$insert into public.reports (reporter_id, listing_id, reported_user_id, reason) values (pg_temp.id('l'), pg_temp.id('g_desk'), pg_temp.id('s'), 'fraud')$q$, false);
+select pg_temp.expect('F-01 L reports G''s desk through report_content',
+  $q$insert into _ids select 'l_report', public.report_content('listing', pg_temp.id('g_desk'), 'spam', 'Rollback-only QA report.')$q$, true);
+select pg_temp.expect('F-02 L cannot insert a job application directly',
+  $q$insert into public.job_applications (job_listing_id, applicant_id, cover_note) values (pg_temp.id('g_desk'), pg_temp.id('l'), 'x')$q$, false);
+select pg_temp.expect('F-15 L cannot rewrite saved items', $q$update public.saved_listings set created_at = now() where user_id = pg_temp.id('l')$q$, false);
+reset role;
+select pg_temp.check('F-01 the report names the desk''s author', $q$select reported_user_id = pg_temp.id('g') from public.reports where id = pg_temp.id('l_report')$q$);
+select pg_temp.check('F-03 canonical mailbox ignores case and +tags', $q$select private.canonical_email(' A.B+x@Uni.Example ') = 'a.b@uni.example'$q$);
+select pg_temp.check('F-04 the revoked address is blocked at address level',
+  $q$select exists(select 1 from private.blocked_mailboxes b join public.student_affiliations a on b.mailbox_sha256 = private.mailbox_hash(a.email) where a.id = pg_temp.id('v_aff') and b.reason = 'admin_revoked')$q$);
+select pg_temp.check('F-04 the suspended member''s login is blocked',
+  $q$select exists(select 1 from private.blocked_mailboxes b join auth.users u on b.mailbox_sha256 = private.mailbox_hash(u.email) where u.id = pg_temp.id('s') and b.reason = 'suspension')$q$);
+insert into public.moderators (user_id) values (pg_temp.id('s'));
+select pg_temp.check('F-07 a suspended moderator has no moderator powers', $q$select not private.is_moderator(pg_temp.id('s'))$q$);
+select pg_temp.check('F-07 an unsuspended moderator keeps them', $q$select private.is_moderator(pg_temp.id('m'))$q$);
+select pg_temp.check('F-08 reports survive their reporter', $q$select confdeltype = 'n' from pg_constraint where conname = 'reports_reporter_id_fkey'$q$);
+insert into _ids values ('t', gen_random_uuid());
+insert into auth.users (id, email, email_confirmed_at, aud, role)
+values (pg_temp.id('t'), 'qa-t+' || substr(md5(random()::text), 1, 8) || '@gisma-student.com', now(), 'authenticated', 'authenticated');
+select pg_temp.check('F-12 a +tag GISMA login does not qualify as a student login', $q$select not private.has_gisma_student_email(pg_temp.id('t'))$q$);
+select pg_temp.check('F-12 a plain GISMA login still does', $q$select private.has_gisma_student_email(pg_temp.id('l'))$q$);
+
 do $$ begin
   raise exception 'STUORA_QA_RESULT %', (select json_build_object(
     'passed', count(*) filter (where ok), 'failed', count(*) filter (where not ok),

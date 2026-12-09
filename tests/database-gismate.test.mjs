@@ -66,8 +66,8 @@ function actors(db) {
   return { as, svc, deny, rows, sees, listing, group };
 }
 
-// The Edge Function's half: a random 6-digit code and its salted hash.
-function challenge(code = String(randomBytes(4).readUInt32BE() % 1_000_000).padStart(6, '0')) {
+// The Edge Function's half: a random 8-digit code and its salted hash.
+function challenge(code = String(randomBytes(4).readUInt32BE() % 100_000_000).padStart(8, '0')) {
   const salt = randomBytes(16).toString('hex');
   return { code, salt, hash: createHash('sha256').update(`${salt}:${code}`).digest('hex') };
 }
@@ -274,7 +274,7 @@ test('Verification: emailed code proves an institutional address; only student d
   assert.equal(sent.status, 'sent');
   assert.equal(sent.email, 'pat.personal@gisma-student.com');
   assert.equal(sent.institution, 'GISMA University of Applied Sciences');
-  for (let i = 0; i < 5; i++) assert.equal((await confirm(P, '000000' === sent.code ? '111111' : '000000')).status, 'incorrect');
+  for (let i = 0; i < 5; i++) assert.equal((await confirm(P, '00000000' === sent.code ? '11111111' : '00000000')).status, 'incorrect');
   assert.equal((await confirm(P, sent.code)).status, 'too_many_attempts');
   assert.equal((await status(P)).verified_student, false);
 
@@ -477,6 +477,31 @@ test('Administrators find an affiliation to revoke; members and moderators canno
   await db.close();
 });
 
+test('Verified students create student-only content atomically; members cannot, and nothing leaks', async () => {
+  const { db, as, rows, deny } = await world();
+  const desk = (await as(S1, `select public.save_student_listing_for_audience('verified_students','marketplace','Student-only desk','', 'Köln',0,null,null,null,'good') id`)).rows[0].id;
+  const ev = (await as(S1, `select public.publish_student_activity_for_audience('verified_students','event','Student-only mixer','Köln','',
+    '{"venue_name":"Hall","starts_at":"2099-01-01T12:00:00Z","capacity":5}'::jsonb) id`)).rows[0].id;
+  const grp = (await as(S1, `select public.create_student_group_for_audience('verified_students','Students only circle','', 'Köln','Study') id`)).rows[0].id;
+  for (const [table, id] of [['listings', desk], ['listings', ev], ['student_groups', grp]])
+    assert.equal((await rows(S1, `select audience from public.${table} where id='${id}'`))[0].audience, 'verified_students');
+  assert.equal((await rows(S2, `select id from public.listings where id='${desk}'`)).length, 1, 'another verified student sees it');
+  assert.equal((await rows(P, `select id from public.listings where id='${desk}'`)).length, 0, 'a member does not');
+  assert.equal((await rows(P, `select id from public.student_groups where id='${grp}'`)).length, 0);
+  // A member asking for the student-only audience is refused and nothing is created.
+  const before = (await rows(P, `select count(*)::int n from public.listings where owner_id='${P}'`))[0].n;
+  await deny(P, `select public.save_student_listing_for_audience('verified_students','marketplace','Sneaky desk','', 'Köln',0,null,null,null,'good')`);
+  await deny(P, `select public.create_student_group_for_audience('verified_students','Sneaky circle','', 'Köln','Study')`);
+  assert.equal((await rows(P, `select count(*)::int n from public.listings where owner_id='${P}'`))[0].n, before);
+  assert.equal((await rows(P, `select count(*)::int n from public.student_groups where owner_id='${P}'`))[0].n, 0);
+  // Members create for all members through the same path.
+  const open = (await as(P, `select public.publish_student_activity_for_audience('members','job','Barista','Köln','',
+    '{"company_name":"Cafe","compensation_text":"EUR 14/h","workplace_mode":"onsite"}'::jsonb) id`)).rows[0].id;
+  assert.equal((await rows(P, `select audience from public.listings where id='${open}'`))[0].audience, 'members');
+  await deny(null, `select public.save_student_listing_for_audience('members','marketplace','Anon desk','', 'Köln',0,null,null,null,'good')`);
+  await db.close();
+});
+
 test('Review F5: another account\'s login address cannot be verified as an affiliation', async () => {
   const { db, as, svc } = await world();
   const c = await begin(svc, P, 's1@gisma-student.com');
@@ -519,10 +544,149 @@ test('Review F8: rolling back restores the GISMA-only directory and resets recor
   await as(P, `select public.set_profile_discovery(true)`);
   await db.exec(`select set_config('request.jwt.claim.sub', '', false)`);
   const rb = new URL('../supabase/rollback/', import.meta.url);
-  for (const f of ['20261209130000_gismate_server_copy', '20261209120000_export_verification_data', '20261209110000_open_member_access', '20261209100000_institution_verification'])
-    await db.exec(readFileSync(new URL(`${f}.down.sql`, rb), 'utf8'));
+  // Every GA rollback, newest first (derived from the folder so none is skipped).
+  const downs = readdirSync(rb).filter(f => f.endsWith('.down.sql') && f >= '20261209100000').sort().reverse();
+  assert.ok(downs.length >= 7);
+  for (const f of downs) await db.exec(readFileSync(new URL(f, rb), 'utf8'));
   assert.equal((await db.query(`select is_discoverable from public.profiles where id='${P}'`)).rows[0].is_discoverable, false);
   assert.equal((await db.query(`select count(*)::int n from public.profiles where student_status='verified'`)).rows[0].n, 0);
   assert.equal((await rows(S2, `select id from public.profiles where id='${S1}'`)).length, 1, 'GISMA directory intact');
+  await db.close();
+});
+
+// ---- Independent security review (docs/GISMATE_SECURITY_REVIEW.md) ----
+async function activity(as, user, kind) {
+  const details = kind === 'job' ? '{"company_name":"Muster GmbH","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}'
+    : '{"destination":"Potsdam","starts_at":"2099-01-01T12:00Z","capacity":4}';
+  const id = (await as(user, `select public.publish_student_activity('${kind}','Test ${kind}','Köln','x','${details}') id`)).rows[0].id;
+  await as(M, `select public.review_student_activity('${id}','approve','Checked by the moderator.')`);
+  return id;
+}
+async function uni(as) {
+  await as(ADM, `select public.admin_upsert_institution_domain('Example University','DE','https://uni.example','stud.uni.example','students', true)`);
+}
+
+test('Review F-01/F-08/F-14: reports cannot frame another account, survive the reporter, and need visibility', async () => {
+  const { db, as, svc, deny, rows, listing, legacyRoom } = await world();
+  const desk = await listing(P, 'marketplace', 'Desk');
+  // F-01: the forged pairing (P's listing, Q as the "author") is impossible both ways.
+  await deny(S2, `insert into public.reports (reporter_id, listing_id, reported_user_id, reason) values ('${S2}','${desk}','${Q}','fraud')`);
+  await assert.rejects(db.exec(`insert into public.reports (reporter_id, listing_id, reported_user_id, reason) values ('${S2}','${desk}','${Q}','fraud')`),
+    /author of the reported content/);
+  const r = (await as(S2, `select public.report_content('listing','${desk}','fraud','Asks for payment upfront') id`)).rows[0].id;
+  assert.equal((await db.query(`select reported_user_id from public.reports where id='${r}'`)).rows[0].reported_user_id, P);
+  // Earlier reports count distinct other reporters: S2's own repeats do not inflate it.
+  await as(S2, `select public.report_content('user','${P}','spam','Messages me repeatedly')`);
+  await as(Q, `select public.report_content('user','${P}','spam','Messages me repeatedly too')`);
+  await as(Q, `select public.report_content('listing','${desk}','spam','Same desk again and again')`);
+  const q = (await rows(M, `select * from public.moderation_queue() where id='${r}'`))[0];
+  assert.equal(Number(q.prior_reports), 1, 'one other person, however many reports');
+  // F-14: a member cannot report (or probe) verified-students-only content.
+  await assert.rejects(as(P, `select public.report_content('listing','${legacyRoom}','spam','Probing hidden content')`));
+  // F-08: the report outlives the reporter's account.
+  await db.exec(`delete from public.profiles where id='${S2}'`);
+  assert.equal((await db.query(`select reporter_id from public.reports where id='${r}'`)).rows[0].reporter_id, null);
+  await db.close();
+});
+
+test('Review F-02/F-15: applications only through the guarded RPC; suspended accounts cannot apply or join', async () => {
+  const { db, as, deny } = await world();
+  const job = await activity(as, P, 'job');
+  await deny(Q, `insert into public.job_applications (job_listing_id, applicant_id, cover_note) values ('${job}','${Q}','Hi')`);
+  await as(Q, `select public.student_activity_response('${job}','apply','I can start Monday.')`);
+  await deny(Q, `delete from public.job_applications where applicant_id='${Q}'`);
+  await db.exec(`insert into public.account_suspensions(user_id, reason) values ('${X}', 'Suspended for testing purposes.')`);
+  await assert.rejects(as(X, `select public.student_activity_response('${job}','apply','Spam')`), /suspended|confirmed/i);
+  const trip = await activity(as, P, 'trip');
+  await assert.rejects(as(X, `select public.student_activity_response('${trip}','join','')`), /suspended|confirmed/i);
+  // The table-level guard holds even for a path that skipped the RPC's own check.
+  for (const sql of [`insert into public.job_applications (job_listing_id, applicant_id) values ('${job}','${X}')`,
+                     `insert into public.trip_participants (trip_listing_id, user_id) values ('${trip}','${X}')`])
+    await assert.rejects(db.exec(`select set_config('request.jwt.claim.sub', '${X}', false); ${sql}`), /suspended/i);
+  await db.exec(`select set_config('request.jwt.claim.sub', '', false)`);
+  // F-15: saved items cannot be rewritten.
+  await as(Q, `insert into public.saved_listings (listing_id, user_id) values ('${job}','${Q}')`);
+  await deny(Q, `update public.saved_listings set created_at = now() where user_id='${Q}'`);
+  await db.close();
+});
+
+test('Review F-03/F-04: one mailbox per account; revocations and suspensions outlive the account', async () => {
+  const { db, as, svc } = await world();
+  await uni(as);
+  const confirm = async (u, code) => (await as(u, `select public.confirm_institution_email('${code}') r`)).rows[0].r;
+  assert.equal((await confirm(P, (await begin(svc, P, 'pat@stud.uni.example')).code)).status, 'verified');
+  // Plus-address and case variants of a held mailbox are never delivered and never verify.
+  for (const variant of ['Pat+second@stud.uni.example', 'PAT@stud.uni.example']) {
+    const b = await begin(svc, X, variant);
+    assert.equal(b.status, 'sent'); assert.equal(b.deliver, false, variant);
+    assert.notEqual((await confirm(X, b.code)).status, 'verified');
+  }
+  await assert.rejects(db.exec(`insert into public.student_affiliations select (jsonb_populate_record(null::public.student_affiliations, to_jsonb(a) ||
+    jsonb_build_object('id', gen_random_uuid(), 'user_id', '${X}', 'email', 'pat+x@stud.uni.example'))).*
+    from public.student_affiliations a where user_id='${P}'`), /unique|duplicate/i);
+  // Admin revocation, then the account is deleted: the address stays blocked for everyone.
+  const aff = (await db.query(`select id from public.student_affiliations where user_id='${P}'`)).rows[0].id;
+  await as(ADM, `select public.admin_revoke_student_affiliation('${aff}', 'Not a current student at this university.')`);
+  await db.exec(`delete from public.profiles where id='${P}'; delete from auth.users where id='${P}'`);
+  assert.equal((await begin(svc, X, 'pat+new@stud.uni.example')).deliver, false);
+  // A suspended account's verified address is blocked too, even after deletion.
+  assert.equal((await confirm(Q, (await begin(svc, Q, 'quinn@stud.uni.example')).code)).status, 'verified');
+  await db.exec(`insert into public.account_suspensions(user_id, reason) values ('${Q}', 'Suspended for testing purposes.')`);
+  await db.exec(`delete from public.profiles where id='${Q}'; delete from auth.users where id='${Q}'`);
+  assert.equal((await begin(svc, Y, 'Quinn+again@stud.uni.example')).deliver, false);
+  // A blocked login address cannot become a verified student by signing in with it.
+  await db.exec(`insert into auth.users (id, email) values ('${id(20)}','s1+alt@gisma-student.com')`);
+  assert.equal((await db.query(`select private.has_gisma_student_email('${id(20)}') ok`)).rows[0].ok, false, '+tag logins never qualify');
+  await db.close();
+});
+
+test('Review F-05: eight-digit codes, lifetime and platform caps', async () => {
+  const { db, as, svc } = await world();
+  await uni(as);
+  const confirm = async (u, code) => (await as(u, `select public.confirm_institution_email('${code}') r`)).rows[0].r;
+  const b = await begin(svc, X, 'xan@stud.uni.example');
+  assert.match(b.code, /^[0-9]{8}$/);
+  // A six-digit code is refused even when its hash is the stored one.
+  const six = await begin(svc, Y, 'yara.six@stud.uni.example', challenge('123456'));
+  assert.equal((await confirm(Y, '123456')).status, 'incorrect', 'six digits are never accepted');
+  // 20 code entries per account across codes, then locked out.
+  await db.exec(`update private.institution_email_challenges set attempts = 20 where user_id='${X}' and consumed_at is null and id <> (
+    select id from private.institution_email_challenges where user_id='${X}' order by created_at desc limit 1)`);
+  await db.exec(`insert into private.institution_email_challenges select (jsonb_populate_record(null::private.institution_email_challenges, to_jsonb(c) || jsonb_build_object('id', gen_random_uuid(),
+      'attempts', 20, 'created_at', now() - interval '20 days', 'expires_at', now() - interval '20 days', 'consumed_at', now() - interval '20 days'))).*
+      from private.institution_email_challenges c where user_id='${X}' limit 1`);
+  assert.equal((await confirm(X, b.code)).status, 'too_many_attempts');
+  assert.equal((await begin(svc, X, 'xan@stud.uni.example')).status, 'rate_limited');
+  // Per-domain daily cap.
+  await db.exec(`insert into private.institution_email_challenges select (jsonb_populate_record(null::private.institution_email_challenges, to_jsonb(c) || jsonb_build_object('id', gen_random_uuid(),
+      'user_id', '${S1}', 'email', 'n'||g||'@stud.uni.example', 'attempts', 0, 'created_at', now() - interval '1 hour'))).*
+      from generate_series(1, 100) g, (select * from private.institution_email_challenges where user_id='${X}' limit 1) c`);
+  assert.equal((await begin(svc, Y, 'yara@stud.uni.example')).status, 'rate_limited');
+  await db.close();
+});
+
+test('Review F-07: suspended moderators lose powers, cannot self-lift, and cannot suspend staff', async () => {
+  const { db, as, listing } = await world();
+  await db.exec(`insert into public.moderators (user_id) values ('${ADM}')`);
+  const desk = await listing(ADM, 'marketplace', 'Admin desk');
+  const r = (await as(P, `select public.report_content('listing','${desk}','spam','Testing staff protection') id`)).rows[0].id;
+  await assert.rejects(as(M, `select public.moderate_report('${r}','suspend_user','Trying to suspend an administrator.')`), /administrator/);
+  await db.exec(`insert into public.account_suspensions(user_id, reason) values ('${M}', 'Moderator suspended for review.')`);
+  assert.equal((await db.query(`select private.is_moderator('${M}') ok`)).rows[0].ok, false);
+  await assert.rejects(as(M, `select public.lift_suspension('${M}', 'Lifting my own suspension.')`));
+  await as(ADM, `select public.lift_suspension('${M}', 'Review completed, reinstated.')`);
+  assert.equal((await db.query(`select private.is_moderator('${M}') ok`)).rows[0].ok, true);
+  await db.close();
+});
+
+test('Review F-09: the data export covers applications, participation, verification and files', async () => {
+  const { db, as } = await world();
+  const job = await activity(as, P, 'job');
+  await as(Q, `select public.student_activity_response('${job}','apply','Maths tutor.')`);
+  const e = (await as(Q, `select public.export_my_data() d`)).rows[0].d;
+  for (const k of ['job_applications', 'trip_participation', 'event_participation', 'activity_details', 'verification_attempts', 'publisher_requests', 'group_files'])
+    assert.ok(k in e, k);
+  assert.equal(e.job_applications.length, 1);
+  assert.equal(e.job_applications[0].cover_note, 'Maths tutor.');
   await db.close();
 });

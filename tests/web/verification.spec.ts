@@ -33,7 +33,7 @@ test('a personal-email member verifies a university address with an emailed code
   await page.route('https://stuora-test.invalid/rest/v1/rpc/confirm_institution_email', async route => {
     const body = route.request().postDataJSON();
     confirms.push(body);
-    if (body.p_code !== '482913') return route.fulfill({ json: { status: 'incorrect', attempts_left: 3 } });
+    if (body.p_code !== '48291375') return route.fulfill({ json: { status: 'incorrect', attempts_left: 3 } });
     verified = true;
     return route.fulfill({ json: { status: 'verified', verified_student: true, needs_manual_review: false } });
   });
@@ -55,19 +55,19 @@ test('a personal-email member verifies a university address with an emailed code
 
   await card.getByLabel('University email').fill(' Pat.P@gisma-student.com ');
   await card.getByRole('button', { name: 'Send verification code' }).click();
-  await expect(card.getByText(/We sent a 6-digit code to pat\.p@gisma-student\.com/)).toBeVisible();
+  await expect(card.getByText(/We sent an 8-digit code to pat\.p@gisma-student\.com/)).toBeVisible();
   expect(codesRequested.at(-1)).toEqual({ email: 'Pat.P@gisma-student.com' });
 
-  await card.getByLabel('Verification code', { exact: true }).fill('111111');
+  await card.getByLabel('Verification code', { exact: true }).fill('11111111');
   await card.getByRole('button', { name: 'Confirm code' }).click();
   await expect(card.getByText('That code is not right. 3 attempts left.')).toBeVisible();
-  await card.getByLabel('Verification code', { exact: true }).fill('482913');
+  await card.getByLabel('Verification code', { exact: true }).fill('48291375');
   await card.getByRole('button', { name: 'Confirm code' }).click();
   await expect(card.getByText('Verified. Student-only features are now open to you.')).toBeVisible();
   await expect(card.getByText(/pat\.p@gisma-student\.com · Student until/)).toBeVisible();
   await expect(page.getByText(/Member · Verified student/).first()).toBeVisible();
   // The client sends only the code: never a user id, email or status.
-  expect(confirms).toEqual([{ p_code: '111111' }, { p_code: '482913' }]);
+  expect(confirms).toEqual([{ p_code: '11111111' }, { p_code: '48291375' }]);
 
   await card.getByRole('button', { name: 'My university is not supported yet' }).click();
   await card.getByLabel('University name').fill('Freie Universität Berlin');
@@ -96,9 +96,9 @@ test('a malformed code is rejected locally without calling the server', async ({
   const card = page.getByTestId('university-verification');
   await card.getByLabel('University email').fill('pat@gisma-student.com');
   await card.getByRole('button', { name: 'Send verification code' }).click();
-  // Six characters but not digits: the field accepts it, the client refuses it.
-  await card.getByLabel('Verification code', { exact: true }).fill('12a45b');
+  // Eight characters but not digits: the field accepts it, the client refuses it.
+  await card.getByLabel('Verification code', { exact: true }).fill('12a45b78');
   await card.getByRole('button', { name: 'Confirm code' }).click();
-  await expect(card.getByText('Enter the 6-digit code from the email.')).toBeVisible();
+  await expect(card.getByText('Enter the 8-digit code from the email.')).toBeVisible();
   expect(confirmCalls).toBe(0);
 });

@@ -54,7 +54,7 @@ export async function sendInstitutionCode(email: string): Promise<{ institution:
 
 export async function confirmInstitutionCode(code: string): Promise<ConfirmOutcome> {
   const trimmed = code.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(trimmed)) return { ok: false, message: 'Enter the 6-digit code from the email.' };
+  if (!/^\d{8}$/.test(trimmed)) return { ok: false, message: 'Enter the 8-digit code from the email.' };
   const { data, error } = await supabase.rpc('confirm_institution_email', { p_code: trimmed });
   if (error) return { ok: false, message: 'The code could not be checked. Try again.' };
   const r = (data ?? {}) as { status?: string; verified_student?: boolean; needs_manual_review?: boolean; attempts_left?: number };

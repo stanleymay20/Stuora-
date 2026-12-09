@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { HttpError } from "../_shared/http.ts";
 import {
-  type ChallengeResult, encodeMessage, generateCode, hashCode, type InstitutionEmailDeps, normaliseEmail,
+  type ChallengeResult, encodeMessage, generateCode, hashCode, type InstitutionEmailDeps, normaliseEmail, SENT_FLOOR_MS,
   type SmtpConnection, smtpConfig, smtpSend, startVerification,
 } from "./core.ts";
 
@@ -27,7 +27,7 @@ Deno.test("sends the code that matches the stored hash, never the hash itself", 
   assert.equal(u, user);
   assert.equal(email, "a@gisma-student.com");
   assert.match(salt, /^[0-9a-f]{32}$/);
-  const code = calls.sent!.text.match(/code is: (\d{6})/)![1];
+  const code = calls.sent!.text.match(/code is: (\d{8})/)![1];
   assert.equal(await hashCode(salt, code), hash, "the emailed code verifies against the stored hash");
   assert.ok(!calls.sent!.text.includes(hash) && !calls.sent!.text.includes(salt));
   assert.equal(calls.sent!.to, "a@gisma-student.com");
@@ -59,11 +59,11 @@ Deno.test("rejects malformed and header-injection addresses before touching the 
   assert.equal(normaliseEmail(" Max.Muster@Stud.Uni-Example.DE "), "max.muster@stud.uni-example.de");
 });
 
-Deno.test("codes are six digits and roughly uniform", () => {
+Deno.test("codes are eight digits and roughly uniform", () => {
   const counts = new Array(10).fill(0);
   for (let i = 0; i < 20_000; i++) {
     const c = generateCode(b => crypto.getRandomValues(b));
-    assert.match(c, /^\d{6}$/);
+    assert.match(c, /^\d{8}$/);
     counts[Number(c[0])]++;
   }
   for (const n of counts) assert.ok(n > 1_700 && n < 2_300, `first digit frequency ${n}`);
@@ -151,4 +151,16 @@ Deno.test("an unavailable address gets the same answer as a sent code, and nothi
   assert.deepEqual(a, b);
   assert.ok(sent.calls.sent);
   assert.equal(held.calls.sent, undefined);
+});
+
+Deno.test("held and deliverable addresses take the same time to answer (F-06)", async () => {
+  const timed = (deliver: boolean, sendMs: number) => {
+    let clock = 0; const f = fakes({ status: "sent", email: "a@uni.example", institution: "U", grants_student: true, deliver });
+    const send = f.deps.send;
+    return startVerification({ ...f.deps, now: () => clock, sleep: async ms => { clock += ms; },
+      send: async m => { clock += sendMs; await send(m); } }, user, "a@uni.example").then(() => clock);
+  };
+  assert.equal(await timed(false, 0), SENT_FLOOR_MS);
+  assert.equal(await timed(true, 800), SENT_FLOOR_MS);
+  assert.equal(await timed(true, 0), SENT_FLOOR_MS);
 });

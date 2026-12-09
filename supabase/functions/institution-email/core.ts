@@ -15,7 +15,16 @@ export type InstitutionEmailDeps = {
   begin(userId: string, email: string, salt: string, hash: string): Promise<ChallengeResult>;
   send(message: { to: string; subject: string; text: string }): Promise<void>;
   random(bytes: Uint8Array): Uint8Array;
+  /** Clock and timer; injectable for tests. */
+  now?(): number;
+  sleep?(ms: number): Promise<void>;
 };
+
+/** Every "sent" answer takes at least this long, whether or not an email was
+ * actually sent, so response time does not reveal that an address is held
+ * (security review F-06). SMTP submissions slower than this still stand out;
+ * the residual is documented in docs/GISMATE_SECURITY_REVIEW.md. */
+export const SENT_FLOOR_MS = 3_000;
 
 const EMAIL = /^[^@\s"<>()\\,;:]{1,64}@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$/;
 
@@ -25,13 +34,13 @@ export function normaliseEmail(value: unknown): string {
   return email;
 }
 
-/** Uniform 6-digit code (rejection sampling, no modulo bias). */
+/** Uniform 8-digit code (rejection sampling, no modulo bias). */
 export function generateCode(random: InstitutionEmailDeps["random"]): string {
-  const limit = Math.floor(0x1_0000_0000 / 1_000_000) * 1_000_000;
+  const limit = Math.floor(0x1_0000_0000 / 100_000_000) * 100_000_000;
   for (;;) {
     const b = random(new Uint8Array(4));
     const n = ((b[0] << 24) >>> 0) + (b[1] << 16) + (b[2] << 8) + b[3];
-    if (n < limit) return String(n % 1_000_000).padStart(6, "0");
+    if (n < limit) return String(n % 100_000_000).padStart(8, "0");
   }
 }
 
@@ -65,6 +74,10 @@ export function verificationEmail(to: string, code: string, institution: string,
 const UNAVAILABLE = "We can't verify this address. If your university is missing, request it in the app.";
 
 export async function startVerification(deps: InstitutionEmailDeps, userId: string, rawEmail: unknown) {
+  const now = deps.now ?? (() => performance.now());
+  const sleep = deps.sleep ?? (ms => new Promise<void>(r => setTimeout(r, ms)));
+  const started = now();
+  const pad = async () => { const left = SENT_FLOOR_MS - (now() - started); if (left > 0) await sleep(left); };
   const email = normaliseEmail(rawEmail);
   const code = generateCode(deps.random);
   const salt = hex(deps.random(new Uint8Array(16)));
@@ -74,14 +87,17 @@ export async function startVerification(deps: InstitutionEmailDeps, userId: stri
       // deliver=false: the address is unavailable (held by another account or
       // blocked). The caller gets the identical answer and nothing is sent,
       // so the endpoint cannot be used to find out who verified an address.
-      if (result.deliver === false)
+      if (result.deliver === false) {
+        await pad();
         return { status: "sent" as const, institution: result.institution ?? null, grantsStudent: result.grants_student === true };
+      }
       try {
         await deps.send(verificationEmail(result.email ?? email, code, result.institution ?? "your institution",
           result.grants_student === true));
       } catch {
         throw new HttpError(503, "MAIL", "The verification email could not be sent. Try again in a few minutes.");
       }
+      await pad();
       return { status: "sent" as const, institution: result.institution ?? null, grantsStudent: result.grants_student === true };
     case "invalid_email": throw new HttpError(400, "EMAIL", "Enter a valid university email address");
     case "unsupported_domain":
