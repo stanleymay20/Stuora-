@@ -1,0 +1,3 @@
+# Founder ownership for all paths. Enforcement requires active GitHub branch rules.
+# Require code-owner approval, dismiss stale approvals, and block direct pushes on release branches.
+* @stanleymay20
