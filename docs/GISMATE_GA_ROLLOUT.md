@@ -45,13 +45,13 @@ student-only audience until its author changes it.
 | Messaging, blocking, reporting | Working |
 | Groups and group discussion | Working; group file upload off in store builds |
 | University verification | Code flow, admin domains, requests working; **emails blocked on SMTP**; function fails closed (503) |
-| Listing photos | Built and deployed; **off** until the stable Cloudflare staging origin exists |
+| Listing photos | Keep disabled until the bucket is private and signed-out and cross-audience reads are denied on staging |
 | AI assistant | Feature-flagged off in store builds until the provider DPA is reviewed |
 | External job feeds (Adzuna, Bundesagentur) | **Disabled** by decision |
 | City lookup (Nominatim/Photon) | Off in store builds |
 | Partner student offers | Working for verified students; no offers seeded |
 | Business Hub, billing | Not built; strategy in the revenue document; billing stays off until authorised |
-| PWA install and offline shell | Working in tests; not deployed (no Cloudflare project yet) |
+| PWA install and offline shell | Web build deployed to Cloudflare staging; install and offline behaviour still need a device check |
 
 ## 3. Database migrations (staging)
 
@@ -87,13 +87,13 @@ data-preserving procedure in the infrastructure plan §7.
 | Browser tests (3 workers) | **242 passed**, 18 project-specific skips, 0 failed (incl. PWA, admin, accessibility) | Local, 9 Dec |
 | CI on the exact head | See §10 | GitHub Actions |
 | Edge Functions on staging | institution-email **v2** (8-digit codes, timing floor; fails closed until SMTP), group-file-download v5, listing-photo-intake v16 | Deployed from the repository |
-| Web hosting (Cloudflare Pages) | Build and origin binding ready; **no project yet** (OWNER: account) | `scripts/build-cloudflare-web.mjs`, tests |
+| Web hosting (Cloudflare Pages) | Staging live; member sign-in and city-filtered Ticketmaster results verified on 11 Dec | `scripts/build-cloudflare-web.mjs`, tests |
 | Email (Auth + codes) | **Blocked**: domain + Brevo account (OWNER) | Domain and email doc |
 | Legal | Drafts complete; **not reviewed by a lawyer**; operator data missing; authority depends on your establishment | Legal pack |
 | Trademark | Due diligence prepared; applications drafted, **not filed** | Trademark doc |
 | Stores | Existing records reused; Apple membership status and Play production access **not yet verified** (needs your sign-in) | Store prep |
 | Physical devices | Not done (OWNER devices) | Store prep §8 |
-| Backups and monitoring | Workflow written (`ops-monitor.yml`); **inactive until secrets** | Infrastructure §4, §6 |
+| Backups and monitoring | Workflow exists on the release branch. Scheduled operation requires the workflow on the default branch, configured secrets, and a verified run and restore | Infrastructure §4, §6 |
 | Production | **Paused, untouched, unauthorised** | Infrastructure §1 |
 
 ## 5. Web and email architecture
@@ -111,7 +111,11 @@ data-preserving procedure in the infrastructure plan §7.
   (confirmation, password recovery) and university codes. Needs the domain for
   SPF, DKIM and DMARC. DNSSEC on at the registrar/Cloudflare.
 
-## 6. Staging acceptance (after SMTP and the Cloudflare staging origin)
+## 6. Staging acceptance
+
+On 11 December 2026 an existing member signed in to `https://gismate-staging.pages.dev` and opened Life → Events. After deploying `external-data` v27 with JWT checks enabled, the Berlin filter returned 16 Ticketmaster listings and Hamburg returned 12. Switching back to Berlin and reloading returned 16 again. These counts describe that session only. Cloudflare reported `d5dc0bd` deployed and all four jobs passed in [CI run 48869282830](https://github.com/stanleymay20/Stuora-/actions/runs/48869282830).
+
+The full two-account acceptance run below remains open. Use dedicated accounts for deletion. Group uploads also require a working cleanup schedule and proof that deletion removes stored files.
 
 1. Member P signs up with a personal email, confirms, creates a profile, opts into the directory.
 2. P posts Marketplace and Housing items, publishes a job and a trip; a moderator approves them.
@@ -122,7 +126,7 @@ data-preserving procedure in the infrastructure plan §7.
 7. Reporting: Q reports a message; moderator removes it; both get notices.
 8. Password recovery email arrives and the link opens the app on web, Android and iPhone.
 9. Account deletion: Q deletes the account; Q's content is gone; reports Q filed remain without Q's identity.
-10. Listing photos: activate on staging, upload, view, remove.
+10. Listing photos: apply the private bucket migration on staging, verify access controls, then test upload, authorised viewing and removal.
 
 Record each step with date, device and result. A failure keeps the beta closed.
 
@@ -159,9 +163,9 @@ Rollback: infrastructure plan §7 (turn off, forward fix, then data-preserving s
 | Blocker | Type | Needs |
 |---|---|---|
 | Domain purchase (`gismate.com`, `gismate.de`) | Financial | Your approval after exact checkout prices |
-| Brevo and Cloudflare accounts | Authentication | You create/sign in; I configure |
+| Brevo account | Authentication | You create/sign in; I configure |
 | SMTP → real email tests (signup, recovery, codes, deletion confirmation) | Depends on the two above | — |
-| Listing photos | Depends on the Cloudflare staging origin | — |
+| Listing photos | Private media migration and audience-isolation checks | Verify before enabling |
 | Operator details and supervisory authority | Legal | Establishment address and the list in the legal pack |
 | Lawyer review | Legal | Reviewer |
 | Trademark filings (DPMA/EUIPO) | Financial and legal | Your decision; drafts ready, not filed |
