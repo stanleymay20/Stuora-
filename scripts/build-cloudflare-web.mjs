@@ -49,6 +49,9 @@ export function deriveCloudflareOrigins(env) {
   const url = env.CF_PAGES_URL ?? '';
   const host = new RegExp(`^https://[a-f0-9]{8}\\.${name}\\.pages\\.dev$`);
   if (!host.test(url)) throw new Error('Cloudflare supplied an unrecognized deployment URL.');
+  // The primary branch of the dedicated staging project serves the project hostname.
+  if (name === 'gismate-staging' && env.CF_PAGES_BRANCH === 'release/gismate-ga')
+    return { origin: url, alias: 'https://gismate-staging.pages.dev' };
   const alias = branchAlias(env.CF_PAGES_BRANCH ?? '');
   return { origin: url, alias: alias ? `https://${alias}.${name}.pages.dev` : null };
 }

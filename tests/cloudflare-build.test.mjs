@@ -35,3 +35,13 @@ test('branch aliases are lower case, hyphenated and at most 28 characters', () =
   assert.equal(branchAlias('a'.repeat(40)).length, 28);
   assert.equal(branchAlias('///'), null);
 });
+
+test('only the staging release branch receives the stable staging hostname', () => {
+  const env = { ...preview, GISMATE_PAGES_PROJECT: 'gismate-staging',
+    CF_PAGES_URL: 'https://1a2b3c4d.gismate-staging.pages.dev' };
+  assert.deepEqual(deriveCloudflareOrigins(env),
+    { origin: env.CF_PAGES_URL, alias: 'https://gismate-staging.pages.dev' });
+  assert.equal(deriveCloudflareOrigins({ ...env, CF_PAGES_BRANCH: 'feature/example' }).alias,
+    'https://feature-example.gismate-staging.pages.dev');
+  assert.throws(() => deriveCloudflareOrigins({ ...env, EXPO_PUBLIC_SUPABASE_URL: PRODUCTION_URL }));
+});
