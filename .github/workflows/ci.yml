@@ -226,7 +226,7 @@ jobs:
           EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS: enabled
         run: |
           npm run export:web
-          npx playwright test tests/web/external-feed.spec.ts
+          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts
 
       - name: Test trusted listing photo upload in a photo-enabled web build
         env:

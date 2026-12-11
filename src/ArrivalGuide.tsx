@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { features } from './backend/features';
+import JourneyPlanner from './transit/JourneyPlanner';
 
 const cities = {
   Berlin: 'https://service.berlin.de/dienstleistung/120686/',
@@ -84,6 +86,8 @@ export default function ArrivalGuide({ studentId, onSignIn }: { studentId?: stri
           <Choice label="Set arrival date" onPress={() => validDate(draftDate) ? change({ ...plan, arrival: draftDate }) : setError('Enter a valid date as YYYY-MM-DD.')} /></View>
         {tasks.map(task => <View key={task.id} style={s.card}><Text style={s.label}>{task.name}</Text><Text>{task.body}</Text>
           {!!task.url && <Choice label={task.label} onPress={() => link(task.url)} />}
+          {task.id.startsWith('travel-') && !!plan.campus && !!studentId && features.transitPlanner &&
+            <JourneyPlanner destination={campuses[plan.campus]} plannerUrl={vbb} />}
           <View style={s.row}><Choice label="I’m stuck" selected={help === task.id} onPress={() => setHelp(help === task.id ? '' : task.id)} />
             {studentId && <Choice label={plan.done.includes(task.id) ? 'Done · undo' : 'Mark done'} onPress={() => change({ ...plan, done: plan.done.includes(task.id) ? plan.done.filter(id => id !== task.id) : [...plan.done, task.id] })} />}</View>
           {help === task.id && <><Text>{task.tip}</Text>{!!task.contact && <Choice label={task.contactLabel} onPress={() => link(task.contact)} />}{'fallback' in task && !!task.fallback && <Choice label={task.fallbackLabel} onPress={() => link(task.fallback)} />}</>}

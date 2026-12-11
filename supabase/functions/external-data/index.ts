@@ -1,6 +1,7 @@
 // POST /functions/v1/external-data
 //   { "action": "city", "query": "Halle (Saale)" }
 //   { "action": "feed", "kind": "jobs" | "events", "city": "Köln", "query": "werkstudent" }
+//   { "action": "journey", "from": "Alexanderplatz", "to": "Donaustraße 42, 12043 Berlin" }  (VBB)
 // Signed-in students only. Each provider is off until its secrets (and, for
 // Adzuna and the Bundesagentur, an explicit licence/terms flag) are set.
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
@@ -9,6 +10,7 @@ import { type ExternalDeps, loadFeed, lookupCity } from "./core.ts";
 import {
   adzunaProvider, bundesagenturProvider, cityLookupChain, type FeedProvider, geonamesLookup, placeResolver, ticketmasterProvider,
 } from "./providers.ts";
+import { planJourney, vbbProvider } from "./transit.ts";
 
 const env = Deno.env.toObject();
 const url = env.SUPABASE_URL, anonKey = env.SUPABASE_ANON_KEY, serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
@@ -27,6 +29,8 @@ const feeds = [ticketmasterProvider(env), adzunaProvider(env), bundesagenturProv
   .filter((p): p is FeedProvider => p !== null);
 // Stored beside cached cities; city keys always start with a letter, so this cannot collide.
 const BREAKER_KEY = "__refused__";
+// VBB journey planning: off unless VBB_ACCESS_ID is set; VBB_API_BASE picks test (default) or production.
+const transit = vbbProvider(env);
 const cityLookup = cityLookupChain(env, {
   async isOpen() {
     const { data, error } = await admin.rpc("external_cache_get", { p_provider: "nominatim", p_key: BREAKER_KEY });
@@ -42,7 +46,7 @@ const localCityLookup = geonamesLookup(async query => await admin.rpc("geo_city_
 // Feeds: the saved city's best GeoNames match, so providers can search by position.
 const placeLookup = geonamesLookup(async query => await admin.rpc("geo_city_search", { p_query: query, p_limit: 1 }));
 const resolvePlace = placeResolver(placeLookup);
-console.log(JSON.stringify({ event: "external_config", feeds: feeds.map(f => f.id), cityLookup: cityLookup !== null, origins: origins.size }));
+console.log(JSON.stringify({ event: "external_config", feeds: feeds.map(f => f.id), cityLookup: cityLookup !== null, transit: transit?.environment ?? null, origins: origins.size }));
 
 async function rpcBoolean(name: string, args: Record<string, unknown> = {}): Promise<boolean> {
   const { data, error } = await admin.rpc(name, args);
@@ -81,11 +85,17 @@ Deno.serve(async req => {
     };
     if (body.action === "city") return json(200, await lookupCity(deps, body.query), cors);
     if (body.action === "feed") return json(200, await loadFeed(deps, body.kind, body.city, body.query), cors);
+    if (body.action === "journey") {
+      return json(200, await planJourney({
+        transit, fetcher: fetch, consumeQuota: deps.consumeQuota, cacheGet: deps.cacheGet, cachePut: deps.cachePut,
+      }, body.from, body.to), cors);
+    }
     if (body.action === "status") {
       return json(200, {
         cityLookup: cityLookup !== null,
         jobs: feeds.filter(f => f.kind === "jobs").map(f => f.attribution),
         events: feeds.filter(f => f.kind === "events").map(f => f.attribution),
+        transit: transit ? { environment: transit.environment } : null,
       }, cors);
     }
     throw new HttpError(400, "ACTION", "Unsupported action");

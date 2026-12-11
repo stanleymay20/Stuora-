@@ -9,6 +9,10 @@ export const features = {
   aiAssistant: process.env.EXPO_PUBLIC_STUORA_AI_ASSISTANT === 'enabled',
   /** Shows licensed Jobs/Events feeds from the external-data Edge Function. */
   externalFeeds: process.env.EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS === 'enabled',
+  /** VBB journey planning in the arrival guide (external-data "journey"). Follows the
+   *  external-data flag; the server stays the gate and answers FEATURE_DISABLED without a key. */
+  transitPlanner: process.env.EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS === 'enabled'
+    && process.env.EXPO_PUBLIC_STUORA_TRANSIT !== 'disabled',
   /** City picker "Check": Gismate Location Engine (GeoNames), OpenStreetMap only as fallback. */
   cityLookup: process.env.EXPO_PUBLIC_STUORA_CITY_LOOKUP === 'enabled',
   /** Listing photos through the trusted listing-photo-intake Edge Function. The
