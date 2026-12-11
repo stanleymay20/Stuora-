@@ -1,13 +1,13 @@
 // POST /functions/v1/delete-account  { "confirmation": "DELETE MY ACCOUNT", "password": "…" }
 // Requires a valid user JWT AND the account password, verified here (rate-limited).
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
-import { allowedOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
+import { appOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
 import { deleteAccount, type DeleteAccountDeps } from "./core.ts";
 
 const url = Deno.env.get("SUPABASE_URL");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-const origins = allowedOrigins(Deno.env.get("STUORA_ALLOWED_WEB_ORIGINS"));
+const origins = appOrigins(Deno.env.get("STUORA_ALLOWED_WEB_ORIGINS"), url);
 if (!url || !anonKey || !serviceKey) throw new Error("delete-account is missing Supabase configuration");
 const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
 

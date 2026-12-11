@@ -2,7 +2,7 @@
 // Off unless STUORA_AI_ASSISTANT=enabled AND at least one provider key is set.
 // Operators: enable Zero Data Retention in the Groq console before enabling.
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
-import { allowedOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
+import { appOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
 import { safeLike } from "../_shared/intent.ts";
 import { type AssistantResult, type ResolvedIntent, runAssistant } from "./core.ts";
 import { cloudflareProvider, groqProvider, type LlmProvider } from "./providers.ts";
@@ -10,7 +10,7 @@ import { cloudflareProvider, groqProvider, type LlmProvider } from "./providers.
 const env = Deno.env.toObject();
 const url = env.SUPABASE_URL, anonKey = env.SUPABASE_ANON_KEY, serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !anonKey || !serviceKey) throw new Error("stuora-assistant is missing Supabase configuration");
-const origins = allowedOrigins(env.STUORA_ALLOWED_WEB_ORIGINS);
+const origins = appOrigins(env.STUORA_ALLOWED_WEB_ORIGINS, url);
 // Verified staging preview of the student UX release (PR 53).
 if (url === "https://uptjcspizukpjcoayhtn.supabase.co") {
   origins.add("https://stuora-preview-hndf9n8v9-stanleymay20s-projects.vercel.app");

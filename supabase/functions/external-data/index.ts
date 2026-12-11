@@ -5,7 +5,7 @@
 // Signed-in students only. Each provider is off until its secrets (and, for
 // Adzuna and the Bundesagentur, an explicit licence/terms flag) are set.
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
-import { allowedOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
+import { allowedOrigins, appOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
 import { type ExternalDeps, loadFeed, lookupCity } from "./core.ts";
 import {
   adzunaProvider, bundesagenturProvider, cityLookupChain, type FeedProvider, geonamesLookup, placeResolver, ticketmasterProvider,
@@ -15,10 +15,9 @@ import { planJourney, vbbProvider } from "./transit.ts";
 const env = Deno.env.toObject();
 const url = env.SUPABASE_URL, anonKey = env.SUPABASE_ANON_KEY, serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
 if (!url || !anonKey || !serviceKey) throw new Error("external-data is missing Supabase configuration");
-const origins = allowedOrigins(env.STUORA_ALLOWED_WEB_ORIGINS);
+const origins = appOrigins(env.STUORA_ALLOWED_WEB_ORIGINS, url);
 // Keep existing origins while qualifying a separately configured staging preview.
 if (url === "https://uptjcspizukpjcoayhtn.supabase.co") {
-  origins.add("https://gismate-staging.pages.dev");
   // Reviewed immutable web preview for PR 53, commit 2bb5650.
   origins.add("https://stuora-preview-hndf9n8v9-stanleymay20s-projects.vercel.app");
   origins.add("https://stuora-preview-qe1sr0zhf-stanleymay20s-projects.vercel.app");

@@ -19,6 +19,16 @@ export function allowedOrigins(raw: string | undefined): Set<string> {
     .filter(v => /^https:\/\/[a-z0-9.-]+(?::[0-9]{2,5})?$/.test(v) || /^http:\/\/(localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(v)));
 }
 
+// Only the GISMATE staging project serves the stable Cloudflare Pages site.
+// Keep preview subdomains and unrelated projects outside this exception.
+export function appOrigins(raw: string | undefined, projectUrl: string | undefined): Set<string> {
+  const origins = allowedOrigins(raw);
+  if (projectUrl === "https://uptjcspizukpjcoayhtn.supabase.co") {
+    origins.add("https://gismate-staging.pages.dev");
+  }
+  return origins;
+}
+
 export function corsHeaders(origin: string | null, allowed: Set<string>, methods = "POST, OPTIONS"): Record<string, string> {
   const headers: Record<string, string> = { "Vary": "Origin" };
   if (origin && allowed.has(origin)) {
