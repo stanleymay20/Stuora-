@@ -1,0 +1,20 @@
+{
+  "brand": "GISMATE",
+  "subjects": {
+    "confirmation": "GISMATE | Confirm your email",
+    "invite": "GISMATE | Invitation to join",
+    "magic_link": "GISMATE | Your sign-in link",
+    "email_change": "GISMATE | Confirm email change",
+    "recovery": "GISMATE | Reset your password",
+    "reauthentication": "GISMATE | Your verification code",
+    "password_changed_notification": "GISMATE | Password changed",
+    "email_changed_notification": "GISMATE | Email address changed",
+    "phone_changed_notification": "GISMATE | Phone number changed",
+    "identity_linked_notification": "GISMATE | Sign-in method linked",
+    "identity_unlinked_notification": "GISMATE | Sign-in method removed",
+    "mfa_factor_enrolled_notification": "GISMATE | Verification method added",
+    "mfa_factor_unenrolled_notification": "GISMATE | Verification method removed"
+  },
+  "stagingOnly": true,
+  "installed": false
+}

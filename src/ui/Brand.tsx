@@ -3,11 +3,10 @@ import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from 'react-na
 
 export function StuoraMark({ size = 40 }: { size?: number }) {
   const id = useId().replace(/:/g, '');
-  return <Svg width={size} height={size} viewBox="0 0 64 64" accessibilityLabel="Stuora logo">
+  return <Svg width={size} height={size} viewBox="0 0 64 64" accessibilityLabel="GISMATE logo">
     <Defs><LinearGradient id={`${id}blue`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#7348FF" /><Stop offset="1" stopColor="#19BAEF" /></LinearGradient><LinearGradient id={`${id}purple`} x1="0" y1="0" x2="1" y2="1"><Stop offset="0" stopColor="#A744F8" /><Stop offset="1" stopColor="#6645FA" /></LinearGradient></Defs>
-    <Path d="M13 18L48 4Q57 1 57 11V19Q57 23 52 25L20 37Q7 40 7 28V26Q7 20 13 18Z" fill={`url(#${id}blue)`} />
-    <Path d="M12 39L44 27Q57 23 57 36V40Q57 44 51 47L17 61Q7 65 7 54V47Q7 42 12 39Z" fill={`url(#${id}blue)`} />
-    <Path d="M7 26Q7 18 16 21L50 34Q57 37 57 44Q57 49 49 47L15 34Q7 31 7 26Z" fill={`url(#${id}purple)`} />
+    <Path d="M57 7V18H21Q18 18 18 21V43Q18 46 21 46H43Q46 46 46 43V33H57V43Q57 57 43 57H21Q7 57 7 43V21Q7 7 21 7Z" fill={`url(#${id}blue)`} />
+    <Path d="M35 26H53Q57 26 57 30V33Q57 37 53 37H35Q30 37 30 31.5Q30 26 35 26Z" fill={`url(#${id}purple)`} />
   </Svg>;
 }
 const paths: Record<string, string> = {
@@ -25,8 +24,13 @@ const paths: Record<string, string> = {
   arrow: 'M5 12H19M13 6L19 12L13 18',
   close: 'M5 5L19 19M19 5L5 19',
   send: 'M3 11L21 3L13 21L10 14L3 11ZM10 14L21 3',
+  uni: 'M2 9L12 4L22 9L12 14L2 9ZM6 11V16C6 17.5 9 19 12 19C15 19 18 17.5 18 16V11M22 9V14',
+  life: 'M12 3A9 9 0 1 0 12 21A9 9 0 1 0 12 3ZM15.5 8.5L13.5 13.5L8.5 15.5L10.5 10.5L15.5 8.5Z',
+  business: 'M4 8H20V19H4V8ZM9 8V6A2 2 0 0 1 11 4H13A2 2 0 0 1 15 6V8M4 13H20',
+  back: 'M15 5L8 12L15 19',
+  filter: 'M4 6H20M7 12H17M10 18H14',
 };
-export function Icon({ name, size = 22, color = '#747B91' }: { name: string; size?: number; color?: string }) {
+export function Icon({ name, size = 22, color = '#555C72' }: { name: string; size?: number; color?: string }) {
   const key = name.toLowerCase();
   return <Svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>
     <G fill="none" stroke={color} strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">

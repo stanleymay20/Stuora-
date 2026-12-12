@@ -10,3 +10,5 @@ web-build/
 supabase/.temp/
 test-results/
 playwright-report/
+assets/generated-stuora/
+store-screenshots/
