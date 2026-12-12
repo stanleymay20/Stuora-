@@ -18,6 +18,8 @@ This audit is separate from ChatGPT/Codex's own evidence. It covers the source c
 | E-03 | Medium | Domain reclassified as an institution after the request (reported by Codex) | Fixed on this branch (not applied) |
 | R-01 | High (rollback safety) | `20261212120000_employer_review.down.sql` drops a trigger on `auth.users` | Fixed on this branch |
 | R-02 | High (recovery) | Reinstall after rollback fails with 42723 (reported by Codex) | Fixed on this branch |
+| R-03 | High (recovery) | Reinstall guard rejects the genuine trigger on Supabase (found by the Phase A staging rehearsal) | Fixed on this branch |
+| R-04 | Medium | Retained trigger in a disabled, replica or always mode survives reinstall (reported by Codex) | Fixed on this branch |
 | S-01 | — | SMTP reply buffer | **Withdrawn: not a defect** (see below) |
 | — | — | SMTP envelope / AUTH capability / native callback | Reviewed, no defect |
 
@@ -89,6 +91,28 @@ Reported by Codex. Codex's patch was not attached or pushed; this is an independ
   - `Audit R-02: with the window closed the badge RPC returns false and protected RPCs refuse`;
   - `tests/auth-owner-lifecycle.test.mjs`, which runs the trigger lifecycle as a non-owner with TRIGGER privilege only.
 - **Recovery proof:** `scripts/employer-recovery-proof.mjs` shows install plus rollback leaves the catalogue identical to before, apart from the intended no-op function and its trigger. A second cycle is identical to the first.
+
+### R-03: reinstall guard fails on Supabase column types
+
+Found by the Phase A staging rehearsal of `a7972ce` on 2026-12-12 at 22:17 UTC. The rehearsal was rolled back, so nothing persisted.
+
+- **Root cause:** Supabase declares `auth.users.email` as `character varying(255)`; the local harnesses used `text`. `pg_get_triggerdef` on staging renders `((old.email)::text IS DISTINCT FROM (new.email)::text)`, so the R-02 guard, which matched the definition text, rejected the genuine retained trigger. Reinstall after rollback would have been impossible on staging, while every local test passed.
+- **Fix (`5c8caaf`):** the guard checks catalogue properties instead:
+  - the trigger function;
+  - `tgtype = 17` (row, update, after);
+  - no arguments;
+  - the column set, with `int2vector` rebuilt as a one-based array; a second bug found while fixing;
+  - the WHEN clause, normalised by lower-casing and stripping casts, parentheses and whitespace.
+- All test harnesses now declare `email` as `varchar(255)`. With that, the old `a7972ce` rehearsal fails locally exactly as it did on staging, and the revised rehearsal passes.
+- **Tests:** `Audit R-03`. It accepts the genuine trigger under Supabase types and rejects four altered definitions: wrong column list, wrong WHEN, BEFORE instead of AFTER, and a different function.
+
+### R-04: retained trigger not enabled
+
+Reported by Codex. Codex's patch was not available; this is an independent fix.
+
+- **Root cause:** reinstall accepted a retained `employer_address_changed` in `tgenabled = 'D'` (disabled). That would silently stop revocation on email change. Replica (`R`) and always (`A`) modes were also accepted.
+- **Fix (`7c551c1`):** reinstall refuses unless `tgenabled = 'O'`, naming the mode. Enabling the trigger requires the `auth.users` owner, so the migration cannot repair it; it fails atomically instead.
+- **Tests:** `Audit R-04` covers all three modes, confirms nothing is half-installed after the refusal, and confirms reinstall works once the trigger is enabled. The test fails without the fix.
 
 ### S-01: withdrawn
 

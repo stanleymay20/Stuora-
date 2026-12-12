@@ -15,10 +15,11 @@ A requirement is evidenced only at the class named in its gate. For example, L d
 
 | # | Requirement | Gate needs | Status | Evidence (class, date, ref) | Remaining risk / dependency | Next action |
 |---|---|---|---|---|---|---|
-| 1 | Employer domain policy (E-01, E-03) | S | L done; S pending | L 2026-12-12: 8 audit tests, `a85a692`; they fail without the migration | Not applied on staging | Apply the staging package (needs approval) |
+| 0 | Phase A staging rehearsal of `a7972ce` | S | Run 2026-12-12 22:17 UTC, rolled back | S: install, disabled state, isolation, revocation, reclassification and rollback all passed; reinstall failed (R-03). Before and after snapshots identical (22:16:51 vs 22:19:06 UTC) | Re-run on the revised commit needs approval | — |
+| 1 | Employer domain policy (E-01, E-03) | S | L done; S verified in the rolled-back rehearsal | L 2026-12-12: 8 audit tests, `a85a692`; they fail without the migration | Not applied on staging | Apply the staging package (needs approval) |
 | 2 | Revocation withdraws vacancies (E-02) | S | L done | L 2026-12-12: `Audit E-02` ×2 | As 1 | As 1 |
 | 3 | Employer rollback runs without Auth ownership (R-01) | S | L done | L 2026-12-12: `Audit R-01`; `tests/auth-owner-lifecycle.test.mjs` (non-owner, TRIGGER only) | Trigger persists after rollback as a no-op by design | Phase A rehearsal on staging (needs approval) |
-| 3a | Reinstall after rollback, then revocation (R-02) | S | L done | L 2026-12-12: `Audit R-02` ×2; recovery proof shows zero catalogue drift apart from the intended residue; second cycle identical | Staging pg 17.11 trigger-definition text is checked by the Phase A rehearsal | Phase A |
+| 3a | Reinstall after rollback, then revocation (R-02, R-03, R-04) | S | L done; S failed on `a7972ce` (R-03), fixed; S re-run pending | L 2026-12-12: `Audit R-02` ×2; recovery proof shows zero catalogue drift apart from the intended residue; second cycle identical | Staging pg 17.11 trigger-definition text is checked by the Phase A rehearsal | Phase A |
 | 3b | Disabled state: badge `false`, protected RPCs `42501`, no `anon` execute | S | L done | L 2026-12-12: `Audit R-02` (window closed), default-privilege simulation | — | Phase B step 5 |
 | 4 | Concurrent approval vs reclassification | S | Reasoned only | — (PGlite is single-connection) | Interleaving not executed | Two-session staging test (package step 6) |
 | 5 | Employer off by default (DB and app) | L+S | L done; S implied | L: window table empty means every RPC refuses. App: `features.employerReview` needs env `test`/`staging` **and** `EXPO_PUBLIC_GISMATE_EMPLOYERS=enabled`, which is set only in the mocked CI step | — | Re-check after apply: `select count(*) from private.employer_window` = 0 |
