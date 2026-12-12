@@ -61,7 +61,7 @@ begin
   select array_agg(attnum order by attnum) into expected_cols from pg_catalog.pg_attribute
    where attrelid = 'auth.users'::regclass and attname in ('email', 'email_confirmed_at') and not attisdropped;
   -- int2vector is zero-based; rebuild it as a normal array so the bounds match.
-  select tr.oid, tr.tgfoid, tr.tgtype, tr.tgnargs, array(select a from unnest(tr.tgattr) a order by a) as cols,
+  select tr.oid, tr.tgfoid, tr.tgtype, tr.tgnargs, tr.tgenabled, array(select a from unnest(tr.tgattr) a order by a) as cols,
          regexp_replace(lower(substring(pg_catalog.pg_get_triggerdef(tr.oid) from ' WHEN (.*) EXECUTE ')),
                         '::(text|character varying)|[()[:space:]]', '', 'g') as qual
     into t from pg_catalog.pg_trigger tr
@@ -76,6 +76,10 @@ begin
      or t.cols is distinct from expected_cols
      or t.qual is distinct from 'old.emailisdistinctfromnew.emailornew.email_confirmed_atisnull' then
     raise exception 'auth.users trigger employer_address_changed exists with an unexpected definition';
+  elsif t.tgenabled <> 'O' then
+    -- Disabled ('D') or replica/always ('R'/'A') would silently stop revocation.
+    -- Re-enabling needs ownership of auth.users, so refuse and leave it to the owner.
+    raise exception 'auth.users trigger employer_address_changed is not enabled (tgenabled=%); ask supabase_auth_admin to enable it', t.tgenabled;
   end if;
 end $$;
 

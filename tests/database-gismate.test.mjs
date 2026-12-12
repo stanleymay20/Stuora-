@@ -1042,3 +1042,20 @@ test('Audit R-03: reinstall accepts the retained trigger under Supabase column t
   }
   assert.equal((await db.query("select count(*)::int n from pg_trigger where tgrelid='auth.users'::regclass and not tgisinternal")).rows[0].n, 1);
 });
+
+test('Audit R-04: reinstall rejects a retained trigger that is disabled or not in origin mode', async t => {
+  const { db } = await world();
+  t.after(() => db.close());
+  for (const mode of ['DISABLE TRIGGER', 'ENABLE REPLICA TRIGGER', 'ENABLE ALWAYS TRIGGER']) {
+    await db.exec(DOWN('20261212130000_employer_review_hardening'));
+    await db.exec(DOWN('20261212120000_employer_review'));
+    await db.exec(`alter table auth.users ${mode} employer_address_changed`);
+    await assert.rejects(db.exec(UP('20261212120000_employer_review')), /is not enabled \(tgenabled=[DRA]\)/, mode);
+    await db.exec('rollback').catch(() => {});
+    assert.equal((await db.query("select to_regclass('private.employer_requests') r")).rows[0].r, null, 'nothing half-installed');
+    await db.exec('alter table auth.users enable trigger employer_address_changed');
+    await db.exec(UP('20261212120000_employer_review'));
+    await db.exec(UP('20261212130000_employer_review_hardening'));
+    assert.equal((await db.query("select tgenabled::text e from pg_trigger where tgname='employer_address_changed'")).rows[0].e, 'O');
+  }
+});
