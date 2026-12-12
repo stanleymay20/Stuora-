@@ -52,17 +52,29 @@ begin
   return new;
 end $$;
 revoke all on function private.end_employer_access() from public, anon, authenticated;
+-- A retained trigger is accepted only if it is exactly this trigger. Compare its
+-- catalogue properties, not pg_get_triggerdef text: Supabase declares
+-- auth.users.email as varchar(255), so the WHEN clause deparses with ::text casts.
 do $$
+declare t record; expected_cols int2[];
 begin
-  if not exists (select 1 from pg_catalog.pg_trigger
-                  where tgrelid = 'auth.users'::regclass and tgname = 'employer_address_changed' and not tgisinternal) then
+  select array_agg(attnum order by attnum) into expected_cols from pg_catalog.pg_attribute
+   where attrelid = 'auth.users'::regclass and attname in ('email', 'email_confirmed_at') and not attisdropped;
+  -- int2vector is zero-based; rebuild it as a normal array so the bounds match.
+  select tr.oid, tr.tgfoid, tr.tgtype, tr.tgnargs, array(select a from unnest(tr.tgattr) a order by a) as cols,
+         regexp_replace(lower(substring(pg_catalog.pg_get_triggerdef(tr.oid) from ' WHEN (.*) EXECUTE ')),
+                        '::(text|character varying)|[()[:space:]]', '', 'g') as qual
+    into t from pg_catalog.pg_trigger tr
+   where tr.tgrelid = 'auth.users'::regclass and tr.tgname = 'employer_address_changed' and not tr.tgisinternal;
+  if not found then
     create trigger employer_address_changed after update of email, email_confirmed_at on auth.users
     for each row when (old.email is distinct from new.email or new.email_confirmed_at is null)
     execute function private.end_employer_access();
-  elsif not exists (select 1 from pg_catalog.pg_trigger
-                     where tgrelid = 'auth.users'::regclass and tgname = 'employer_address_changed'
-                       and tgfoid = 'private.end_employer_access()'::regprocedure
-                       and pg_catalog.pg_get_triggerdef(oid) like '%AFTER UPDATE OF email, email_confirmed_at ON auth.users FOR EACH ROW WHEN (((old.email IS DISTINCT FROM new.email) OR (new.email_confirmed_at IS NULL)))%') then
+  elsif t.tgfoid <> 'private.end_employer_access()'::regprocedure
+     or t.tgtype <> 17          -- ROW | UPDATE, AFTER
+     or t.tgnargs <> 0
+     or t.cols is distinct from expected_cols
+     or t.qual is distinct from 'old.emailisdistinctfromnew.emailornew.email_confirmed_atisnull' then
     raise exception 'auth.users trigger employer_address_changed exists with an unexpected definition';
   end if;
 end $$;

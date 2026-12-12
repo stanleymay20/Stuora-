@@ -22,7 +22,7 @@ async function harness() {
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls; create role supabase_auth_admin;
     create schema auth;
-    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz default now(), is_anonymous boolean default false);
+    create table auth.users (id uuid primary key, email character varying(255), email_confirmed_at timestamptz default now(), is_anonymous boolean default false);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     create schema storage;
@@ -1011,4 +1011,34 @@ test('Audit R-02: with the window closed the badge RPC returns false and protect
   await deny(ADM,'select * from public.employer_requests(true)');
   await deny(ADM,"select public.decide_employer('00000000-0000-4000-8000-000000000001','approved')");
   await deny(P,"select public.submit_employer_job('00000000-0000-4000-8000-000000000001','members','T','Berlin','D','EUR 1','onsite')");
+});
+
+test('Audit R-03: reinstall accepts the retained trigger under Supabase column types and rejects altered definitions', async t => {
+  const { db } = await world();
+  t.after(() => db.close());
+  assert.equal((await db.query("select format_type(atttypid, atttypmod) t from pg_attribute where attrelid='auth.users'::regclass and attname='email'")).rows[0].t, 'character varying(255)');
+  const reset = async () => {
+    await db.exec(DOWN('20261212130000_employer_review_hardening'));
+    await db.exec(DOWN('20261212120000_employer_review'));
+  };
+  await reset();
+  await db.exec(UP('20261212120000_employer_review'));          // genuine retained trigger: accepted
+  await db.exec(UP('20261212130000_employer_review_hardening'));
+  const altered = [
+    "create trigger employer_address_changed after update of email on auth.users for each row when (old.email is distinct from new.email or new.email_confirmed_at is null) execute function private.end_employer_access()",
+    "create trigger employer_address_changed after update of email, email_confirmed_at on auth.users for each row when (old.email is distinct from new.email) execute function private.end_employer_access()",
+    "create trigger employer_address_changed before update of email, email_confirmed_at on auth.users for each row when (old.email is distinct from new.email or new.email_confirmed_at is null) execute function private.end_employer_access()",
+    "create function private.other_trigger() returns trigger language plpgsql as $$ begin return new; end $$; create trigger employer_address_changed after update of email, email_confirmed_at on auth.users for each row when (old.email is distinct from new.email or new.email_confirmed_at is null) execute function private.other_trigger()",
+  ];
+  for (const sql of altered) {
+    await reset();
+    await db.exec('drop trigger employer_address_changed on auth.users; drop function if exists private.other_trigger();');
+    await db.exec(sql);
+    await assert.rejects(db.exec(UP('20261212120000_employer_review')), /unexpected definition/, sql.slice(0, 80));
+    await db.exec('rollback').catch(() => {});
+    await db.exec('drop trigger employer_address_changed on auth.users; drop function if exists private.other_trigger();');
+    await db.exec(UP('20261212120000_employer_review'));
+    await db.exec(UP('20261212130000_employer_review_hardening'));
+  }
+  assert.equal((await db.query("select count(*)::int n from pg_trigger where tgrelid='auth.users'::regclass and not tgisinternal")).rows[0].n, 1);
 });

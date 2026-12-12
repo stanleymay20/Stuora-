@@ -21,7 +21,7 @@ async function harness({ stopBefore, gismaOnly = false } = {}) {
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls; create role supabase_auth_admin;
     create schema auth;
-    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz default now());
+    create table auth.users (id uuid primary key, email character varying(255), email_confirmed_at timestamptz default now());
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     create schema storage;

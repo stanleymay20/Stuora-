@@ -8,11 +8,11 @@ const down = readFileSync(new URL('../supabase/rollback/20261212120000_employer_
 const pick = (sql, start, end) => { const i = sql.indexOf(start); return sql.slice(i, sql.indexOf(end, i) + end.length); };
 // Only the auth.users parts: the trigger function, its revoke and the guarded trigger block.
 const installFn = pick(up, 'create or replace function private.end_employer_access()', 'end $$;');
-const installTrigger = pick(up, 'do $$\nbegin\n  if not exists (select 1 from pg_catalog.pg_trigger', 'end $$;');
+const installTrigger = pick(up, 'do $$\ndeclare t record; expected_cols int2[];', 'end $$;');
 const rollbackFn = pick(down, 'create or replace function private.end_employer_access()', 'end $$;');
 const db = new PGlite();
 await db.exec(`create role supabase_auth_admin; create role app_postgres;
- create schema auth; create table auth.users(id uuid primary key, email text, email_confirmed_at timestamptz);
+ create schema auth; create table auth.users(id uuid primary key, email character varying(255), email_confirmed_at timestamptz);
  alter table auth.users owner to supabase_auth_admin;
  grant usage on schema auth to app_postgres; grant select, trigger on auth.users to app_postgres;
  create schema private authorization app_postgres;
