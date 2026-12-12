@@ -12,8 +12,16 @@ alter function private.export_my_data() set schema public;
 grant execute on function public.export_my_data() to authenticated;
 drop trigger employer_publication_check on public.listings;
 drop function private.check_employer_publication();
-drop trigger employer_address_changed on auth.users;
-drop function private.end_employer_access(), public.request_employer_review(text,text),
+-- auth.users belongs to supabase_auth_admin: the migration role may create a
+-- trigger there (TRIGGER privilege) but only the owner may drop it. Keep the
+-- trigger and make its function a no-op that references nothing dropped below,
+-- so email changes keep working for every account after rollback.
+create or replace function private.end_employer_access() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+  return new;
+end $$;
+drop function public.request_employer_review(text,text),
   public.employer_requests(boolean), public.decide_employer(uuid,text),
   public.submit_employer_job(uuid,public.content_audience,text,text,text,text,text),
   public.is_employer_job(uuid);

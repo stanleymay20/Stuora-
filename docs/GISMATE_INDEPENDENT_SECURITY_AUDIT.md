@@ -15,7 +15,9 @@ This audit is separate from ChatGPT/Codex's own evidence. It covers the source c
 |---|---|---|---|
 | E-01 | Medium | `request_employer_review` domain check | Fixed on this branch (not applied) |
 | E-02 | Medium | Employer revocation | Fixed on this branch (not applied) |
-| S-01 | Low | SMTP reply buffer | Open, accepted risk |
+| E-03 | Medium | Domain reclassified as an institution after the request (reported by Codex) | Fixed on this branch (not applied) |
+| R-01 | High (rollback safety) | `20261212120000_employer_review.down.sql` drops a trigger on `auth.users` | Fixed on this branch |
+| S-01 | — | SMTP reply buffer | **Withdrawn: not a defect** (see below) |
 | — | — | SMTP envelope / AUTH capability / native callback | Reviewed, no defect |
 
 ### E-01: consumer and institution domains accepted as employer domains
@@ -39,11 +41,42 @@ This audit is separate from ChatGPT/Codex's own evidence. It covers the source c
 - **Regression tests:** `Audit E-02 …` (administrator revocation, and email change). Both fail without the migration and pass with it.
 - **Rollback:** `supabase/rollback/20261212130000_employer_review_hardening.down.sql`. It is non-destructive: it drops the two triggers, and withdrawn listings stay pending.
 
-### S-01 (low): SMTP reply buffer grows until a terminal line arrives
+### E-03: approval after the domain became an institution domain
 
-- `smtpSend` checks the 16 KiB cap only when a final reply line is parsed. A relay that streams continuation lines indefinitely could grow memory until the function timeout.
-- The relay is owner-configured, and TLS on port 465 only, so the risk is accepted.
-- Suggested hardening: check `pending.length` after every read.
+Reported by Codex. Codex's patch (`9c70a04`) was not pushed or attached, so this is an independent implementation. Compare the two when Codex's patch is available.
+
+- **Root cause:** E-01 checked the domain only at registration. If an administrator later registered the domain, or a parent domain with `include_subdomains`, as an institution, a pending request could still be approved and an approved grant stayed live.
+- **Fix:** one function, `private.employer_domain_allowed(domain)`, is enforced:
+  - by a row trigger on every insert, domain change and transition to `approved`;
+  - by an `AFTER INSERT OR UPDATE` trigger on `public.institution_email_domains`, which revokes matching pending and approved grants. Revocation then withdraws their vacancies through E-02.
+- Inactive institution entries still count: deactivation does not turn a university domain into a company domain.
+- Subdomain matching uses an exact `'.' || domain` suffix, so `xcorp.example` does not match `corp.example`.
+- **Concurrency (reasoned, not simulated):** both paths update the same request row.
+  - If the reclassification's `UPDATE` reaches the row first, approval's `UPDATE … WHERE state='pending'` re-reads it after the lock (READ COMMITTED) and finds it revoked, so the approval is refused.
+  - If approval commits first, the reclassification's `UPDATE` sees `approved` and revokes it.
+  - Either order ends with no live grant on an institution domain. PGlite is single-connection, so the interleaving itself is not executed. A two-session test on staging is part of the staging plan below.
+- **Reinstatement:** none. A revoked row blocks re-application (`on conflict do nothing`), so any reinstatement must be a deliberate, future, owner-designed path.
+- **Tests:** five `Audit E-03 …` tests, covering:
+  - refused approval after reclassification;
+  - parent-domain reclassification with subdomains, including a look-alike suffix that must not match;
+  - registration under an inactive institution subdomain;
+  - isolation of a second employer and no silent reinstatement;
+  - data-preserving rollback.
+
+### R-01: the employer rollback cannot run on Supabase
+
+- **Root cause:** on staging, `auth.users` is owned by `supabase_auth_admin`, and the migration role (`postgres`) is not a member of that role. `postgres` holds the TRIGGER privilege, so the forward migration can create `employer_address_changed`. Only the table owner can drop it.
+- Reproduced locally with the same ownership (`scripts/auth-owner-probe.mjs`): `CREATE TRIGGER` succeeds; `DROP TRIGGER` fails with `42501 must be owner of relation users`; dropping its function fails with `2BP01`.
+- **Impact:** the rollback aborts, atomically, so it is safe but impossible to apply. Worse, any partial or hand-written teardown that dropped the employer tables would leave a trigger whose function fails, breaking email changes for every account.
+- **Fix:** the rollback replaces `private.end_employer_access()` with a no-op that references nothing it drops, leaves the trigger in place, and drops everything else.
+- **Test:** `Audit R-01`. It statically rejects any rollback that drops or alters an object on `auth.*`, then runs the full employer rollback chain and performs an email change afterwards. It fails against the old rollback.
+- **Why tests missed it:** PGlite runs everything as superuser.
+
+### S-01: withdrawn
+
+Codex is right. `smtpSend` checks `pending.length > 16_384` before every read (core.ts line 181), so the buffer is bounded at about 20 KB. `index.ts` also wraps the connection and the send in a 20-second deadline. I missed the line-181 check.
+
+Remaining, non-security: the reply is decoded per chunk without `{stream: true}`. A multi-byte UTF-8 character split across reads would be replaced. That can only make a reply fail its validation (fail closed). It cannot cause injection or an unbounded read.
 
 ### Reviewed without defect
 
@@ -86,3 +119,25 @@ These could not be read through this session's proxy:
 Stanley must check them at github.com/stanleymay20/Stuora-/settings (Collaborators, Webhooks, Deploy keys, Environments, Secrets, GitHub Apps).
 
 Supabase, Vercel, Cloudflare, Expo, Apple and Google Play need owner sign-in and were not inspected in this pass.
+
+## Staging migration history reconciliation (12 Dec 2026, read-only)
+
+- **Version numbers are application timestamps, not repository filenames.** For example, `20261212071000_cover_foreign_keys` is recorded as version `20261212061710` with name `cover_foreign_keys`.
+- Its recorded SQL is byte-identical to the repository file: MD5 `bf1fafce8ff48c5a9dd6c781e0b7d3da` on both sides.
+- `enable_pg_net` and `private_listing_media_bucket` match the repository once header comments are removed. Supabase stored the statements without their leading comments.
+- All 59 staging history entries map to repository files.
+- Six group-file migrations were recorded under names with a `_20261122` suffix.
+- 25 older entries' recorded text differs from today's files. That is comment or formatting history.
+- **Live catalogue check** of everything in schemas `public` and `private`, plus the relevant storage policies. Staging was compared with a PGlite database built from the repository up to `cover_foreign_keys`:
+
+| Object class | Count | Result |
+|---|---|---|
+| Indexes | 115 | identical |
+| Policies | 85 | identical |
+| RLS flags | 50 | identical |
+| Triggers (incl. enabled state) | 73 | identical |
+| Functions | 125 | 124 identical, 1 cosmetic difference (below) |
+
+  The one cosmetic difference is `private.geo_fold`. Staging stores the literal combining-mark range where the repository has `\u0300-\u036f`. They behave the same: staging folds `Brandenburg an der Havel – Straße Łódź Ærø` to `brandenburg an der havel strasse lodz aero`.
+- **Not on staging:** `20261212120000_employer_review`, `20261212121000_ticketmaster_budget` and `20261212130000_employer_review_hardening`. No duplicates exist.
+- **Consequence:** never run `supabase db push` against staging. It would treat every repository version as unapplied and re-run them; `create index` and `create function` without `if not exists` would fail. Apply reviewed files individually under their repository stem name (as before), or repair the history first. Repairing history is a remote change and needs owner approval.

@@ -883,3 +883,92 @@ test('Audit E-02: an email change withdraws approved employer vacancies', async 
   await db.exec(`update auth.users set email='elsewhere@example.test' where id='${P}'`);
   assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0);
 });
+
+const upsertDomain=(d,policy='staff',sub=false)=>`select public.admin_upsert_institution_domain('Audit University','DE',null,'${d}','${policy}',${sub})`;
+
+test('Audit E-03: approval is refused once the domain is classified as an institution', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@corp.example' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Corp','corp.example') id"))[0].id;
+  await as(ADM, upsertDomain('corp.example'));
+  assert.equal((await rows(P,'select state from public.employer_requests(false)'))[0].state,'revoked');
+  await deny(ADM,`select public.decide_employer('${rid}','approved')`);
+});
+
+test('Audit E-03: a parent-domain reclassification with subdomains revokes an approved grant and withdraws its vacancy', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@jobs.corp.example' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Corp','jobs.corp.example') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Tutor','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M,`select public.review_student_activity('${job}','approve','Independent decision.')`);
+  await as(ADM, upsertDomain('xcorp.example', 'staff', true));
+  assert.equal((await rows(P,'select state from public.employer_requests(false)'))[0].state,'approved', 'suffix lookalike must not match');
+  await as(ADM, upsertDomain('corp.example', 'staff', true));
+  assert.equal((await rows(P,'select state from public.employer_requests(false)'))[0].state,'revoked');
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0);
+  await assert.rejects(as(M,`select public.review_student_activity('${job}','approve','Again.')`));
+});
+
+test('Audit E-03: registration under an institution subdomain is refused; inactive entries still count', async t => {
+  const { db, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await as(ADM,`select public.admin_upsert_institution_domain('Audit University','DE',null,'uni.example','staff',true,false)`);
+  await db.exec(`update auth.users set email='x@lab.uni.example' where id='${P}'`);
+  await deny(P,"select public.request_employer_review('Lab','lab.uni.example')",'22023');
+});
+
+test('Audit E-03: revoked grants are not reinstated by approval, and other employers are isolated', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@corp.example' where id='${P}'`);
+  await db.exec(`update auth.users set email='hr@other.example' where id='${Q}'`);
+  const a=(await rows(P,"select public.request_employer_review('Corp','corp.example') id"))[0].id;
+  const b=(await rows(Q,"select public.request_employer_review('Other','other.example') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${a}','approved')`);
+  await as(ADM,`select public.decide_employer('${b}','approved')`);
+  await as(ADM, upsertDomain('corp.example'));
+  await deny(ADM,`select public.decide_employer('${a}','approved')`);
+  await deny(P,`select public.submit_employer_job('${a}','members','Tutor','Berlin','Lab','EUR 20/hour','onsite')`);
+  await deny(P,`select public.submit_employer_job('${b}','members','Tutor','Berlin','Lab','EUR 20/hour','onsite')`);
+  assert.equal((await rows(Q,'select state from public.employer_requests(false)'))[0].state,'approved');
+  // Reapplying is blocked while the revoked row exists: reinstatement is never silent.
+  await deny(P,"select public.request_employer_review('Corp','corp.example')",'22023');
+  await db.exec(`update auth.users set email='hr@newco.example' where id='${P}'`);
+  await deny(P,"select public.request_employer_review('NewCo','newco.example')");
+});
+
+test('Audit E-03: rollback of the hardening keeps revoked grants and withdrawn vacancies', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@corp.example' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Corp','corp.example') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Tutor','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M,`select public.review_student_activity('${job}','approve','Independent decision.')`);
+  await as(ADM,`select public.decide_employer('${rid}','revoked')`);
+  await db.exec(readFileSync(new URL('../supabase/rollback/20261212130000_employer_review_hardening.down.sql',import.meta.url),'utf8'));
+  assert.equal((await db.query("select state from private.employer_requests")).rows[0].state,'revoked');
+  assert.equal((await db.query(`select review_status from public.listings where id='${job}'`)).rows[0].review_status,'pending');
+  assert.equal((await db.query("select count(*)::int n from public.job_details where listing_id=$1",[job])).rows[0].n,1);
+});
+
+test('Audit R-01: rollbacks never need ownership of Auth tables and email changes survive them', async t => {
+  const { db, as } = await world();
+  t.after(() => db.close());
+  for (const f of readdirSync(new URL('../supabase/rollback/', import.meta.url)).filter(f => f.endsWith('.sql'))) {
+    const sql = readFileSync(new URL('../supabase/rollback/' + f, import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
+    assert.doesNotMatch(sql, /(drop|alter)\s+(trigger[^;]*\bon|table)\s+auth\./i, f);
+  }
+  for (const file of ['20261212130000_employer_review_hardening','20261212121000_ticketmaster_budget','20261212120000_employer_review'])
+    await db.exec(readFileSync(new URL('../supabase/rollback/'+file+'.down.sql',import.meta.url),'utf8'));
+  await db.exec(`update auth.users set email='after-rollback@example.test', email_confirmed_at=null where id='${P}'`);
+  assert.equal((await db.query("select to_regclass('private.employer_requests') r")).rows[0].r, null);
+});
