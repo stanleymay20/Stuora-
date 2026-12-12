@@ -901,6 +901,18 @@ export type Database = {
         Args: { p_name: string; p_email_domain: string; p_country_code?: string | null; p_website?: string | null }
         Returns: string
       }
+      request_employer_review: { Args: { p_company: string; p_domain: string }; Returns: string }
+      employer_requests: {
+        Args: { p_review: boolean }
+        Returns: { request_id: string; company: string; domain: string; state: string; work_email: string | null }[]
+      }
+      decide_employer: { Args: { p_request: string; p_action: string }; Returns: undefined }
+      submit_employer_job: {
+        Args: { p_request: string; p_audience: Database["public"]["Enums"]["content_audience"]
+          p_title: string; p_city: string; p_description: string; p_pay: string; p_mode: string }
+        Returns: string
+      }
+      is_employer_job: { Args: { p_listing: string }; Returns: boolean }
       am_i_platform_admin: { Args: Record<string, never>; Returns: boolean }
       save_student_listing_for_audience: {
         Args: {

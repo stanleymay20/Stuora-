@@ -58,7 +58,7 @@ const iso = (value: unknown): string | null => {
 };
 
 /** Ticketmaster Discovery API v2 (5,000 calls/day, 5 req/s on the default key). */
-export function ticketmasterProvider(env: Env, timeoutMs = 5000): FeedProvider | null {
+export function ticketmasterProvider(env: Env, timeoutMs = 5000, acquire?: () => Promise<boolean>): FeedProvider | null {
   const key = env.TICKETMASTER_API_KEY?.trim();
   if (!key) return null;
   const country = (env.TICKETMASTER_COUNTRY_CODE ?? "DE").trim().toUpperCase();
@@ -81,11 +81,17 @@ export function ticketmasterProvider(env: Env, timeoutMs = 5000): FeedProvider |
         params.set("city", city);
       }
       if (query) params.set("keyword", query);
+      if (acquire && !(await acquire())) throw new Error("ticketmaster 429");
       const res = await fetchWithTimeout(fetcher, `https://app.ticketmaster.com/discovery/v2/events.json?${params}`, {
         headers: { Accept: "application/json" },
       }, timeoutMs);
       if (!res.ok) throw new Error(`ticketmaster ${res.status}`);
-      const data = await res.json() as { _embedded?: { events?: unknown[] } };
+      const data = await res.json() as { _embedded?: { events?: unknown[] }; page?: { totalElements?: number } };
+      if (!Array.isArray(data?._embedded?.events)) {
+        if (data?.page?.totalElements === 0 && data?._embedded?.events === undefined) return [];
+        throw new Error("ticketmaster invalid response");
+      }
+      if (!data._embedded.events.length && (data.page?.totalElements ?? 0) > 0) throw new Error("ticketmaster missing results");
       return (data._embedded?.events ?? []).slice(0, 20).flatMap((raw): Opportunity[] => {
         const e = raw as Record<string, any>;
         const url = safeUrl(e.url, /^(?:[a-z0-9-]+\.)*(?:ticketmaster\.(?:de|com|co\.uk|at|ch|nl|be|fr|es|it|ie|pl|dk|se|no|fi)|livenation\.(?:de|com|co\.uk))$/);

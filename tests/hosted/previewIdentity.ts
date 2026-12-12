@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 
-/** Only immutable previews of the dedicated Stuora Vercel project qualify.
+/** Only deployment-specific hosts of the dedicated staging projects qualify.
  * A human/operator must independently read the matching deployed Git SHA
- * from the Vercel deployment record before supplying it. This checks
- * provenance consistency but DOES NOT itself query the Vercel API.
+ * from the provider deployment record before supplying it. This checks
+ * provenance consistency but DOES NOT itself query a hosting API.
  */
 export function validateApprovedPreview(input: {
   previewUrl?: string;
@@ -14,9 +14,12 @@ export function validateApprovedPreview(input: {
   if (!previewUrl || !deploymentSha || !checkedOutSha) return null;
   try {
     const u = new URL(previewUrl);
+    // A matching host alone does not establish provenance. Independently
+    // verify the deployment ID and SHA together before setting the approval.
+    const pages = /^[a-f0-9]{8}\.gismate-staging\.pages\.dev$/.test(u.hostname);
     if (u.protocol !== 'https:' || previewUrl !== u.origin || u.port ||
       u.username || u.password || u.pathname !== '/' || u.search || u.hash ||
-      !/^stuora-preview-[a-z0-9]+-stanleymay20s-projects\.vercel\.app$/.test(u.hostname)) return null;
+      (!pages && !/^stuora-preview-[a-z0-9]+-stanleymay20s-projects\.vercel\.app$/.test(u.hostname))) return null;
     if (!/^[a-f0-9]{40}$/.test(deploymentSha) ||
       !/^[a-f0-9]{40}$/.test(checkedOutSha) ||
       deploymentSha !== checkedOutSha) return null;
