@@ -7,7 +7,7 @@ on:
     # Also gate stacked PRs that target a feature branch (e.g. remediation PRs).
     # 'feature/**' covers PRs stacked on feature branches (e.g. #46 on
     # feature/stuora-moderator-double-submit-*), which previously ran no CI at all.
-    branches: [main, 'feat/**', 'feature/**', 'audit/**', 'claude/stuora-0.1.7-integration', 'claude/audit-0.1.7-fixes', 'release/rc-*', 'fix/rc-0.1.7-student-ux-*']
+    branches: [main, 'release/gismate-ga', 'feat/**', 'feature/**', 'audit/**', 'claude/stuora-0.1.7-integration', 'claude/audit-0.1.7-fixes', 'release/rc-*', 'fix/rc-0.1.7-student-ux-*']
 
 jobs:
   dependency-audit:
@@ -224,9 +224,10 @@ jobs:
       - name: Verify external Jobs and Events browser flows (mocked external-data)
         env:
           EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS: enabled
+          EXPO_PUBLIC_GISMATE_EMPLOYERS: enabled
         run: |
           npm run export:web
-          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts
+          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts
 
       - name: Test trusted listing photo upload in a photo-enabled web build
         env:

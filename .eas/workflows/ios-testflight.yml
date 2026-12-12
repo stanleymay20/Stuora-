@@ -1,4 +1,4 @@
-name: Stuora iOS TestFlight staging candidate
+name: GISMATE iOS TestFlight staging candidate
 
 # Manual only. No push triggers, no public App Store release, no external groups.
 on:
@@ -6,7 +6,7 @@ on:
 
 jobs:
   build_ios:
-    name: Build signed iOS 0.1.6 candidate
+    name: Build signed iOS 0.1.7 candidate
     type: build
     params:
       platform: ios
@@ -27,4 +27,4 @@ jobs:
       build_id: ${{ needs.build_ios.outputs.build_id }}
       profile: testflight
       submit_beta_review: false
-      changelog: "Stuora 0.1.6 internal staging candidate: validate student sign-in, recovery deep links, privacy, profiles, listings and messaging."
+      changelog: "GISMATE 0.1.7 internal staging candidate: validate student sign-in, recovery deep links, privacy, profiles, listings and messaging."

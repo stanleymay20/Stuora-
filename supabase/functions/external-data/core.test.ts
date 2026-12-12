@@ -411,3 +411,30 @@ Deno.test("events: an Austrian or Swiss place is searched in its own country", a
     assert.equal(new URL(calls[0].url).searchParams.get("countryCode"), cc);
   }
 });
+
+Deno.test("Ticketmaster quota gates cache misses only and refuses to cache provider errors", async () => {
+  let slots = 0;
+  const calls: Call[] = [];
+  const feed = ticketmasterProvider({ TICKETMASTER_API_KEY: "test" }, 5000, async () => ++slots === 1)!;
+  const { d, puts } = deps({ feeds: [feed], inflight: new Map(), fetcher: fakeFetch({ "app.ticketmaster.com": TM }, calls) });
+  await loadFeed(d, "events", "Berlin", "");
+  await loadFeed(d, "events", "Berlin", "");
+  assert.equal(slots, 1);
+  assert.equal((await loadFeed(d, "events", "Potsdam", "")).sources[0].status, "error");
+  assert.equal(calls.length, 1);
+  assert.equal(puts.length, 1);
+});
+
+Deno.test("Ticketmaster distinguishes a genuine empty page from errors, rate limits and malformed data", async () => {
+  const feed = ticketmasterProvider({ TICKETMASTER_API_KEY: "test" })!;
+  for (const [status, body] of [[401, "{}"], [403, "{}"], [429, "{}"], [503, "{}"], [200, "{}"],
+    [200, "null"], [200, "<html>"], [200, '{"page":{"totalElements":3},"_embedded":{"events":[]}}'],
+    [200, '{"page":{"totalElements":0}}']] as const) {
+    const fetcher = (async () => new Response(body, { status })) as unknown as typeof fetch;
+    const { d, puts } = deps({ feeds: [feed], inflight: new Map(), fetcher });
+    const result = await loadFeed(d, "events", "Berlin", "");
+    const empty = body === '{"page":{"totalElements":0}}';
+    assert.equal(result.sources[0].status, empty ? "ok" : "error");
+    assert.equal(puts.length, empty ? 1 : 0);
+  }
+});

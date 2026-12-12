@@ -17,7 +17,8 @@ function Field({ label, value, change }: { label: string; value: string; change:
     value={value} onChangeText={change} /></View>;
 }
 
-export function ActivityComposer({ category, city, onSignIn, onPublished }: {
+export function ActivityComposer({ category, city, onSignIn, onPublished, employer }: {
+  employer?: {request_id: string; company: string};
   category: CommunityCategory; city: string; onSignIn: () => void; onPublished: () => void;
 }) {
   const { session } = useAuth();
@@ -49,10 +50,15 @@ export function ActivityComposer({ category, city, onSignIn, onPublished }: {
       }
       const args = { p_kind: kind as 'job' | 'trip' | 'event', p_title: draft.title || '', p_city: draft.city || '', p_description: draft.description || '', p_details: details };
       // A student-only post is created and narrowed in one server transaction.
-      const { error } = audience === 'verified_students'
+      const { error } = employer && kind === 'job'
+        ? await supabase.rpc('submit_employer_job', {
+          p_request: employer.request_id, p_audience: audience, p_title: args.p_title, p_city: args.p_city,
+          p_description: args.p_description, p_pay: draft.pay ?? '', p_mode: draft.mode || 'onsite',
+        })
+        : audience === 'verified_students'
         ? await supabase.rpc('publish_student_activity_for_audience', { p_audience: audience, ...args })
         : await supabase.rpc('publish_student_activity', args);
-      if (error) throw new Error(error.code === '42501' ? 'Publishing requires a confirmed GISMATE account.' :
+      if (error) throw new Error(error.code === '42501' ? employer ? 'Check your employer approval and account status.' : 'Publishing requires a confirmed GISMATE account.' :
         error.code === '22023' ? 'Check the title, city and activity details.' : 'Could not confirm publication. Refresh listings before retrying.');
       setOpen(false); setDraft({}); setMessage('Submitted for review. GISMATE moderators check every job, trip and event before other members can see it.'); onPublished();
     } catch (err) { setMessage(err instanceof Error ? err.message : 'Could not publish.'); }
@@ -61,7 +67,7 @@ export function ActivityComposer({ category, city, onSignIn, onPublished }: {
   return <View style={styles.panel}>
     {open ? <>
       {field('title','Title')}{field('city','City')}{field('description','Description')}
-      {kind === 'job' ? <>{field('company','Company')}{field('pay','Compensation')}
+      {kind === 'job' ? <>{employer ? <Text>Employer: {employer.company}</Text> : field('company','Company')}{field('pay','Compensation')}
         <Text>Workplace</Text>{(['onsite','hybrid','remote'] as const).map(mode => <Button key={mode}
           label={(mode === (draft.mode || 'onsite') ? '✓ ' : '') + mode} onPress={() => setDraft(old => ({ ...old, mode }))} />)}</> :
         <>{field('place',kind === 'trip' ? 'Destination' : 'Venue')}{field('start','Start in your local time (YYYY-MM-DD HH:MM)')}
@@ -69,7 +75,7 @@ export function ActivityComposer({ category, city, onSignIn, onPublished }: {
       <AudienceChoice value={audience} onChange={setAudience} disabled={busy} verifiedStudent={verifiedStudent} />
       <Button label="Publish" disabled={busy} onPress={() => void publish()} />
       <Button label="Cancel" disabled={busy} onPress={() => { setOpen(false); setMessage(''); }} />
-    </> : <Button label={kind === 'event' ? 'Post an event' : `Post a ${kind}`} onPress={() => {
+    </> : <Button label={employer ? 'Post as ' + employer.company : kind === 'event' ? 'Post an event' : `Post a ${kind}`} onPress={() => {
       if (!session) { onSignIn(); return; }
       setDraft({city}); setAudience('members'); setMessage(''); setOpen(true);
     }} />}

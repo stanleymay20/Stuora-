@@ -56,7 +56,7 @@ async function signIn(page: Page, email: string, password: string, displayName: 
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
   const name = page.getByLabel('Display name');
   if (await page.getByRole('button', { name: 'Create profile', exact: true }).isVisible().catch(() => false)) {
     await name.fill(displayName);
@@ -71,15 +71,15 @@ async function signIn(page: Page, email: string, password: string, displayName: 
   const persistedName = await name.inputValue();
   expect(persistedName.trim().length).toBeGreaterThan(1);
   await page.reload();
-  await expect(page.getByText('Your Stuora Passport', { exact: true })).toBeVisible();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
   await expect(page.getByLabel('Display name')).toHaveValue(persistedName);
   await expect(page.getByRole('button', { name: 'Save profile', exact: true })).toBeVisible();
 }
 
 test('two independent staging accounts complete actual listing, messaging and group interactions', async ({ browser }) => {
   test.skip(!ready, 'Requires explicit staging-write approval and two verified staging account credentials in local environment.');
-  const ownerContext = await browser.newContext();
-  const studentContext = await browser.newContext();
+  const ownerContext = await browser.newContext({ serviceWorkers: 'block' });
+  const studentContext = await browser.newContext({ serviceWorkers: 'block' });
   // Set guards on both independent browser contexts BEFORE any authenticated activity.
   const assertOwnerStaging = await restrictToStagingBackend(ownerContext);
   const assertStudentStaging = await restrictToStagingBackend(studentContext);
@@ -100,14 +100,17 @@ test('two independent staging accounts complete actual listing, messaging and gr
     assertOwnerStaging();
     assertStudentStaging();
 
+    const city = (await student.getByLabel('City', { exact: true }).inputValue()).trim() || 'Aachen';
     await owner.goto(STAGING + '/?stuora=create-housing');
     await owner.getByRole('button', { name: 'Post Housing', exact: true }).click();
     await owner.getByLabel('Listing title').fill(listingTitle);
     await owner.getByLabel('Listing description').fill('STAGING TEST ONLY — verify with professor; not an actual available room.');
+    await owner.getByLabel('Listing city').fill(city);
     await owner.getByLabel('Monthly rent (EUR)').fill('615');
     await owner.getByRole('button', { name: 'Publish listing', exact: true }).click();
-    await expect(owner.getByText('Listing saved. Add up to six real photos below.')).toBeVisible();
+    // Attempt cleanup even when the success copy changes after a successful write.
     listingCreated = true;
+    await expect(owner.getByText(/^Listing saved\. (?:You can add up to 6 photos below\.|Photo uploads are temporarily paused while GISMATE completes secure processing\.)$/)).toBeVisible();
 
     // Do not exercise the current direct-to-public Storage upload path.
     // Media security requires a separate future trusted-intake cutover gate.

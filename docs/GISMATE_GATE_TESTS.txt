@@ -1,0 +1,105 @@
+12 December 2026 · local review on 4fa3ad5 plus patch
+node --test tests/database-gismate.test.mjs
+✔ Signup hook accepts any well-formed address, refuses malformed ones, and is Auth-only (2927.074888ms)
+✔ Members: profiles, server-owned status, directory consent scoped to its audience (1569.094961ms)
+✔ Members use Housing, Marketplace, messaging, groups and events; legacy student content keeps its audience (1673.233012ms)
+✔ Institution OTP expires at 15 minutes, stays account-bound and cannot be replayed (1647.926939ms)
+✔ Verification: emailed code proves an institutional address; only student domains grant status (2100.231364ms)
+✔ University requests and administration are owner-scoped and admin-only (1892.922421ms)
+✔ Review F1: narrowing a group or losing verification removes access to its discussion (1845.673406ms)
+✔ Review F2: a held address cannot be probed, even after the quota is used up (1700.420751ms)
+✔ Review F3: other accounts cannot lock a student out of verifying their own address (1811.098756ms)
+✔ Review F4: an administrator revocation blocks the address from being verified again (1461.722977ms)
+✔ Administrators find an affiliation to revoke; members and moderators cannot search (1743.998344ms)
+✔ Verified students create student-only content atomically; members cannot, and nothing leaks (1611.324348ms)
+✔ Review F5: another account's login address cannot be verified as an affiliation (1850.051932ms)
+✔ Review F6: members cannot read state of student-only activities (1631.013391ms)
+✔ Review F7: a later staff subdomain demotes affiliations made under the parent domain (1817.621538ms)
+✔ Review F8: rolling back restores the GISMA-only directory and resets recorded status (1641.411915ms)
+✔ Review F-01/F-08/F-14: reports cannot frame another account, survive the reporter, and need visibility (1743.458007ms)
+✔ Review F-02/F-15: applications only through the guarded RPC; suspended accounts cannot apply or join (1655.252747ms)
+✔ Review F-03/F-04: one mailbox per account; revocations and suspensions outlive the account (1713.551541ms)
+✔ Review F-05: eight-digit codes, lifetime and platform caps (1606.85961ms)
+✔ Review F-07: suspended moderators lose powers, cannot self-lift, and cannot suspend staff (1672.855187ms)
+✔ Review F-09: the data export covers applications, participation, verification and files (1655.782837ms)
+✔ Employer RPCs default closed even to admins and fail closed outside the approved interval (1808.527161ms)
+✔ Employer identity is private, requires independent review and cannot bypass job moderation (1544.0352ms)
+✔ Employer vacancy approval rechecks the grant while rejection stays available (1493.849375ms)
+✔ Employer review rejects self-approval, stale decisions and changed work addresses (1681.09185ms)
+✔ Ticketmaster budget is server-only, enforces bursts and a rolling day, and supports empty rollback (1680.320584ms)
+ℹ tests 27
+ℹ suites 0
+ℹ pass 27
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 47353.672104
+node --test tests/native-auth-callback.test.mjs tests/native-pkce.test.mjs tests/auth-callback-notice.test.mjs tests/jobsearch-qualification.test.mjs
+✔ classifies unusable email-link callbacks without trusting provider text (0.994757ms)
+✔ strips callback parameters but keeps the GISMATE route (0.421123ms)
+✔ Coverage rejects text-only matches, duplicates, withdrawals, stale and ambiguous dates (2.710651ms)
+✔ PKCE native callbacks yield only a one-time code from the registered scheme (1.598517ms)
+✔ implicit-flow tokens are refused even on the registered route (login CSRF) (0.204287ms)
+✔ foreign, ambiguous and malformed callbacks never reach the exchange (0.317047ms)
+✔ AuthProvider exchanges the code and the client is configured for PKCE (0.524149ms)
+✔ native crypto bridge produces real SHA-256 and secure values, preserving existing crypto (7.06502ms)
+✔ installed SDK generates S256 signup and recovery challenges; missing verifier cannot exchange (10.411252ms)
+✔ SDK derives recovery event from stored recovery flow after successful code exchange (1.563303ms)
+ℹ tests 10
+ℹ suites 0
+ℹ pass 10
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 654.120605
+node --test tests/ios-testflight-release.test.mjs
+✔ TestFlight candidate is GISMATE on the existing Stuora iOS app identity, version 0.1.7 (0.758592ms)
+✔ signed TestFlight profile targets staging and the existing App Store Connect record (0.142745ms)
+✔ TestFlight workflow is manual-only and never submits for external beta review (0.434404ms)
+✔ device-test workflow: manual, staging, internal Android APK and internal TestFlight only (0.335075ms)
+✔ simulator uses the current Expo target and retains the installed application identity (0.242565ms)
+✔ both manual staging uploads identify the actual release in TestFlight (0.159691ms)
+ℹ tests 6
+ℹ suites 0
+ℹ pass 6
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 109.619218
+Deno 2.9.9 · institution-email local protocol tests
+Check supabase/functions/institution-email/core.test.ts
+running 12 tests from ./supabase/functions/institution-email/core.test.ts
+sends the code that matches the stored hash, never the hash itself ... ok (3s)
+maps statuses to safe errors; taken and unsupported addresses look the same ... ok (3ms)
+rejects malformed and header-injection addresses before touching the database ... ok (412µs)
+codes are eight digits and roughly uniform ... ok (14ms)
+SMTP config fails closed unless complete, on port 465, with safe values ... ok (404µs)
+SMTP: authenticates, sends one dot-stuffed message and closes ... ok (1ms)
+SMTP: any unexpected reply aborts before DATA and closes ... ok (1ms)
+message headers cannot be injected ... ok (244µs)
+an unavailable address gets the same answer as a sent code, and nothing is emailed ... ok (6s)
+held and deliverable addresses take the same time to answer (F-06) ... ok (1ms)
+SMTP: invalid envelopes close before any SMTP command ... ok (778µs)
+SMTP: require an advertised PLAIN mechanism and consistent replies ... ok (755µs)
+
+ok | 12 passed | 0 failed (9s)
+
+node --test tests/hosted-preview-identity.test.mjs
+✔ only immutable GISMATE Preview origin and exact matching checked-out commit qualify (1.258264ms)
+✔ approval flag gates the hosted preview before any credentials or navigation (0.195604ms)
+✔ two-student suite never targets an old pinned deployment or current public Storage upload (0.367964ms)
+✔ Pages staging requires a deployment host, verified SHA and explicit approval (0.187132ms)
+✔ role check requires an approved immutable staging build and excludes write mode (0.188925ms)
+✔ role proof requires unique identities, two verified students and a separate non-admin moderator (0.329456ms)
+✔ role preflight limits traffic to staging and permits queue reads only for moderator (0.251759ms)
+ℹ tests 7
+ℹ suites 0
+ℹ pass 7
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 347.523251

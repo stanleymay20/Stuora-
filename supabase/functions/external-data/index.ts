@@ -24,7 +24,7 @@ if (url === "https://uptjcspizukpjcoayhtn.supabase.co") {
   for (const origin of allowedOrigins(env.STUORA_STAGING_WEB_ORIGIN)) origins.add(origin);
 }
 const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
-const feeds = [ticketmasterProvider(env), adzunaProvider(env), bundesagenturProvider(env)]
+const feeds = [ticketmasterProvider(env, 5000, () => rpcBoolean("take_ticketmaster_slot")), adzunaProvider(env), bundesagenturProvider(env)]
   .filter((p): p is FeedProvider => p !== null);
 // Stored beside cached cities; city keys always start with a letter, so this cannot collide.
 const BREAKER_KEY = "__refused__";

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { EditorialImage } from '../ui/EditorialImage';
+import { EmployerPanel, EmployerBadge } from './EmployerPanel';
 import { ActivityComposer, ActivityResponse } from './ActivityActions';
 import ExternalFeed from './ExternalFeed';
 import { features } from '../backend/features';
@@ -155,6 +156,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
     <StudentOnlyBadge audience={(styles as { audience?: string }).audience} />
     <ReviewNotice review={active.review} />
     <Text style={styles.detailMeta}>{active.city}</Text>
+    {category === 'Jobs' && features.employerReview ? <EmployerBadge key={active.id} listing={active.id} /> : null}
     {fields(active)}
     <Text style={styles.description}>{active.description || 'No description provided.'}</Text>
     <ActivityResponse key={active.id} id={active.id} owner={active.owner} category={category} onSignIn={onSignIn}
@@ -184,6 +186,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
       : <View style={styles.info}><Text accessibilityRole="header" style={styles.sectionTitle}>External {category.toLowerCase()}</Text><Text style={styles.muted}>External sources are not enabled in this build. Community listings are separate.</Text></View> : null}
     <View style={styles.info}>
       <Text accessibilityRole="header" style={styles.sectionTitle}>Live community {category.toLowerCase()}</Text>
+      {category === 'Jobs' && features.employerReview ? <EmployerPanel city={cityInput} onPublished={() => setRevision(v => v + 1)} /> : null}
       <ActivityComposer category={category} city={cityInput} onSignIn={onSignIn} onPublished={() => setRevision(v => v + 1)} />
     </View>
     {busy ? <ActivityIndicator accessibilityLabel={`Loading ${category.toLowerCase()}`} />

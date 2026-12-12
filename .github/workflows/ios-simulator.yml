@@ -20,12 +20,12 @@ jobs:
       - run: npm ci
       - run: npx expo prebuild --platform ios --no-install
       - run: pod install --project-directory=ios
-      - name: Compile, install and launch Stuora
+      - name: Compile, install and launch GISMATE
         run: |
           device=$(xcrun simctl list devices available -j | jq -er '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
           xcrun simctl boot "$device"
-          xcodebuild -workspace ios/Stuora.xcworkspace -scheme Stuora -configuration Release -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/StuoraBuild" CODE_SIGNING_ALLOWED=NO build
+          xcodebuild -workspace ios/GISMATE.xcworkspace -scheme GISMATE -configuration Release -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/StuoraBuild" CODE_SIGNING_ALLOWED=NO build
           xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" "$RUNNER_TEMP/StuoraBuild/Build/Products/Release-iphonesimulator/Stuora.app"
+          xcrun simctl install "$device" "$RUNNER_TEMP/StuoraBuild/Build/Products/Release-iphonesimulator/GISMATE.app"
           xcrun simctl launch "$device" com.stuora.app
           xcrun simctl openurl "$device" 'stuora://auth-callback'

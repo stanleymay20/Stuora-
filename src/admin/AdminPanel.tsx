@@ -1,3 +1,5 @@
+import { EmployerPanel } from '../community/EmployerPanel';
+import { features } from '../backend/features';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
@@ -117,6 +119,7 @@ export function AdminPanel() {
       <Text style={styles.hint}>Check each university's own IT or admissions pages before choosing a policy. A general university domain is usually shared by staff and students.</Text>
       {message ? <Text accessibilityRole="alert" style={styles.status}>{message}</Text> : null}
 
+      {features.employerReview ? <EmployerPanel review /> : null}
       <Text accessibilityRole="header" style={styles.subtitle}>University requests</Text>
       {state === 'loading' ? <Text style={styles.hint}>Loading requests…</Text> : null}
       {state === 'error' ? <Text style={styles.error}>Requests could not be loaded.</Text> : null}
