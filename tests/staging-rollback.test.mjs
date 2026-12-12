@@ -103,3 +103,25 @@ test('rolling back only the private bucket keeps the signed-in catalogue intact'
   assert.equal(policy[0].roles, '{authenticated}');
   await db.close();
 });
+
+test('foreign key indexes cover all four lookups and roll back without changing prior indexes', async () => {
+  const db = await database();
+  try {
+    const name = '20261212071000_cover_foreign_keys';
+    for (const f of files.filter(f => f < name)) await db.exec(readFileSync(new URL(f, migrationsDir), 'utf8'));
+    const indexes = async () => (await db.query(`select indexname, indexdef from pg_indexes
+      where schemaname in ('public', 'private') order by schemaname, indexname`)).rows;
+    const before = await indexes();
+    await db.exec(readFileSync(new URL(`${name}.sql`, migrationsDir), 'utf8'));
+    const after = await indexes();
+    const added = after.filter(i => !before.some(old => old.indexname === i.indexname));
+    assert.equal(added.length, 4);
+    for (const suffix of ['private.geo_place_names USING btree (dataset_version, geonameid)',
+      'public.account_suspensions USING btree (suspended_by)', 'public.student_group_bans USING btree (banned_by)',
+      'public.student_group_bans USING btree (user_id)']) {
+      assert.ok(added.some(i => i.indexdef.endsWith(suffix)), suffix);
+    }
+    await db.exec(readFileSync(new URL(`${name}.down.sql`, rollbackDir), 'utf8'));
+    assert.deepEqual(await indexes(), before);
+  } finally { await db.close(); }
+});
