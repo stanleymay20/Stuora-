@@ -5,6 +5,8 @@
 import { readOperatorConfig } from '../legal/operator';
 
 export const features = {
+  employerReview: ['test', 'staging'].includes(process.env.EXPO_PUBLIC_STUORA_ENV ?? '')
+    && process.env.EXPO_PUBLIC_GISMATE_EMPLOYERS === 'enabled',
   /** Calls the stuora-assistant Edge Function (Groq → Cloudflare → rules). */
   aiAssistant: process.env.EXPO_PUBLIC_STUORA_AI_ASSISTANT === 'enabled',
   /** Shows licensed Jobs/Events feeds from the external-data Edge Function. */

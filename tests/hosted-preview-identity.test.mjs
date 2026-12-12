@@ -45,3 +45,15 @@ test('two-student suite never targets an old pinned deployment or current public
  assert.doesNotMatch(config,/git-fix-ga-recover/);
  assert.match(spec,/test\.skip\(!ready/);
 });
+
+test('Pages staging requires a deployment host, verified SHA and explicit approval',()=>{
+ const previewUrl='https://89ab12ef.gismate-staging.pages.dev';
+ const env={STUORA_STAGING_PREVIEW_URL:previewUrl,STUORA_VERIFIED_DEPLOYMENT_SHA:sha};
+ assert.equal(approvedPreviewFromEnvironment(env),null);
+ assert.equal(approvedPreviewFromEnvironment({...env,STUORA_STAGING_ACCEPTANCE:'I_APPROVE_STAGING_TEST_WRITES'}),previewUrl);
+ assert.equal(validateApprovedPreview({...valid,previewUrl,checkedOutSha:'b'.repeat(40)}),null);
+ for(const bad of ['https://gismate-staging.pages.dev','https://main.gismate-staging.pages.dev',
+ 'https://89ab12ef.gismate.pages.dev',previewUrl+'.example.org',previewUrl+'/login',previewUrl+'?x=1',
+ previewUrl.replace('https:', 'http:'),previewUrl.replace('89ab12ef','89ab12eg')])
+  assert.equal(validateApprovedPreview({...valid,previewUrl:bad}),null,bad);
+});
