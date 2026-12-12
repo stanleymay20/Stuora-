@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useAuth } from '../account/AuthProvider';
 import { supabase } from '../backend/supabase';
 import type { Database } from '../backend/database.types';
@@ -13,14 +13,20 @@ export function EmployerBadge({ listing }: { listing: string }) {
   const [verified, setVerified] = useState('');
   const key = session?.user.id + ':' + listing;
   useEffect(() => {
-    let current = true;
-    if (session) void (async () => {
+    let generation = 0;
+    async function refresh() {
+      const check = ++generation;
+      setVerified('');
+      if (!session || AppState.currentState === 'background') return;
       try {
         const { data, error } = await supabase.rpc('is_employer_job', { p_listing: listing });
-        if (current && !error && data === true) setVerified(key);
+        if (check === generation && !error && data === true) setVerified(key);
       } catch { /* No badge without a successful response. */ }
-    })();
-    return () => { current = false; };
+    }
+    void refresh();
+    const timer = setInterval(refresh, 60_000);
+    const listener = AppState.addEventListener('change', refresh);
+    return () => { generation++; clearInterval(timer); listener.remove(); };
   }, [key, listing, session]);
   return verified === key ? <Text style={s.title}>Posted by a verified employer</Text> : null;
 }

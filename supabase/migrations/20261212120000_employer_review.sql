@@ -1,4 +1,21 @@
 begin;
+-- Only the migration owner can open a bounded trial. Empty means off.
+create table private.employer_window (
+  singleton boolean primary key default true check(singleton),
+  starts_at timestamptz not null default statement_timestamp(),
+  ends_at timestamptz not null,
+  check (isfinite(starts_at) and isfinite(ends_at) and ends_at > starts_at
+    and ends_at - starts_at <= interval '24 hours')
+);
+alter table private.employer_window enable row level security;
+revoke all on private.employer_window from public, anon, authenticated, service_role;
+create function private.employer_enabled() returns boolean
+language sql stable security invoker set search_path='' as $$
+  select exists(select from private.employer_window
+    where starts_at <= statement_timestamp() and statement_timestamp() < ends_at);
+$$;
+revoke all on function private.employer_enabled() from public, anon, authenticated, service_role;
+
 -- One application per member. The confirmed work address is read from Auth
 -- at review time, never copied to the directory or submitted by the client.
 create table private.employer_requests (
@@ -40,11 +57,12 @@ create function public.request_employer_review(p_company text,p_domain text) ret
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid(); d text:=lower(btrim(p_domain)); rid uuid;
 begin
+  if not private.employer_enabled() then raise insufficient_privilege; end if;
   perform 1 from auth.users where id=actor for update;
   if not private.is_member(actor) then raise insufficient_privilege; end if;
   if p_company is null or length(btrim(p_company)) not between 2 and 160 or p_company ~ '[[:cntrl:]]'
     or d is null or length(d)>253 or d !~ '^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63}$'
-    or not exists(select 1 from auth.users where id=actor and lower(split_part(email,'@',2))=d)
+    or not exists(select 1 from auth.users where id=actor and email ~ '^[^@[:space:]]+@[^@[:space:]]+$' and lower(split_part(email,'@',2))=d)
     then raise exception 'Check legal name and confirmed work domain' using errcode='22023'; end if;
   -- New request ID prevents a stale administrator decision applying to a replacement.
   delete from private.employer_requests where applicant=actor and state='rejected'
@@ -60,6 +78,7 @@ returns table(request_id uuid,company text,domain text,state text,work_email tex
 language plpgsql stable security definer set search_path='' as $$
 declare actor uuid:=auth.uid();
 begin
+  if not private.employer_enabled() then raise insufficient_privilege; end if;
   if not private.is_member(actor) or (p_review and not private.is_platform_admin(actor))
     then raise insufficient_privilege; end if;
   return query select e.request_id,e.company,e.domain,e.state,
@@ -73,6 +92,7 @@ create function public.decide_employer(p_request uuid,p_action text) returns voi
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid();
 begin
+  if not private.employer_enabled() then raise insufficient_privilege; end if;
   if not private.is_platform_admin(actor) or not private.is_member(actor)
     then raise insufficient_privilege; end if;
   update private.employer_requests e set state=p_action,reviewer=actor,decided=now()
@@ -87,6 +107,7 @@ create function public.submit_employer_job(p_request uuid,p_audience public.cont
 language plpgsql security definer set search_path='' as $$
 declare actor uuid:=auth.uid(); company_name text; job uuid;
 begin
+  if not private.employer_enabled() then raise insufficient_privilege; end if;
   if not private.is_member(actor) then raise insufficient_privilege; end if;
   select e.company into company_name from private.employer_requests e
     where e.applicant=actor and e.request_id=p_request and e.state='approved' for update;
@@ -97,10 +118,33 @@ begin
   return job;
 end $$;
 
+-- A pending job can outlive both the trial and the employer grant.
+-- Revalidate when the shared moderator workflow would make it visible.
+create function private.check_employer_publication() returns trigger
+language plpgsql security definer set search_path='' as $$
+declare rid uuid;
+begin
+  select request_id into rid from private.employer_jobs where listing_id=new.id;
+  if not found then return new; end if;
+  perform 1 from private.employer_requests e
+    join public.job_details d on d.listing_id=new.id and d.company_name=e.company
+    where e.request_id=rid and e.applicant=new.owner_id and e.state='approved'
+      and private.is_member(e.applicant) for share of e;
+  if not found or not private.employer_enabled() then
+    raise insufficient_privilege;
+  end if;
+  return new;
+end $$;
+revoke all on function private.check_employer_publication() from public, anon, authenticated, service_role;
+create trigger employer_publication_check after update on public.listings
+  for each row when (new.kind='job' and new.review_status='approved'
+    and old.review_status is distinct from new.review_status)
+  execute function private.check_employer_publication();
+
 -- Only confer a badge for a visible, moderated vacancy with a current grant.
 create function public.is_employer_job(p_listing uuid) returns boolean
 language sql stable security definer set search_path='' as $$
-  select private.is_member(auth.uid()) and exists (
+  select private.employer_enabled() and private.is_member(auth.uid()) and exists (
     select 1 from private.employer_jobs j join private.employer_requests e using(request_id)
       join public.listings l on l.id=j.listing_id join public.job_details d on d.listing_id=l.id
     where j.listing_id=p_listing and e.state='approved' and e.applicant=l.owner_id

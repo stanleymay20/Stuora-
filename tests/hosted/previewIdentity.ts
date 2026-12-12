@@ -36,3 +36,38 @@ export function approvedPreviewFromEnvironment(env: NodeJS.ProcessEnv = process.
     checkedOutSha: head,
   });
 }
+
+export function rolePreview(env: NodeJS.ProcessEnv = process.env): string | null {
+  if (env.GISMATE_ROLE_CHECK !== 'I_APPROVE_STAGING_SIGNINS' || env.STUORA_STAGING_ACCEPTANCE) return null;
+  return validateApprovedPreview({
+    previewUrl: env.STUORA_STAGING_PREVIEW_URL,
+    deploymentSha: env.STUORA_VERIFIED_DEPLOYMENT_SHA,
+    checkedOutSha: execFileSync('git', ['rev-parse', 'HEAD'], {encoding:'utf8'}).trim(),
+  });
+}
+
+export type RoleProof = {id: unknown; verified: unknown; moderator: unknown; admin: unknown};
+
+export function distinctStagingRoles(proofs: RoleProof[]): boolean {
+  return proofs.length === 3 && new Set(proofs.map(p => p.id)).size === 3 &&
+    proofs.every((p,i) => typeof p.id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(p.id)
+      && p.admin === false && p.moderator === (i === 2)
+      && typeof p.verified === 'boolean' && (i === 2 || p.verified));
+}
+
+export function roleRequestAllowed(raw: string, method: string, preview: string, moderator: boolean): boolean {
+  const u = new URL(raw);
+  if (u.username || u.password) return false;
+  const read = method === 'GET' || method === 'HEAD';
+  if (u.origin === preview) return read;
+  if (u.origin !== 'https://uptjcspizukpjcoayhtn.supabase.co') return false;
+  if (method === 'OPTIONS') return true;
+  if (read) return !u.pathname.startsWith('/rest/v1/rpc/');
+  if (method !== 'POST') return false;
+  if (u.pathname === '/auth/v1/token') return u.search === '?grant_type=password';
+  const base = '/rest/v1/rpc/';
+  if (!u.pathname.startsWith(base)) return false;
+  const rpc = u.pathname.slice(base.length);
+  return ['am_i_moderator','am_i_platform_admin','my_student_verification'].includes(rpc)
+    || (moderator && ['moderation_queue','list_pending_student_activities'].includes(rpc));
+}

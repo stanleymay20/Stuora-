@@ -1,0 +1,32 @@
+{
+  "query": "abroad=true",
+  "total": 233,
+  "missingCountry": 0,
+  "countries": [
+    "Belgien",
+    "Bulgarien",
+    "Cypern",
+    "Danmark",
+    "Finland",
+    "Frankrike",
+    "Förenade arabemiraten",
+    "Förenta staterna (Amerikas förenta stater)",
+    "Grekland",
+    "Malta",
+    "Nederländerna",
+    "Norge",
+    "Polen",
+    "Portugal",
+    "Schweiz",
+    "Spanien",
+    "Storbritannien och Nordirland",
+    "Thailand",
+    "Åland"
+  ],
+  "checkedUTC": "2026-12-12T13:55:58.940Z",
+  "sampled": 233,
+  "germanNonRemoved": 0,
+  "unknownDeadline": 0,
+  "activeDated": 0,
+  "publishedWithinWeek": 0
+}

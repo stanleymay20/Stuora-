@@ -166,3 +166,27 @@ Deno.test("held and deliverable addresses take the same time to answer (F-06)", 
   assert.equal(await timed(true, 800), SENT_FLOOR_MS);
   assert.equal(await timed(true, 0), SENT_FLOOR_MS);
 });
+
+Deno.test("SMTP: invalid envelopes close before any SMTP command", async () => {
+  for (const [from,to] of [
+    [cfg.from, "a@uni.example\r\nBcc: other@uni.example"],
+    [cfg.from, "a\u0000b@uni.example"],
+    ["first@example.test, Second <second@example.test>", "a@uni.example"],
+    ["Invalid <user@invalid>", "a@uni.example"],
+  ]) {
+    const s = fakeServer(ok);
+    await assert.rejects(smtpSend(s.conn, {...cfg,from}, {to,subject:"Check",text:"body"}));
+    assert.equal(s.received.length, 0);
+    assert.ok(s.isClosed());
+  }
+});
+
+Deno.test("SMTP: require an advertised PLAIN mechanism and consistent replies", async () => {
+  for (const EHLO of ["250 relay", "250-relay\r\n250 AUTH LOGIN", "250-relay\r\n250 AUTH NOTPLAIN",
+    "550-error\r\n250 AUTH PLAIN", "250-relay\r\n250 AUTH PLAIN\r\n235 unexpected"]) {
+    const s = fakeServer({...ok,EHLO});
+    await assert.rejects(smtpSend(s.conn,cfg,{to:"a@uni.example",subject:"Check",text:"body"}));
+    assert.equal(s.received.length,1);
+    assert.ok(s.isClosed());
+  }
+});

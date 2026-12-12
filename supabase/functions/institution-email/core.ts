@@ -30,7 +30,7 @@ const EMAIL = /^[^@\s"<>()\\,;:]{1,64}@[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z
 
 export function normaliseEmail(value: unknown): string {
   const email = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (email.length > 254 || !EMAIL.test(email)) throw new HttpError(400, "EMAIL", "Enter a valid university email address");
+  if (email.length > 254 || /[\x00-\x1f\x7f]/.test(email) || !EMAIL.test(email)) throw new HttpError(400, "EMAIL", "Enter a valid university email address");
   return email;
 }
 
@@ -125,7 +125,7 @@ export function smtpConfig(env: (name: string) => string | undefined): SmtpConfi
   const password = env("GISMATE_SMTP_PASSWORD"), from = env("GISMATE_MAIL_FROM")?.trim();
   const port = Number(env("GISMATE_SMTP_PORT") ?? "465");
   if (!host || !username || !password || !from || port !== 465) return null;
-  if (!/^[a-z0-9.-]+$/i.test(host) || /[\r\n]/.test(from) || !/<[^<>\s@]+@[^<>\s@]+>$|^[^<>\s@]+@[^<>\s@]+$/.test(from)) return null;
+  if (!/^[a-z0-9.-]+$/i.test(host) || !validSender(from) || /[\0\r\n]/.test(username + password)) return null;
   return { host, port, username, password, from };
 }
 
@@ -134,8 +134,14 @@ function address(from: string): string {
   return m ? m[1] : from;
 }
 
+function validSender(from: string): boolean {
+  const mailbox = address(from);
+  if (mailbox.length > 254 || !EMAIL.test(mailbox.toLowerCase()) || /[\x00-\x1f\x7f]/.test(from)) return false;
+  return from === mailbox || /^[^<>,;:]*<[^<>]+>$/.test(from);
+}
+
 export function encodeMessage(cfg: SmtpConfig, msg: { to: string; subject: string; text: string }, date = new Date(), id = crypto.randomUUID()): string {
-  if (/[\r\n]/.test(msg.to + msg.subject) || !EMAIL.test(msg.to)) throw new Error("unsafe header");
+  if (!validSender(cfg.from) || /[\x00-\x1f\x7f]/.test(msg.to + msg.subject) || msg.to.length > 254 || !EMAIL.test(msg.to)) throw new Error("unsafe header");
   const body = msg.text.replace(/\r?\n/g, "\r\n").split("\r\n").map(l => (l.startsWith(".") ? "." + l : l)).join("\r\n");
   return [
     `From: ${cfg.from}`,
@@ -159,7 +165,14 @@ export async function smtpSend(conn: SmtpConnection, cfg: SmtpConfig, msg: { to:
     for (;;) {
       const lines = pending.split("\r\n");
       for (let i = 0; i < lines.length - 1; i++) {
-        if (/^\d{3} /.test(lines[i])) {
+        if (!/^\d{3}[ -]/.test(lines[i]) || lines[i].slice(0, 3) !== lines[0].slice(0, 3)) {
+          throw new Error("Malformed SMTP reply");
+        }
+        if (lines[i][3] === " ") {
+          // No pipelining. A reply for a command we haven't sent is invalid.
+          if (lines.length !== i + 2 || lines[i + 1] !== "" || pending.length > 16_384) {
+            throw new Error("Unexpected SMTP reply");
+          }
           const text = lines.slice(0, i + 1).join("\n");
           pending = lines.slice(i + 1).join("\r\n");
           return { code: Number(lines[i].slice(0, 3)), text };
@@ -176,21 +189,30 @@ export async function smtpSend(conn: SmtpConnection, cfg: SmtpConfig, msg: { to:
     if (line !== null) {
       const data = enc.encode(line + "\r\n");
       let off = 0;
-      while (off < data.length) off += await conn.write(data.subarray(off));
+      while (off < data.length) {
+        const written = await conn.write(data.subarray(off));
+        if (written <= 0) throw new Error("SMTP write failed");
+        off += written;
+      }
     }
     const r = await reply();
     if (!expect.includes(r.code)) throw new Error(`SMTP ${r.code}`);
     return r;
   }
   try {
+    const message = encodeMessage(cfg, msg);
     await command(null, [220]);
-    await command("EHLO [127.0.0.1]", [250]);
+    const hello = await command("EHLO [127.0.0.1]", [250]);
+    const supported = hello.text.split("\n").slice(1).some(line =>
+      /^250[ -]AUTH[ =]/i.test(line) && line.slice(9).toUpperCase().split(/\s+/).includes("PLAIN")
+    );
+    if (!supported) throw new Error("SMTP relay does not advertise AUTH PLAIN");
     const plain = btoa(String.fromCharCode(...enc.encode(`\u0000${cfg.username}\u0000${cfg.password}`)));
     await command(`AUTH PLAIN ${plain}`, [235]);
     await command(`MAIL FROM:<${address(cfg.from)}>`, [250]);
     await command(`RCPT TO:<${msg.to}>`, [250, 251]);
     await command("DATA", [354]);
-    await command(encodeMessage(cfg, msg) + "\r\n.", [250]);
+    await command(message + "\r\n.", [250]);
     await command("QUIT", [221]).catch(() => undefined);
   } finally {
     conn.close();

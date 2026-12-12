@@ -248,6 +248,24 @@ test('Members use Housing, Marketplace, messaging, groups and events; legacy stu
   await db.close();
 });
 
+test('Institution OTP expires at 15 minutes, stays account-bound and cannot be replayed', async t => {
+  const { db, svc, rows } = await world();
+  t.after(() => db.close());
+  const confirm = async (user,code) => (await rows(user, `select public.confirm_institution_email('${code}') r`))[0].r.status;
+  const first = await begin(svc,P,'first@gisma-student.com');
+  assert.equal(first.status,'sent');
+  const ttl = await db.query(`select extract(epoch from expires_at-created_at)::int seconds
+    from private.institution_email_challenges where user_id='${P}'`);
+  assert.equal(ttl.rows[0].seconds,900);
+  await db.exec(`update private.institution_email_challenges set created_at=now()-interval '15 minutes', expires_at=now() where user_id='${P}'`);
+  assert.equal(await confirm(P, first.code),'expired');
+  const second = await begin(svc,Q,'second@gisma-student.com');
+  assert.equal(second.status,'sent');
+  assert.equal(await confirm(P, second.code),'expired');
+  assert.equal(await confirm(Q, second.code),'verified');
+  assert.equal(await confirm(Q, second.code),'expired');
+});
+
 test('Verification: emailed code proves an institutional address; only student domains grant status', async () => {
   const { db, as, svc, deny, rows, sees, legacyRoom } = await world();
   const status = async u => (await as(u, `select public.my_student_verification() r`)).rows[0].r;
@@ -691,9 +709,34 @@ test('Review F-09: the data export covers applications, participation, verificat
   await db.close();
 });
 
+const openEmployerTrial = "insert into private.employer_window(ends_at) values(statement_timestamp()+interval '1 hour')";
+
+test('Employer RPCs default closed even to admins and fail closed outside the approved interval', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  const apply = "select public.request_employer_review('Test Employer','example.test') id";
+  for (const actor of [P,M,ADM]) {
+    await deny(actor, apply);
+    await deny(actor, 'select * from public.employer_requests(false)');
+    await deny(actor, openEmployerTrial);
+    await deny(actor, 'select private.employer_enabled()');
+  }
+  await deny(ADM, 'select * from public.employer_requests(true)');
+  await assert.rejects(db.exec("insert into private.employer_window(ends_at) values(now()+interval '25 hours')"), {code:'23514'});
+  await db.exec(openEmployerTrial);
+  const rid=(await rows(M,apply))[0].id;
+  await db.exec("update private.employer_window set starts_at=now()+interval '1 minute'");
+  await deny(ADM,`select public.decide_employer('${rid}','approved')`);
+  await db.exec("update private.employer_window set starts_at=now()-interval '2 hours', ends_at=now()-interval '1 hour'");
+  await deny(M,'select * from public.employer_requests(false)');
+  await deny(ADM,`select public.decide_employer('${rid}','approved')`);
+  await as(M,'select public.export_my_data()');
+});
+
 test('Employer identity is private, requires independent review and cannot bypass job moderation', async t => {
   const { db, rows, deny, as } = await world();
   t.after(() => db.close());
+  await db.exec(openEmployerTrial);
   await db.exec(`update auth.users set email='member@work.example' where id='${P}'`);
   const request = "select public.request_employer_review('Test Employer','work.example') id";
   await deny(null, request);
@@ -728,6 +771,11 @@ test('Employer identity is private, requires independent review and cannot bypas
   assert.equal((await rows(P,`select review_status from public.listings where id='${job}'`))[0].review_status,'pending');
   await as(M,`select public.review_student_activity('${job}','approve','Employer and pay checked.')`);
   assert.equal((await rows(Q,badge))[0].ok,true);
+  await db.exec("delete from private.employer_window");
+  await deny(P,post);
+  assert.equal((await rows(Q,badge))[0].ok,false);
+  await deny(ADM,decide('revoked'));
+  await db.exec(openEmployerTrial);
   await deny(null,badge);
   assert.equal((await rows(Q,`select company_name from public.job_details where listing_id='${job}'`))[0].company_name,'Test Employer');
   await db.exec(`insert into public.account_suspensions(user_id,reason) values ('${P}','Suspended for review.')`);
@@ -741,9 +789,30 @@ test('Employer identity is private, requires independent review and cannot bypas
   await deny(P,request);
 });
 
+test('Employer vacancy approval rechecks the grant while rejection stays available', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='member@example.test' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Test Employer','example.test') id"))[0].id;
+  const decide=action=>`select public.decide_employer('${rid}','${action}')`;
+  await as(ADM,decide('approved'));
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Research assistant','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  const review=action=>`select public.review_student_activity('${job}','${action}','Independent decision.')`;
+  await db.exec('delete from private.employer_window');
+  await deny(M,review('approve'));
+  await db.exec(openEmployerTrial);
+  await as(ADM,decide('revoked'));
+  await deny(M,review('approve'));
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0);
+  await as(M,review('reject'));
+  assert.equal((await rows(P,`select review_status from public.listings where id='${job}'`))[0].review_status,'rejected');
+});
+
 test('Employer review rejects self-approval, stale decisions and changed work addresses', async t => {
   const { db, rows, deny, as }=await world();
   t.after(()=>db.close());
+  await db.exec(openEmployerTrial);
   const request="select public.request_employer_review('Test Employer','example.test') id";
   const rid=(await rows(ADM,request))[0].id;
   await deny(ADM,`select public.decide_employer('${rid}','approved')`);

@@ -1,9 +1,9 @@
-name: Stuora 0.1.7 device-test candidate (staging)
+name: GISMATE 0.1.7 device-test candidate (staging)
 
 # Manual only. Builds the reviewed commit against STAGING for the device test
 # script (docs/DEVICE_TEST_SCRIPT.md):
 #   Android: an installable APK shared by EAS link/QR code (internal distribution,
-#            not Google Play). Uninstall a Play-installed Stuora first: the
+#            not Google Play). Uninstall a Play-installed GISMATE first: the
 #            signatures differ.
 #   iOS:     the signed store build, uploaded to internal TestFlight groups only.
 # No public release, no external testers, no Beta App Review.
@@ -44,4 +44,4 @@ jobs:
       build_id: ${{ needs.build_ios.outputs.build_id }}
       profile: testflight
       submit_beta_review: false
-      changelog: "Stuora 0.1.7 staging device test: sign-in and recovery, GeoNames city search (Germany, Austria, Switzerland), events by city, listings, messaging. Follow docs/DEVICE_TEST_SCRIPT.md."
+      changelog: "GISMATE 0.1.7 staging device test: sign-in and recovery, GeoNames city search (Germany, Austria, Switzerland), events by city, listings, messaging. Follow docs/DEVICE_TEST_SCRIPT.md."

@@ -13,6 +13,9 @@ export type NativeAuthCallback = { code: string };
 
 export function parseStuoraNativeAuthCallback(raw: string | null | undefined): NativeAuthCallback | null {
   if (!raw || raw.length > 4096 || raw !== raw.trim()) return null;
+  // URL parsing normalises dot segments and strips tabs and line breaks.
+  // Validate the literal route first so those aliases never reach Auth.
+  if (!/^stuora:\/\/auth-callback\/?\?/i.test(raw) || /[\x00-\x20\x7f#]/.test(raw)) return null;
   try {
     const uri = new URL(raw);
     if (uri.protocol !== 'stuora:' || uri.hostname !== 'auth-callback' ||

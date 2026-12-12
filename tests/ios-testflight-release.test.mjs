@@ -70,3 +70,19 @@ test('device-test workflow: manual, staging, internal Android APK and internal T
   assert.doesNotMatch(wf, /environment:\s*production|type:\s*submit\b/);
   assert.doesNotMatch(wf, /^\s*(?:external_groups|internal_groups):/m);
 });
+
+test('simulator uses the current Expo target and retains the installed application identity', () => {
+  const simulator = readFileSync('.github/workflows/ios-simulator.yml', 'utf8');
+  assert.ok(simulator.includes(`-workspace ios/${app.name}.xcworkspace -scheme ${app.name} `));
+  assert.ok(simulator.includes(`Release-iphonesimulator/${app.name}.app"`));
+  assert.ok(simulator.includes(`simctl launch "$device" ${app.ios.bundleIdentifier}`));
+  assert.ok(simulator.includes(`'${app.scheme}://auth-callback'`));
+  assert.match(simulator, /CODE_SIGNING_ALLOWED=NO/);
+});
+
+test('both manual staging uploads identify the actual release in TestFlight', () => {
+  for (const source of [workflow,readFileSync('.eas/workflows/device-test.yml','utf8')]) {
+    const note = source.split('changelog: "')[1] ?? '';
+    assert.ok(note.startsWith(app.name+' '+app.version+' '));
+  }
+});
