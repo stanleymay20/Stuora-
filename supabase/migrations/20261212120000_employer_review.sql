@@ -41,7 +41,10 @@ revoke all on private.employer_requests, private.employer_jobs from public, anon
 
 -- An email change invalidates existing authorisation permanently, including
 -- if the account later switches back to the original domain.
-create function private.end_employer_access() returns trigger
+-- After a rollback this function and its trigger remain (only supabase_auth_admin
+-- may drop a trigger on auth.users), so reinstalling replaces the function body
+-- and creates the trigger only when it is absent.
+create or replace function private.end_employer_access() returns trigger
 language plpgsql security definer set search_path='' as $$
 begin
   update private.employer_requests set state='revoked', decided=now(), reviewer=null
@@ -49,9 +52,20 @@ begin
   return new;
 end $$;
 revoke all on function private.end_employer_access() from public, anon, authenticated;
-create trigger employer_address_changed after update of email, email_confirmed_at on auth.users
-for each row when (old.email is distinct from new.email or new.email_confirmed_at is null)
-execute function private.end_employer_access();
+do $$
+begin
+  if not exists (select 1 from pg_catalog.pg_trigger
+                  where tgrelid = 'auth.users'::regclass and tgname = 'employer_address_changed' and not tgisinternal) then
+    create trigger employer_address_changed after update of email, email_confirmed_at on auth.users
+    for each row when (old.email is distinct from new.email or new.email_confirmed_at is null)
+    execute function private.end_employer_access();
+  elsif not exists (select 1 from pg_catalog.pg_trigger
+                     where tgrelid = 'auth.users'::regclass and tgname = 'employer_address_changed'
+                       and tgfoid = 'private.end_employer_access()'::regprocedure
+                       and pg_catalog.pg_get_triggerdef(oid) like '%AFTER UPDATE OF email, email_confirmed_at ON auth.users FOR EACH ROW WHEN (((old.email IS DISTINCT FROM new.email) OR (new.email_confirmed_at IS NULL)))%') then
+    raise exception 'auth.users trigger employer_address_changed exists with an unexpected definition';
+  end if;
+end $$;
 
 create function public.request_employer_review(p_company text,p_domain text) returns uuid
 language plpgsql security definer set search_path='' as $$

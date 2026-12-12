@@ -972,3 +972,43 @@ test('Audit R-01: rollbacks never need ownership of Auth tables and email change
   await db.exec(`update auth.users set email='after-rollback@example.test', email_confirmed_at=null where id='${P}'`);
   assert.equal((await db.query("select to_regclass('private.employer_requests') r")).rows[0].r, null);
 });
+
+const DOWN = f => readFileSync(new URL('../supabase/rollback/'+f+'.down.sql',import.meta.url),'utf8');
+const UP = f => readFileSync(new URL('../supabase/migrations/'+f+'.sql',import.meta.url),'utf8');
+
+test('Audit R-02: employer migrations reinstall after rollback and revocation still works', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(DOWN('20261212130000_employer_review_hardening'));
+  await db.exec(DOWN('20261212120000_employer_review'));
+  // Supabase grants EXECUTE on new public functions to anon by default (staging 17.11).
+  await db.exec('alter default privileges in schema public grant execute on functions to anon, authenticated, service_role');
+  await db.exec(UP('20261212120000_employer_review'));
+  await db.exec(UP('20261212130000_employer_review_hardening'));
+  const trig = (await db.query("select count(*)::int n from pg_trigger where tgrelid='auth.users'::regclass and tgname='employer_address_changed'")).rows[0].n;
+  assert.equal(trig, 1);
+  const grants = (await db.query("select count(*)::int n from information_schema.role_routine_grants where routine_name in ('end_employer_access','check_employer_domain','employer_domain_allowed') and grantee in ('anon','authenticated','PUBLIC')")).rows[0].n;
+  assert.equal(grants, 0);
+  const anonExec = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname in ('public','private') and (p.proname like '%employer%' or p.proname in ('export_my_data','employer_requests'))
+      and has_function_privilege('anon', p.oid, 'execute')`)).rows.map(r => r.proname);
+  assert.deepEqual(anonExec, []);
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@corp.example' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Corp','corp.example') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  await db.exec(`update auth.users set email='hr2@corp.example' where id='${P}'`);
+  assert.equal((await rows(P,'select state from public.employer_requests(false)'))[0].state,'revoked');
+});
+
+test('Audit R-02: with the window closed the badge RPC returns false and protected RPCs refuse', async t => {
+  const { db, rows, deny } = await world();
+  t.after(() => db.close());
+  assert.equal((await db.query('select count(*)::int n from private.employer_window')).rows[0].n, 0);
+  assert.equal((await rows(P,"select public.is_employer_job('00000000-0000-4000-8000-000000000001') ok"))[0].ok, false);
+  await deny(P,"select public.request_employer_review('Corp','corp.example')");
+  await deny(P,'select * from public.employer_requests(false)');
+  await deny(ADM,'select * from public.employer_requests(true)');
+  await deny(ADM,"select public.decide_employer('00000000-0000-4000-8000-000000000001','approved')");
+  await deny(P,"select public.submit_employer_job('00000000-0000-4000-8000-000000000001','members','T','Berlin','D','EUR 1','onsite')");
+});

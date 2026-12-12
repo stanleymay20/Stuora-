@@ -1,72 +1,83 @@
-# Staging package: employer review, with hardening (not applied)
+# Staging package: employer review, with hardening (NOT APPLIED; awaiting approval)
 
-- **Target:** staging `uptjcspizukpjcoayhtn` only. Production `mljmifovcthvtuquvyzf` is untouched.
-- **Source commit:** see PR #62 head (this file ships in it).
-- **Excluded:** `20261212121000_ticketmaster_budget.sql`. All employer and audit tests pass without it (local run, 2026-12-12).
-- **Employer activation:** **stays off.** No row is written to `private.employer_window`, and no staging or production build sets `EXPO_PUBLIC_GISMATE_EMPLOYERS`.
+- **Target:** staging `uptjcspizukpjcoayhtn` (PostgreSQL 17.11) only. Production `mljmifovcthvtuquvyzf` is untouched.
+- **Source:** PR #62 head (the commit that ships this file; recorded in the evidence register).
+- **Excluded:** `20261212121000_ticketmaster_budget.sql`. All employer and audit tests pass without it.
+- **Employer activation stays off:** no row is written to `private.employer_window`, and no staging or production build sets `EXPO_PUBLIC_GISMATE_EMPLOYERS`.
 
-## Files and checksums
+## Files and checksums (revision R-02)
 
 | File | SHA-256 | MD5 |
 |---|---|---|
-| `supabase/migrations/20261212120000_employer_review.sql` (unchanged from PR #61 `ddb646f`) | `2ce35a4577ba391d78fc139cd2820e7502013e18779517d7f1a2052ab9a4ad71` | `38a5689a0aa0a38be45db8890141c199` |
+| `supabase/migrations/20261212120000_employer_review.sql` (PR #61 file with the R-02 reinstall fix) | `d787e21b34a160ae4403044e3f2dc12df6fdabf065feb33fad148e036a084a09` | `818f1e7e67ca7df1058eff78ac9a633c` |
 | `supabase/migrations/20261212130000_employer_review_hardening.sql` | `6382cd3fa05822e74e1f517806a10e8269c3fce9ac88e0352e2d0f0f0b32a579` | `0cab315f1a1812f231d81c3b854ac858` |
-| `supabase/rollback/20261212120000_employer_review.down.sql` (R-01 fix) | `46393f699a9e499ec912104c41740fd237a8dde71ddcf1a7f7edc84c55de8ff1` | |
+| `supabase/rollback/20261212120000_employer_review.down.sql` | `46393f699a9e499ec912104c41740fd237a8dde71ddcf1a7f7edc84c55de8ff1` | |
 | `supabase/rollback/20261212130000_employer_review_hardening.down.sql` | `4e123dd9d12c909407e1a5f7a2fd52527e705a096782a9c17086a92f0b3d5847` | |
 
-Before applying, recompute the hashes from the approved commit. Abort if any differs.
+Superseded: the employer migration's earlier SHA-256 `2ce35a45…a4ad71` (PR #61 `ddb646f`). Do not apply that version: it cannot reinstall after a rollback.
 
-## Pre-apply snapshot (taken 2026-12-12 21:29:34 UTC, read-only)
+Recompute the hashes from the approved commit immediately before step 1. Abort on any mismatch.
+
+## Pre-apply snapshot (2026-12-12 21:29:34 UTC, read-only)
 
 | Item | Value |
 |---|---|
-| Users | 3 |
-| Profiles | 3 |
-| Listings | 0 |
-| Job details | 0 |
+| Users / profiles | 3 / 3 |
+| Listings / job details | 0 / 0 |
 | Institution domains | 1 |
-| Platform admins | 1 |
-| Moderators | 1 |
-| `public.export_my_data()` | `702ce4f9502446c471ca3d3422a5efbb`, security definer. Identical to the repository, so the rollback restores this exact definition. |
+| Platform admins / moderators | 1 / 1 |
+| `public.export_my_data()` | `702ce4f9502446c471ca3d3422a5efbb`, security definer, identical to the repository |
 | `private.employer_requests`, `private.ticketmaster_slots` | absent |
+| Triggers on `auth.users` | none |
 | Last history entry | `20261212061710 cover_foreign_keys` |
-| Database size | 135 MB |
 
-## Steps (each needs the approval below)
+## Recovery option, verified before anything is applied
 
-1. Re-run the pre-apply snapshot query. Abort if the history has gained any entry, or if any employer object already exists.
-2. Apply `employer_review` with `apply_migration`, using name `employer_review` and the file content verbatim.
-3. Apply `employer_review_hardening` with `apply_migration`, using name `employer_review_hardening` and the file content verbatim.
-4. Read-only verification:
-   - the 3 tables and 13 new functions exist (the old `export_my_data` is moved to `private` and wrapped);
-   - triggers `employer_address_changed` (on `auth.users`), `a_employer_domain`, `z_employer_withdraw`, `z_employer_reclassified` and `employer_publication_check` exist;
-   - `private.employer_window` is empty;
-   - an authenticated caller gets `42501` from every employer RPC, tested inside a transaction that is rolled back;
-   - the export still runs for one QA account;
+The package rewrites no existing rows. The only pre-existing object it modifies is `public.export_my_data` (moved to `private` and wrapped). Everything else is added:
+- 3 tables and 13 functions;
+- triggers on `auth.users`, `public.listings`, `public.institution_email_domains` and `private.employer_requests`.
+
+**Recovery is the reviewed rollback pair.** Verified locally (`scripts/employer-recovery-proof.mjs`, and the tests named below):
+
+- Install then roll back returns every function, policy, trigger, index and RLS flag in `public` and `private` to its pre-package value. `export_my_data` comes back with the same hash, `702ce4f9…`.
+- The only residue is intended: trigger `employer_address_changed` on `auth.users` and its function `private.end_employer_access()`, now a no-op. Only `supabase_auth_admin` may drop a trigger on `auth.users`.
+- A second install and rollback cycle reaches the identical state: zero differences, and exactly one trigger on `auth.users`.
+- The reinstall after rollback works (R-02), and revocation after reinstall works.
+- Under Supabase-like ownership (`scripts/auth-owner-probe.mjs`, now part of `npm run test:database`):
+  - install, rollback and reinstall all succeed with TRIGGER privilege alone;
+  - `DROP TRIGGER` is refused with 42501 as predicted;
+  - one trigger remains, and an email change revokes the grant.
+- With Supabase's default `EXECUTE` grants on `public` functions simulated, no employer function is executable by `anon`, and none of the new trigger or policy functions has any grant to `anon`, `authenticated` or `PUBLIC`.
+- The employer rollback refuses (`Employer data exists`) if any employer request exists, so real data is never destroyed. Use a forward fix in that case.
+
+**Platform backup:** the Free plan has no point-in-time recovery. Whether a daily backup can be downloaded is not readable with the tools here. That is why the package is designed so that its rollback alone restores the pre-package state.
+
+## Steps (all require explicit approval)
+
+**Phase A: rehearsal on staging that persists nothing**
+
+1. Re-run the snapshot query. Abort if the history gained an entry, any employer object exists, or `auth.users` has any trigger.
+2. In **one transaction ending in `ROLLBACK`**, with the files' `begin`/`commit` removed, run:
+   1. both migrations;
+   2. the verification queries in step 5;
+   3. both rollbacks;
+   4. both migrations again;
+   5. a check that there is exactly one `employer_address_changed` trigger;
+   6. `ROLLBACK`.
+   This proves install, rollback and reinstall under the real `supabase_auth_admin` ownership on PostgreSQL 17.11.
+3. Re-run step 1 and confirm nothing persisted.
+
+**Phase B: apply**
+
+4. Run `apply_migration` with name `employer_review`, then name `employer_review_hardening`, each with the file content verbatim.
+5. Read-only verification:
+   - the objects listed above exist;
+   - there is one trigger on `auth.users`;
+   - `private.employer_window` holds 0 rows;
+   - inside a rolled-back transaction acting as an authenticated QA user, `public.is_employer_job(<any uuid>)` returns `false`, and every other employer RPC raises `42501`;
+   - `has_function_privilege('anon', …)` is false for every employer function;
+   - `export_my_data()` still runs for one QA account;
    - the security advisors show no new findings.
-5. **Rollback rehearsal under staging ownership:**
-   - run both rollback files, with their `begin`/`commit` removed, in one transaction ended by `ROLLBACK`;
-   - success proves R-01 on the real `supabase_auth_admin` ownership, and nothing persists;
-   - then re-run step 4 to show that state is unchanged.
-6. Re-run the schema fingerprint against the repo built through `20261212130000`, excluding Ticketmaster. Record it in the evidence register.
+6. Re-run the schema fingerprint against the repository built through `20261212130000`, without Ticketmaster, and record it in the evidence register.
 
-Not included, and needing a separate approval because it means opening the employer window:
-- the live two-session concurrency test (approval against reclassification);
-- live employer onboarding with QA accounts.
-
-## Data-preserving rollback (if ever needed for real)
-
-- Run `20261212130000_employer_review_hardening.down.sql` first. It drops only checks; revoked grants stay revoked, withdrawn vacancies stay pending, and no row is changed.
-- Then run `20261212120000_employer_review.down.sql`.
-  - It refuses (`Employer data exists`) if any employer request exists, so data is never destroyed. Deal with real data through a forward fix instead.
-  - It leaves `employer_address_changed` on `auth.users` with a no-op function, because only `supabase_auth_admin` may drop it.
-- Local evidence:
-  - `Audit E-03: rollback … keeps revoked grants and withdrawn vacancies`;
-  - `Audit R-01`;
-  - the full reverse rollback chain test;
-  - `scripts/auth-owner-probe.mjs`.
-
-## Backups
-
-- Staging is on the Free plan, so it has no point-in-time recovery. Whether the dashboard offers a downloadable daily backup cannot be read through the tools here. The owner must check Database → Backups.
-- The package changes no existing rows. Rollback restores the only modified existing object, `export_my_data`, byte-identically.
+**Not included (separate approval: it opens the employer window):** the live two-session concurrency test and live employer onboarding with QA accounts.

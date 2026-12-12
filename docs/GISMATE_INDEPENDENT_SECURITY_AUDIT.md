@@ -17,6 +17,7 @@ This audit is separate from ChatGPT/Codex's own evidence. It covers the source c
 | E-02 | Medium | Employer revocation | Fixed on this branch (not applied) |
 | E-03 | Medium | Domain reclassified as an institution after the request (reported by Codex) | Fixed on this branch (not applied) |
 | R-01 | High (rollback safety) | `20261212120000_employer_review.down.sql` drops a trigger on `auth.users` | Fixed on this branch |
+| R-02 | High (recovery) | Reinstall after rollback fails with 42723 (reported by Codex) | Fixed on this branch |
 | S-01 | — | SMTP reply buffer | **Withdrawn: not a defect** (see below) |
 | — | — | SMTP envelope / AUTH capability / native callback | Reviewed, no defect |
 
@@ -71,6 +72,23 @@ Reported by Codex. Codex's patch (`9c70a04`) was not pushed or attached, so this
 - **Fix:** the rollback replaces `private.end_employer_access()` with a no-op that references nothing it drops, leaves the trigger in place, and drops everything else.
 - **Test:** `Audit R-01`. It statically rejects any rollback that drops or alters an object on `auth.*`, then runs the full employer rollback chain and performs an email change afterwards. It fails against the old rollback.
 - **Why tests missed it:** PGlite runs everything as superuser.
+
+### R-02: reinstall after rollback fails (42723)
+
+Reported by Codex. Codex's patch was not attached or pushed; this is an independent fix.
+
+- **Root cause:** the R-01 rollback deliberately keeps `private.end_employer_access()` and its `auth.users` trigger. The forward migration used `create function` and an unconditional `create trigger`, so a reinstall failed with `42723` (and would then have failed with `42710` on the trigger).
+- **Fix:**
+  - the migration uses `create or replace function`;
+  - it creates `employer_address_changed` only when it is absent;
+  - if a trigger with that name exists with any other function or definition, it aborts instead of silently accepting it.
+- **No duplicate triggers or grants:** exactly one trigger after install, rollback and reinstall (PGlite, and the ownership probe). `create or replace` keeps the revoked privileges.
+- **Supabase default privileges:** with them simulated (`alter default privileges in schema public grant execute … to anon`, as on staging), no employer function is executable by `anon`.
+- **Tests:**
+  - `Audit R-02: … reinstall after rollback and revocation still works`, which fails before the fix with the reported 42723;
+  - `Audit R-02: with the window closed the badge RPC returns false and protected RPCs refuse`;
+  - `tests/auth-owner-lifecycle.test.mjs`, which runs the trigger lifecycle as a non-owner with TRIGGER privilege only.
+- **Recovery proof:** `scripts/employer-recovery-proof.mjs` shows install plus rollback leaves the catalogue identical to before, apart from the intended no-op function and its trigger. A second cycle is identical to the first.
 
 ### S-01: withdrawn
 
