@@ -14,7 +14,7 @@ const campuses = { Berlin: 'Donaustraße 42, 12043 Berlin', Potsdam: 'Konrad-Zus
 // Ticket contact published in GISMA's student guide (gisma-uas-vcr-guide_jan-2024.pdf).
 const ticketMail = 'mailto:potsdam.reception@gisma.com';
 const gisma = 'https://www.gisma.com/en/contact-us';
-const vbb = 'https://www.vbb.de/unterwegs-im-vbb/';
+const vbb = 'https://www.vbb.de/fahrinfo/';
 type Plan = { home: keyof typeof cities | ''; campus: keyof typeof campuses | ''; arrival: string; done: string[] };
 const empty: Plan = { home: '', campus: '', arrival: '', done: [] };
 

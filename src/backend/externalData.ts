@@ -73,10 +73,17 @@ export function decodeJourney(data: unknown): JourneyReply | null {
   if (!r || !['ok', 'no_connection', 'unknown_place'].includes(r.status) || !['test', 'production'].includes(r.environment)) return null;
   if (!Array.isArray(r.trips) || r.trips.length > 6 || !r.attribution || !text(r.attribution.label, 120)
     || r.attribution.url !== 'https://www.vbb.de') return null;
+  if ((r.status === 'ok') !== (r.trips.length > 0)) return null;
+  if (r.status !== 'unknown_place' && (!r.from || !r.to)) return null;
+  for (const place of [r.from, r.to]) {
+    if (place !== null && (!place || !text(place.name, 160))) return null;
+  }
   for (const t of r.trips) {
-    if (!ISO_BERLIN.test(t.departure) || !ISO_BERLIN.test(t.arrival) || !Array.isArray(t.legs) || t.legs.length > 20) return null;
+    if (!t || !Number.isInteger(t.changes) || t.changes < 0 ||
+        (t.durationMinutes !== null && (!Number.isFinite(t.durationMinutes) || t.durationMinutes < 0))) return null;
+    if (!ISO_BERLIN.test(t.departure) || !ISO_BERLIN.test(t.arrival) || !Array.isArray(t.legs) || !t.legs.length || t.legs.length > 20) return null;
     for (const l of t.legs) {
-      if (!['ride', 'walk', 'transfer'].includes(l.mode) || !decodeStop(l.from) || !decodeStop(l.to)) return null;
+      if (!l || !['ride', 'walk', 'transfer'].includes(l.mode) || !decodeStop(l.from) || !decodeStop(l.to)) return null;
       if ((l.line !== null && !text(l.line, 40)) || (l.direction !== null && !text(l.direction, 80))) return null;
     }
   }

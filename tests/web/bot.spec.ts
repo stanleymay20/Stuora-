@@ -305,3 +305,14 @@ test('small full-body GISMATE mascot keeps blinking and click affordance', async
   await launcher.click();
   await expect(page.getByText('Search beta · Read-only')).toBeVisible();
 });
+
+test('empty housing searches describe listings in the selected city', async ({ page }) => {
+  await asStudent(page);
+  await backend(page);
+  await page.route('**/rest/v1/listings?*', route => route.fulfill({ json: [] }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
+  await page.getByRole('textbox', { name: 'Ask GISMATE Bot' }).fill('Housing in Berlin');
+  await page.getByRole('button', { name: 'Ask GISMATE Bot' }).click();
+  await expect(page.getByText(/No matching housing listings were returned in Berlin/)).toBeVisible();
+});

@@ -3,7 +3,7 @@ import { asStudent, backend } from './account-fixtures';
 
 // VBB journeys in the arrival guide. external-data responses are MOCKS here: this proves the UI
 // contract (request, states, Berlin times, test-system label, attribution). The live VBB request
-// is proven separately against staging.
+// requires separate verification on staging.
 test.skip(process.env.EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS !== 'enabled', 'Build the isolated test bundle with external feeds enabled.');
 
 const attribution = { id: 'vbb', label: 'Timetable data: VBB Verkehrsverbund Berlin-Brandenburg GmbH', url: 'https://www.vbb.de' };
@@ -26,9 +26,16 @@ const ok = {
 };
 
 type Page = import('@playwright/test').Page;
-async function openPlanner(page: Page, mock: (page: Page) => Promise<void>) {
+async function openPlanner(page: Page, mock: (page: Page) => Promise<void>, modes: Array<string | null> = ['test']) {
   await backend(page); await asStudent(page);
   await mock(page);
+  await page.route('**/functions/v1/external-data', route => {
+    const body = route.request().postDataJSON();
+    if (body.action !== 'status') return route.fallback();
+    expect(body).toEqual({ action: 'status' });
+    const environment = modes.length > 1 ? modes.shift() : modes[0];
+    return route.fulfill({ json: { transit: environment ? { environment } : null } });
+  });
   await page.goto('/');
   await page.getByRole('button', { name: 'My first 30 days', exact: true }).click();
   await page.getByRole('button', { name: 'Berlin campus' }).click();
@@ -74,7 +81,9 @@ test('switched off or unavailable VBB keeps the planner link and says what happe
     : route.fulfill({ status: 503, json: { code: 'TRANSIT_UNAVAILABLE', error: 'VBB journey planning is unavailable right now. Use the VBB planner link instead.' } })));
   await page.getByLabel('Starting point').fill('Alexanderplatz');
   await page.getByRole('button', { name: 'Find connections' }).click();
-  await expect(page.getByTestId('journey-problem')).toContainText('not switched on yet');
+  await expect(page.getByLabel('Starting point')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check availability again' }).click();
+  await page.getByLabel('Starting point').fill('Alexanderplatz');
   await page.getByRole('button', { name: 'Find connections' }).click();
   await expect(page.getByTestId('journey-problem')).toContainText('VBB journey planning is unavailable right now');
   await expect(page.getByRole('button', { name: 'Open VBB journey planner' })).toBeVisible();
@@ -86,4 +95,32 @@ test('signed-out visitors never see the planner', async ({ page }) => {
   await page.getByRole('button', { name: 'My first 30 days', exact: true }).click();
   await page.getByRole('button', { name: 'Berlin campus' }).click();
   await expect(page.getByTestId('journey-planner')).toHaveCount(0);
+});
+
+test('disabled planner asks for no address and can recover without a reload', async ({ page }) => {
+  let searches = 0;
+  await openPlanner(page, p => p.route('**/functions/v1/external-data', route => {
+    searches++;
+    return route.fulfill({ json: ok });
+  }), [null, 'test']);
+  await expect(page.getByText(/In-app journey planning is currently off/)).toBeVisible();
+  await expect(page.getByLabel('Starting point')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open VBB journey planner' })).toBeVisible();
+  await page.getByRole('button', { name: 'Check availability again' }).click();
+  await expect(page.getByLabel('Starting point')).toBeVisible();
+  await expect(page.getByText(/VBB test system/)).toBeVisible();
+  expect(searches).toBe(0);
+});
+
+test('editing the route clears old results and malformed stops fail safely', async ({ page }) => {
+  let searches = 0;
+  await openPlanner(page, p => p.route('**/functions/v1/external-data', route =>
+    route.fulfill({ json: searches++ ? { ...ok, from: { name: {} } } : ok })));
+  await page.getByLabel('Starting point').fill('Alexanderplatz');
+  await page.getByRole('button', { name: 'Find connections' }).click();
+  await expect(page.getByTestId('journey-trip')).toBeVisible();
+  await page.getByLabel('Starting point').fill('Berlin Hbf');
+  await expect(page.getByTestId('journey-trip')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Find connections' }).click();
+  await expect(page.getByTestId('journey-problem')).toContainText('unexpected response');
 });

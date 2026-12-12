@@ -2,9 +2,9 @@
 // step. The request goes to the external-data Edge Function (signed-in members
 // only); the VBB key never reaches the app. Times are Berlin local time as VBB
 // publishes them, shown exactly as the server returns them.
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
-import { planJourney, ServiceError, type JourneyReply, type TransitLeg, type TransitTrip } from '../backend/externalData';
+import { invokeFunction, planJourney, ServiceError, type JourneyReply, type TransitLeg, type TransitTrip } from '../backend/externalData';
 
 /** "2026-12-11T22:07:00+01:00" → "22:07" (Berlin wall-clock time, no device time-zone conversion). */
 export const clock = (iso: string) => iso.slice(11, 16);
@@ -46,12 +46,35 @@ const MESSAGES: Record<string, string> = {
 };
 
 export default function JourneyPlanner({ destination, plannerUrl }: { destination: string; plannerUrl: string }) {
+  const [availability, setAvailability] = useState<'checking' | 'off' | 'test' | 'production' | 'unknown'>('checking');
+  const [retry, setRetry] = useState(0);
   const [from, setFrom] = useState('');
   const [reply, setReply] = useState<JourneyReply | null>(null);
   const [problem, setProblem] = useState('');
   const [busy, setBusy] = useState(false);
   const last = useRef<AbortController | null>(null);
   const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+
+  useEffect(() => {
+    const check = new AbortController();
+    // Never collect a location just to find out whether journeys are enabled.
+    void invokeFunction<{ transit?: { environment?: string } | null }>('external-data', { action: 'status' }, check.signal)
+      .then(status => {
+        if (check.signal.aborted) return;
+        const mode = status?.transit?.environment;
+        setAvailability(status?.transit === null ? 'off' : mode === 'production' || mode === 'test' ? mode : 'unknown');
+      }).catch(() => { if (!check.signal.aborted) setAvailability('unknown'); });
+    return () => { check.abort(); last.current?.abort(); };
+  }, [retry]);
+
+  function editStart(value: string) {
+    last.current?.abort();
+    last.current = null;
+    setFrom(value);
+    setBusy(false);
+    setReply(null);
+    setProblem('');
+  }
 
   async function search() {
     const start = from.trim();
@@ -66,15 +89,30 @@ export default function JourneyPlanner({ destination, plannerUrl }: { destinatio
     } catch (err) {
       if (controller.signal.aborted) return;
       const code = err instanceof ServiceError ? err.code : 'UNAVAILABLE';
+      if (code === 'FEATURE_DISABLED') setAvailability('off');
       setProblem(MESSAGES[code] ?? (err instanceof ServiceError ? err.message : 'VBB journey planning is unavailable right now. Use the VBB planner link above.'));
     } finally { if (last.current === controller) setBusy(false); }
   }
 
+  if (availability === 'checking' || availability === 'off') {
+    return <View style={s.box} testID="journey-planner">
+      <Text accessibilityLiveRegion="polite" style={s.hint}>{availability === 'checking'
+        ? 'Checking VBB availability…'
+        : 'Use the VBB planner above for departure times. In-app journey planning is currently off.'}</Text>
+      {availability === 'off' && <Pressable accessibilityRole="button" style={s.retry}
+        onPress={() => { setAvailability('checking'); setRetry(n => n + 1); setProblem(''); }}>
+        <Text style={s.inline}>Check availability again</Text>
+      </Pressable>}
+    </View>;
+  }
+
   return <View style={s.box} testID="journey-planner">
     <Text style={s.label}>Find a connection</Text>
+    {availability === 'test' && !reply && <Text style={s.notice}>VBB test system. Confirm times in the official planner before travelling.</Text>}
+    {availability === 'unknown' && <Text style={s.hint}>We couldn’t check VBB availability. You can still try a search or open the planner above.</Text>}
     <View style={s.row}>
       <TextInput accessibilityLabel="Starting point" placeholder="Stop, station or address" maxLength={120} style={s.input}
-        value={from} onChangeText={setFrom} onSubmitEditing={() => void search()} />
+        value={from} onChangeText={editStart} onSubmitEditing={() => void search()} />
       <Pressable accessibilityRole="button" accessibilityState={{ disabled: busy, busy }} disabled={busy} onPress={() => void search()} style={s.button}>
         <Text style={s.buttonText}>{busy ? 'Searching…' : 'Find connections'}</Text>
       </Pressable>
@@ -103,6 +141,7 @@ export default function JourneyPlanner({ destination, plannerUrl }: { destinatio
 }
 
 const s = StyleSheet.create({
+  retry: { minHeight: 44, justifyContent: 'center', alignSelf: 'flex-start' },
   box: { gap: 8, paddingTop: 4 },
   label: { fontSize: 15, fontWeight: '700', color: '#10162F' },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },

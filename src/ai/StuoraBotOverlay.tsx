@@ -68,11 +68,12 @@ async function searchStuora(prompt: string, signal: AbortSignal, preferredCity =
   const area = city ? ' in ' + city : '';
   const budget = intent.maxPriceCents !== null ? ' within your maximum price' : '';
   const plural = resultCategories[intent.domain].toLowerCase();
+  const label = intent.domain === 'housing' || intent.domain === 'marketplace' ? plural + ' listings' : plural;
   return {
     prompt, results, domain: intent.domain, sourceLabel: 'Keyword search',
     answer: results.length
-      ? 'Here are ' + results.length + ' real ' + plural + ' results' + area + budget + ' returned by GISMATE. Open the category for the full details. Results can change.'
-      : 'No matching ' + plural + ' were returned' + area + budget + '. Try another city or broader search. I will not invent results.',
+      ? results.length + (results.length === 1 ? ' match' : ' matches') + ' for ' + plural + area + budget + '. Open the category for the full details. Results can change.'
+      : 'No matching ' + label + ' were returned' + area + budget + '. Try another city or a broader search.',
   };
 }
 
