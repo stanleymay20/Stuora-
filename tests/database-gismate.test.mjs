@@ -842,6 +842,44 @@ test('Ticketmaster budget is server-only, enforces bursts and a rolling day, and
   await db.exec("update private.ticketmaster_slots set issued_at=issued_at-interval '25 hours'");
   assert.equal((await svc(slot)).rows[0].ok,true);
   await db.exec("update private.ticketmaster_slots set issued_at=issued_at-interval '25 hours'");
-  for (const file of ['20261212121000_ticketmaster_budget','20261212120000_employer_review'])
+  for (const file of ['20261212130000_employer_review_hardening','20261212121000_ticketmaster_budget','20261212120000_employer_review'])
     await db.exec(readFileSync(new URL('../supabase/rollback/'+file+'.down.sql',import.meta.url),'utf8'));
+});
+
+test('Audit E-01: consumer and institution mail domains cannot become employer domains', async t => {
+  const { db, deny } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  for (const [addr, domain] of [['someone@gmail.com','gmail.com'],['someone@gisma-student.com','gisma-student.com'],['someone@web.de','web.de']]) {
+    await db.exec(`update auth.users set email='${addr}' where id='${P}'`);
+    await deny(P, `select public.request_employer_review('Test Employer','${domain}')`, '22023');
+  }
+});
+
+test('Audit E-02: revoking an employer withdraws its approved vacancies', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='member@example.test' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Test Employer','example.test') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Research assistant','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M,`select public.review_student_activity('${job}','approve','Independent decision.')`);
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,1);
+  await as(ADM,`select public.decide_employer('${rid}','revoked')`);
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0);
+  assert.equal((await rows(P,`select review_status from public.listings where id='${job}'`))[0].review_status,'pending');
+});
+
+test('Audit E-02: an email change withdraws approved employer vacancies', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='member@example.test' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Test Employer','example.test') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Research assistant','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M,`select public.review_student_activity('${job}','approve','Independent decision.')`);
+  await db.exec(`update auth.users set email='elsewhere@example.test' where id='${P}'`);
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0);
 });
