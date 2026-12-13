@@ -76,3 +76,24 @@ If step 2 ran without step 1, every reservation would fail: no provider calls, k
 - **Limit verification:** Groq's per-minute token limit for `openai/gpt-oss-20b` and the Cloudflare neuron mapping must be confirmed in the consoles (owner).
 - **Day window:** Groq's reset boundary is assumed to be UTC midnight. The 10% margin covers small mismatches.
 - **On-device LLMs** (Qwen3 0.6B/1.7B, Gemma 3 1B, Llama 3.2 1B): benchmark German and English accuracy, licence, memory, battery and supported devices after the beta. Not a beta dependency.
+
+## Time is sampled after the row lock (Stanley/Codex follow-up, 2026-12-13)
+
+**Defect in `5687e01`:**
+- `reserve_ai_provider_call` read the clock when it was declared, before waiting for `FOR UPDATE`.
+- Suppose a caller started at 12:00:59 and waited while another call advanced the window to 12:01. When it got the lock, it saw "a different window" and reset the counters to its stale 12:00 window, erasing the 12:01 charges. The same happened at UTC midnight for the day counters.
+- Effect: provider usage could exceed the limits after every boundary with contention.
+
+**Fix:**
+- The clock (`private.ai_budget_now()`, not callable by any API role) is read only once the row lock is held.
+- Windows only ever move forwards: a clock reading earlier than the stored window charges the current window.
+
+**Tests** (`tests/concurrency/ai-budget-sessions.sh`, real PostgreSQL sessions; the clock is replaced only in the disposable test cluster):
+
+| Test | Scenario | Fixed | Old sampling (mutation) |
+|---|---|---|---|
+| B6 | Minute boundary crossed while a caller waits for the lock; stale reservation settled late | waiter charges 12:01; holder's charge kept; 12:01 untouched by the late settlement | **FAIL**: window rewound to 12:00, 12:01 charges lost |
+| B7 | UTC-day boundary, same pattern | 14 Dec charged; 13 Dec reservation's late settlement changes nothing | **FAIL**: day rewound to 13 Dec, counters zeroed |
+| B8 | Clock reads earlier than the stored window | no rewind, current window charged | **FAIL**: rewound to 00:04 |
+
+B1–B5 and B3 (no deadlocks) still pass.

@@ -54,6 +54,13 @@ create index ai_provider_reservations_reserved_at_idx on private.ai_provider_res
 alter table private.ai_provider_reservations enable row level security;
 revoke all on private.ai_provider_reservations from public, anon, authenticated, service_role;
 
+-- The budget clock. Separate so the session tests can replace it in a disposable test
+-- cluster to cross minute and UTC-day boundaries deterministically. Not callable by any API
+-- role; the reserve function (owner) calls it.
+create function private.ai_budget_now()
+returns timestamptz language sql volatile set search_path = '' as $$ select clock_timestamp() $$;
+revoke all on function private.ai_budget_now() from public, anon, authenticated, service_role;
+
 -- Reserve one request and p_tokens tokens. Returns the reservation id, or null if refused.
 -- Atomic: the budget row is locked, so concurrent reservations can never together exceed
 -- a limit. A refusal charges nothing.
@@ -62,17 +69,26 @@ returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   l private.ai_provider_limits%rowtype;
   b private.ai_provider_budget%rowtype;
-  v_now timestamptz := clock_timestamp();
-  v_minute timestamptz := date_trunc('minute', v_now);
-  v_day timestamptz := date_trunc('day', v_now at time zone 'UTC') at time zone 'UTC';
+  v_now timestamptz;
+  v_minute timestamptz;
+  v_day timestamptz;
   v_id uuid;
 begin
   select * into l from private.ai_provider_limits where provider = p_provider;
   if not found or p_tokens is null or p_tokens < 1 or p_tokens > 20000 then return null; end if;
   insert into private.ai_provider_budget (provider) values (p_provider) on conflict (provider) do nothing;
   select * into b from private.ai_provider_budget where provider = p_provider for update;
-  if b.minute_start <> v_minute then b.minute_start := v_minute; b.minute_requests := 0; b.minute_tokens := 0; end if;
-  if b.day_start <> v_day then b.day_start := v_day; b.day_requests := 0; b.day_tokens := 0; end if;
+  -- Sample the time only once the row lock is held. A caller that waited for the lock across
+  -- a minute or UTC-day boundary would otherwise carry a time from before the wait, see the
+  -- window that a later holder already advanced, and reset the counters to its stale window,
+  -- erasing that holder's charges.
+  v_now := private.ai_budget_now();
+  v_minute := date_trunc('minute', v_now);
+  v_day := date_trunc('day', v_now at time zone 'UTC') at time zone 'UTC';
+  -- Windows only ever move forwards. If the clock reads earlier than the stored window,
+  -- the current (later) window is charged, which is the conservative choice.
+  if v_minute > b.minute_start then b.minute_start := v_minute; b.minute_requests := 0; b.minute_tokens := 0; end if;
+  if v_day > b.day_start then b.day_start := v_day; b.day_requests := 0; b.day_tokens := 0; end if;
   if b.minute_requests + 1 > l.minute_requests or b.minute_tokens + p_tokens > l.minute_tokens
      or b.day_requests + 1 > l.day_requests or b.day_tokens + p_tokens > l.day_tokens then
     update private.ai_provider_budget set minute_start = b.minute_start, minute_requests = b.minute_requests, minute_tokens = b.minute_tokens,
