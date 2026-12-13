@@ -126,7 +126,7 @@ export async function runAssistant(deps: AssistantDeps, rawQuery: unknown, rawSe
   // Prague"). The model's city is then not trusted as the departure (it would read
   // "Reise nach Prag" as trips leaving Prague), and the selected city is not imposed.
   // Read the trip places for the FINAL category, even when the model chose trips and the
-  // keyword parser did not (e.g. "Reise nach Prag mit Fahrrad" parses as marketplace).
+  // keyword parser did not (e.g. "Reise nach Prag mit Freunden und Fahrrad im Frühling" parses as marketplace).
   const trip = domain === "trips" ? tripPlaces(query) : null;
   const destination = trip?.destination ?? null;
   const intent: ResolvedIntent = {

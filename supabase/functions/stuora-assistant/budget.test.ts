@@ -98,3 +98,22 @@ Deno.test("a refused or failing reservation means no HTTP call at all, and the a
   assert.equal(reply.source, "rules");
   assert.equal(searches[0].domain, "housing");
 });
+
+Deno.test("bicycle travel stays local and preserves trip endpoints, while shopping stays marketplace", async () => {
+  for (const [q, from, to] of [
+    ["Reise nach Prag mit Fahrrad", null, "Prag"],
+    ["Reise von Berlin nach Prag mit dem Fahrrad", "Berlin", "Prag"],
+    ["Bike trip to Prague", null, "Prague"],
+    ["Trip from Berlin to Prague by bike", "Berlin", "Prague"],
+  ] as const) {
+    const { p, calls } = never();
+    const { d } = deps([p]);
+    const { intent } = await runAssistant(d, q, "Hamburg");
+    assert.deepEqual([intent?.domain, intent?.city, intent?.destination, intent?.search], ["trips", from, to, null], q);
+    assert.equal(calls.length, 0, q);
+  }
+  for (const q of ["Fahrrad kaufen für die Reise nach Prag", "Buy a bike for a trip to Prague", "Bike in Berlin"]) {
+    const { d } = deps([]);
+    assert.equal((await runAssistant(d, q, null)).intent?.domain, "marketplace", q);
+  }
+});
