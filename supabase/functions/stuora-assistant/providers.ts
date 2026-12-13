@@ -39,8 +39,10 @@ export type ProviderId = "groq" | "cloudflare";
  * After a successful call the reservation is settled with the tokens the provider reports.
  */
 export interface ProviderMeter {
-  reserve(provider: ProviderId, tokens: number): Promise<boolean>;
-  settle(provider: ProviderId, reservedTokens: number, usedTokens: number): Promise<void>;
+  /** Returns a reservation id, or null when the budget refuses (or cannot be reached). */
+  reserve(provider: ProviderId, tokens: number): Promise<string | null>;
+  /** Settles that reservation once with the provider-reported tokens; repeats are no-ops. */
+  settle(reservationId: string, usedTokens: number): Promise<void>;
 }
 
 export interface LlmProvider {
@@ -52,18 +54,31 @@ export interface LlmProvider {
 
 type ChatResponse = { choices?: { message?: { content?: unknown } }[]; usage?: { total_tokens?: unknown } };
 
-/** Conservative token reservation for one attempt: prompt (system prompt + 280-char query) plus the completion cap. */
-export function reservationFor(maxCompletionTokens: number): number {
-  return 400 + maxCompletionTokens;
+type ChatBody = { messages?: { role: string; content: string }[]; response_format?: unknown;
+  max_completion_tokens?: number; max_tokens?: number; [field: string]: unknown };
+
+/**
+ * Conservative token reservation for ONE attempt, computed from what is actually sent:
+ * the student's text at one token per character (the worst case, e.g. non-Latin script),
+ * our own fixed English text (system prompt, JSON schema, framing) at one token per two
+ * characters (real tokenisers average 3–4), 32 tokens of per-message overhead, plus the
+ * full completion cap (reasoning tokens count against it). Settlement refunds the excess.
+ */
+export function reservationFor(body: ChatBody): number {
+  const messages = body.messages ?? [];
+  const student = messages.filter(m => m.role === "user").reduce((n, m) => n + m.content.length, 0);
+  const fixed = messages.filter(m => m.role !== "user").reduce((n, m) => n + m.content.length, 0)
+    + JSON.stringify(body.response_format ?? null).length;
+  const completion = body.max_completion_tokens ?? body.max_tokens ?? 1024;
+  return Math.min(20000, student + Math.ceil(fixed / 2) + 32 * messages.length + completion);
 }
 
-async function chat(fetcher: typeof fetch, url: string, key: string, body: { max_completion_tokens?: number; max_tokens?: number; [field: string]: unknown },
+async function chat(fetcher: typeof fetch, url: string, key: string, body: ChatBody,
   timeoutMs: number, metering?: { meter: ProviderMeter; provider: ProviderId }): Promise<string> {
-  const reserved = reservationFor(body.max_completion_tokens ?? body.max_tokens ?? 1024);
   // Fail closed: no reservation, no call. A meter error is treated as a refusal.
-  if (metering && !(await metering.meter.reserve(metering.provider, reserved).catch(() => false))) {
-    throw new Error("provider budget exhausted");
-  }
+  const reservation = metering
+    ? await metering.meter.reserve(metering.provider, reservationFor(body)).catch(() => null) : null;
+  if (metering && !reservation) throw new Error("provider budget exhausted");
   const response = await fetchWithTimeout(fetcher, url, {
     method: "POST",
     headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" },
@@ -82,8 +97,8 @@ async function chat(fetcher: typeof fetch, url: string, key: string, body: { max
   const data = await response.json() as ChatResponse;
   // Settle with the provider's own count; if it reports none, the full reservation stands.
   const used = data.usage?.total_tokens;
-  if (metering && typeof used === "number" && Number.isInteger(used) && used >= 0 && used <= 20000) {
-    await metering.meter.settle(metering.provider, reserved, used).catch(() => undefined);
+  if (reservation && typeof used === "number" && Number.isInteger(used) && used >= 0 && used <= 20000) {
+    await metering!.meter.settle(reservation, used).catch(() => undefined);
   }
   const content = data.choices?.[0]?.message?.content;
   if (typeof content !== "string" || content.length > 4000) throw new Error("provider returned no content");

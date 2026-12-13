@@ -2,7 +2,8 @@
 -- Edge instance. Groq's free tier can run out of tokens before it runs out of requests,
 -- and the per-student quotas (5/min, 40/day) and the 5,000/day platform quota do not
 -- bound tokens. stuora-assistant reserves before EVERY provider HTTP attempt (including
--- retries) and settles with the provider-reported token count afterwards. If a
+-- retries), receives a reservation id, and settles that id once with the provider-reported
+-- token count afterwards. If a
 -- reservation is refused, or cannot be made, no provider is called: keyword search answers.
 --
 -- Limits are 90% of the published free tiers (verify against the provider console before
@@ -36,19 +37,38 @@ alter table private.ai_provider_limits enable row level security;
 alter table private.ai_provider_budget enable row level security;
 revoke all on private.ai_provider_limits, private.ai_provider_budget from public, anon, authenticated, service_role;
 
--- Reserve one request and p_tokens tokens. Atomic: the budget row is locked, so concurrent
--- reservations can never together exceed a limit.
+-- One row per reservation: the windows it was charged to, so a settlement adjusts exactly
+-- those windows and is applied at most once. No user or request content is stored.
+create table private.ai_provider_reservations (
+  id uuid primary key default gen_random_uuid(),
+  provider text not null references private.ai_provider_limits(provider) on delete cascade,
+  tokens integer not null check (tokens between 1 and 20000),
+  minute_start timestamptz not null,
+  day_start timestamptz not null,
+  reserved_at timestamptz not null default clock_timestamp(),
+  settled_at timestamptz,
+  used_tokens integer check (used_tokens between 0 and 20000),
+  check ((settled_at is null) = (used_tokens is null))
+);
+create index ai_provider_reservations_reserved_at_idx on private.ai_provider_reservations (reserved_at);
+alter table private.ai_provider_reservations enable row level security;
+revoke all on private.ai_provider_reservations from public, anon, authenticated, service_role;
+
+-- Reserve one request and p_tokens tokens. Returns the reservation id, or null if refused.
+-- Atomic: the budget row is locked, so concurrent reservations can never together exceed
+-- a limit. A refusal charges nothing.
 create function public.reserve_ai_provider_call(p_provider text, p_tokens integer)
-returns boolean language plpgsql security definer set search_path = '' as $$
+returns uuid language plpgsql security definer set search_path = '' as $$
 declare
   l private.ai_provider_limits%rowtype;
   b private.ai_provider_budget%rowtype;
   v_now timestamptz := clock_timestamp();
   v_minute timestamptz := date_trunc('minute', v_now);
   v_day timestamptz := date_trunc('day', v_now at time zone 'UTC') at time zone 'UTC';
+  v_id uuid;
 begin
   select * into l from private.ai_provider_limits where provider = p_provider;
-  if not found or p_tokens is null or p_tokens < 1 or p_tokens > 20000 then return false; end if;
+  if not found or p_tokens is null or p_tokens < 1 or p_tokens > 20000 then return null; end if;
   insert into private.ai_provider_budget (provider) values (p_provider) on conflict (provider) do nothing;
   select * into b from private.ai_provider_budget where provider = p_provider for update;
   if b.minute_start <> v_minute then b.minute_start := v_minute; b.minute_requests := 0; b.minute_tokens := 0; end if;
@@ -57,31 +77,43 @@ begin
      or b.day_requests + 1 > l.day_requests or b.day_tokens + p_tokens > l.day_tokens then
     update private.ai_provider_budget set minute_start = b.minute_start, minute_requests = b.minute_requests, minute_tokens = b.minute_tokens,
       day_start = b.day_start, day_requests = b.day_requests, day_tokens = b.day_tokens where provider = p_provider;
-    return false;
+    return null;
   end if;
   update private.ai_provider_budget set minute_start = b.minute_start, minute_requests = b.minute_requests + 1, minute_tokens = b.minute_tokens + p_tokens,
     day_start = b.day_start, day_requests = b.day_requests + 1, day_tokens = b.day_tokens + p_tokens where provider = p_provider;
+  insert into private.ai_provider_reservations (provider, tokens, minute_start, day_start)
+    values (p_provider, p_tokens, b.minute_start, b.day_start) returning id into v_id;
+  -- Keep the ledger small: reservations older than two days are no longer needed.
+  delete from private.ai_provider_reservations where id in (
+    select id from private.ai_provider_reservations where reserved_at < v_now - interval '2 days' limit 100);
+  return v_id;
+end $$;
+
+-- Settle a reservation with the provider-reported token count. Applied at most once:
+-- unknown, repeated or concurrent settlements return false and change nothing. The
+-- difference (refund or extra charge, never below zero) is applied only to the minute and
+-- UTC-day windows the reservation was charged to, and only while that window is still the
+-- budget's current one; a delayed settlement never touches a later window. The request
+-- itself stays counted.
+create function public.settle_ai_provider_call(p_reservation uuid, p_used integer)
+returns boolean language plpgsql security definer set search_path = '' as $$
+declare r private.ai_provider_reservations%rowtype; v_delta integer;
+begin
+  if p_reservation is null or p_used is null or p_used not between 0 and 20000 then return false; end if;
+  update private.ai_provider_reservations set settled_at = clock_timestamp(), used_tokens = p_used
+   where id = p_reservation and settled_at is null returning * into r;
+  if not found then return false; end if;
+  v_delta := p_used - r.tokens;
+  update private.ai_provider_budget set
+    minute_tokens = case when minute_start = r.minute_start then greatest(0, minute_tokens + v_delta) else minute_tokens end,
+    day_tokens = case when day_start = r.day_start then greatest(0, day_tokens + v_delta) else day_tokens end
+  where provider = r.provider;
   return true;
 end $$;
 
--- Replace a reservation with the provider-reported token count (refund or extra charge).
--- Only within the windows the reservation was made in; never below zero. The request
--- itself stays counted.
-create function public.settle_ai_provider_call(p_provider text, p_reserved integer, p_used integer)
-returns void language plpgsql security definer set search_path = '' as $$
-declare v_delta integer; v_now timestamptz := clock_timestamp();
-begin
-  if p_reserved is null or p_used is null or p_reserved not between 1 and 20000 or p_used not between 0 and 20000 then return; end if;
-  v_delta := p_used - p_reserved;
-  update private.ai_provider_budget set
-    minute_tokens = case when minute_start = date_trunc('minute', v_now) then greatest(0, minute_tokens + v_delta) else minute_tokens end,
-    day_tokens = case when day_start = date_trunc('day', v_now at time zone 'UTC') at time zone 'UTC' then greatest(0, day_tokens + v_delta) else day_tokens end
-  where provider = p_provider;
-end $$;
-
 revoke all on function public.reserve_ai_provider_call(text, integer) from public, anon, authenticated;
-revoke all on function public.settle_ai_provider_call(text, integer, integer) from public, anon, authenticated;
+revoke all on function public.settle_ai_provider_call(uuid, integer) from public, anon, authenticated;
 grant execute on function public.reserve_ai_provider_call(text, integer) to service_role;
-grant execute on function public.settle_ai_provider_call(text, integer, integer) to service_role;
+grant execute on function public.settle_ai_provider_call(uuid, integer) to service_role;
 
 commit;

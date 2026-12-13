@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { localUnderstanding, type ResolvedIntent, runAssistant } from "./core.ts";
-import { groqProvider, type LlmProvider, type ProviderMeter } from "./providers.ts";
+import { groqProvider, type LlmProvider, type ProviderMeter, reservationFor } from "./providers.ts";
 
 const never = (id: "groq" | "cloudflare" = "groq") => {
   const calls: string[] = [];
@@ -49,24 +49,38 @@ Deno.test("local first keeps marketplace item searches that the model's keywords
 
 function meter(allow: (n: number) => boolean) {
   const log: string[] = [];
+  let n = 0;
   const m: ProviderMeter = {
-    reserve: async (p, t) => { log.push(`reserve ${p} ${t}`); return allow(log.filter(x => x.startsWith("reserve")).length); },
-    settle: async (p, r, u) => { log.push(`settle ${p} ${r} ${u}`); },
+    reserve: async (p, t) => { n++; log.push(`reserve ${p} ${t}`); return allow(n) ? `r${n}` : null; },
+    settle: async (id, u) => { log.push(`settle ${id} ${u}`); },
   };
   return { m, log };
 }
 const ok = (content: string, tokens: number) => new Response(JSON.stringify({ choices: [{ message: { content } }], usage: { total_tokens: tokens } }), { status: 200 });
 
-Deno.test("every Groq HTTP attempt reserves first; the strict-schema retry reserves again; usage is settled", async () => {
+Deno.test("every Groq HTTP attempt reserves first; the strict-schema retry reserves again; the retry's own reservation is settled", async () => {
   const groq = groqProvider({ GROQ_API_KEY: "k" })!;
   const { m, log } = meter(() => true);
+  const bodies: { response_format: { type: string } }[] = [];
   let fetched = 0;
-  const fetcher = (async () => { fetched++; return fetched === 1
-    ? new Response(JSON.stringify({ error: { code: "json_validate_failed" } }), { status: 400 })
-    : ok('{"domain":"housing","city":null,"max_price_eur":null,"keywords":null}', 512); }) as typeof fetch;
+  const fetcher = (async (_url: string, init: RequestInit) => { fetched++; bodies.push(JSON.parse(String(init.body)));
+    return fetched === 1
+      ? new Response(JSON.stringify({ error: { code: "json_validate_failed" } }), { status: 400 })
+      : ok('{"domain":"housing","city":null,"max_price_eur":null,"keywords":null}', 512); }) as unknown as typeof fetch;
   await groq.extract("rooms", fetcher, m);
   assert.equal(fetched, 2);
-  assert.deepEqual(log, ["reserve groq 1424", "reserve groq 1424", "settle groq 1424 512"]);
+  const [first, second] = log.filter(l => l.startsWith("reserve")).map(l => Number(l.split(" ")[2]));
+  assert.equal(first, reservationFor(bodies[0] as never), "reserved exactly what the first request carries");
+  assert.equal(second, reservationFor(bodies[1] as never), "the retry reserves for its own (smaller) request");
+  assert.ok(first > second && second > 1024, "the strict schema is counted; the completion cap is always included");
+  assert.deepEqual(log.slice(2), ["settle r2 512"], "only the successful attempt is settled; the failed one keeps its full reservation");
+});
+
+Deno.test("reservations are conservative: the student's text counts one token per character", () => {
+  const body = (q: string) => ({ messages: [{ role: "system", content: "x".repeat(900) }, { role: "user", content: q }], max_completion_tokens: 1024 });
+  assert.equal(reservationFor(body("ü".repeat(280))) - reservationFor(body("ab")), 278);
+  assert.equal(reservationFor(body("")), 450 + 64 + 1024 + Math.ceil(JSON.stringify(null).length / 2));
+  assert.equal(reservationFor({ messages: [], max_completion_tokens: 50000 }), 20000, "capped at the database maximum");
 });
 
 Deno.test("a refused or failing reservation means no HTTP call at all, and the assistant answers with keyword search", async () => {

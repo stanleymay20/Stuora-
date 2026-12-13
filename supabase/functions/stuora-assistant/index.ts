@@ -90,10 +90,10 @@ Deno.serve(async req => {
       meter: {
         async reserve(provider, tokens) {
           const { data, error: budgetError } = await admin.rpc("reserve_ai_provider_call", { p_provider: provider, p_tokens: tokens });
-          return !budgetError && data === true;
+          return !budgetError && typeof data === "string" ? data : null;
         },
-        async settle(provider, reservedTokens, usedTokens) {
-          await admin.rpc("settle_ai_provider_call", { p_provider: provider, p_reserved: reservedTokens, p_used: usedTokens });
+        async settle(reservationId, usedTokens) {
+          await admin.rpc("settle_ai_provider_call", { p_reservation: reservationId, p_used: usedTokens });
         },
       },
       search: searchAs(token),

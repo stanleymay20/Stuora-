@@ -45,16 +45,24 @@ The per-student quotas (5/min, 40/day) and the platform-wide quota (5,000/day) c
 | Cloudflare (approximation) | 20 | 20,000 | 300 | 100,000 |
 
   Verify these against the provider consoles before enabling.
-- **Every HTTP attempt reserves first**, including Groq's strict-schema retry:
-  - a reservation is 400 prompt tokens plus the completion cap (1,424 tokens for Groq);
-  - after a successful call it is settled with the provider-reported `usage.total_tokens`, as a refund or an extra charge, never below zero;
-  - a failed call keeps its reservation (conservative).
+- **Every HTTP attempt reserves first**, including Groq's strict-schema retry, and gets a **reservation id** (or none, meaning refused).
+- **Conservative estimate**, computed from what is actually sent:
+  - the student's text at one token per character (the worst case, e.g. non-Latin script);
+  - our fixed English text (system prompt, JSON schema, framing) at one token per two characters;
+  - 32 tokens per message, plus the full completion cap.
+- **Settlement:** after a successful call, the reservation is settled **once** with the provider-reported `usage.total_tokens`, as a refund or an extra charge, never below zero.
+  - **Idempotent:** a repeated, late, concurrent or unknown settlement returns false and changes nothing.
+  - **Window-exact:** the difference applies only to the minute and UTC-day windows the reservation was charged to, and only while that window is still current. A delayed settlement never refunds or charges a later minute or day.
+  - A failed call keeps its full reservation (conservative).
+- **Ledger:** reservations record no user data; rows older than two days are purged.
 - **Fails closed:** a refused or failing reservation means no HTTP call, and keyword search answers.
 - **Atomic:** the budget row is locked.
-  - Concurrency test: 20 parallel sessions with a limit of 7 gives exactly 7; 12 × 1,424-token reservations against 5,000 tokens gives exactly 3.
-  - Overlapping transactions give no lost update. Removing the lock makes this test fail (5 admitted, 3 counted).
+  - Concurrency tests (real PostgreSQL sessions): 20 parallel with limit 7 gives exactly 7; 12 × 1,424 tokens against 5,000 gives exactly 3.
+  - Overlapping transactions give no lost update.
+  - 10 simultaneous settlements of one reservation apply exactly once.
+  - Removing the lock, the "already settled" guard or the window check each makes a test fail.
 - **Access:** only `service_role` may execute the functions; no client role can read or change budgets or limits.
-- **Tests:** PGlite 7/7, sessions B1–B4, rollback and reinstall.
+- **Tests:** PGlite 10/10 (repeat, unknown, delayed minute and day, larger count, purge, privileges, rollback); sessions B1–B5.
 
 ## 3. Deployment order (each step needs approval)
 
