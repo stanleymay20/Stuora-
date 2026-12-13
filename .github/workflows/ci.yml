@@ -114,6 +114,18 @@ jobs:
       - name: Test account deletion, AI grounding, provider licensing and intent parity
         run: deno test --allow-read --config supabase/functions/deno.json supabase/functions/_shared supabase/functions/delete-account supabase/functions/external-data supabase/functions/stuora-assistant supabase/functions/institution-email
 
+  ai-budget-concurrency:
+    # Parallel PostgreSQL sessions (Supabase role split) reserve the shared AI provider
+    # budget at once, including overlapping transactions: limits never overshoot.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Shared request and token budget under concurrency (B1-B4)
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/ai-budget-sessions.sh
+
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

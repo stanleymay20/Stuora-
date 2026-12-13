@@ -30,16 +30,40 @@ export const INTENT_SCHEMA = {
   },
 } as const;
 
-export interface LlmProvider {
-  readonly id: "groq" | "cloudflare";
-  readonly label: string;
-  /** Returns the raw JSON text produced by the model. Throws on any failure. */
-  extract(query: string, fetcher: typeof fetch): Promise<string>;
+export type ProviderId = "groq" | "cloudflare";
+
+/**
+ * Shared provider budget (requests and tokens, per minute and per day), kept in the
+ * database so every Edge instance sees the same counters. EVERY HTTP attempt reserves
+ * first, including retries; a refused or failed reservation means the call is not made.
+ * After a successful call the reservation is settled with the tokens the provider reports.
+ */
+export interface ProviderMeter {
+  reserve(provider: ProviderId, tokens: number): Promise<boolean>;
+  settle(provider: ProviderId, reservedTokens: number, usedTokens: number): Promise<void>;
 }
 
-type ChatResponse = { choices?: { message?: { content?: unknown } }[] };
+export interface LlmProvider {
+  readonly id: ProviderId;
+  readonly label: string;
+  /** Returns the raw JSON text produced by the model. Throws on any failure. */
+  extract(query: string, fetcher: typeof fetch, meter?: ProviderMeter): Promise<string>;
+}
 
-async function chat(fetcher: typeof fetch, url: string, key: string, body: unknown, timeoutMs: number): Promise<string> {
+type ChatResponse = { choices?: { message?: { content?: unknown } }[]; usage?: { total_tokens?: unknown } };
+
+/** Conservative token reservation for one attempt: prompt (system prompt + 280-char query) plus the completion cap. */
+export function reservationFor(maxCompletionTokens: number): number {
+  return 400 + maxCompletionTokens;
+}
+
+async function chat(fetcher: typeof fetch, url: string, key: string, body: { max_completion_tokens?: number; max_tokens?: number; [field: string]: unknown },
+  timeoutMs: number, metering?: { meter: ProviderMeter; provider: ProviderId }): Promise<string> {
+  const reserved = reservationFor(body.max_completion_tokens ?? body.max_tokens ?? 1024);
+  // Fail closed: no reservation, no call. A meter error is treated as a refusal.
+  if (metering && !(await metering.meter.reserve(metering.provider, reserved).catch(() => false))) {
+    throw new Error("provider budget exhausted");
+  }
   const response = await fetchWithTimeout(fetcher, url, {
     method: "POST",
     headers: { "Authorization": `Bearer ${key}`, "Content-Type": "application/json" },
@@ -56,6 +80,11 @@ async function chat(fetcher: typeof fetch, url: string, key: string, body: unkno
     throw new Error(`provider status ${response.status}${code}`);
   }
   const data = await response.json() as ChatResponse;
+  // Settle with the provider's own count; if it reports none, the full reservation stands.
+  const used = data.usage?.total_tokens;
+  if (metering && typeof used === "number" && Number.isInteger(used) && used >= 0 && used <= 20000) {
+    await metering.meter.settle(metering.provider, reserved, used).catch(() => undefined);
+  }
   const content = data.choices?.[0]?.message?.content;
   if (typeof content !== "string" || content.length > 4000) throw new Error("provider returned no content");
   return content;
@@ -76,7 +105,8 @@ export function groqProvider(env: { GROQ_API_KEY?: string; GROQ_MODEL?: string }
   return {
     id: "groq",
     label: "Groq",
-    extract: async (query, fetcher) => {
+    extract: async (query, fetcher, meter) => {
+      const metering = meter ? { meter, provider: "groq" as const } : undefined;
       // gpt-oss models spend completion tokens on reasoning; a low effort and a
       // larger budget stop the JSON from being truncated (Groq then returns 400).
       const reasoning = /gpt-oss|qwen3|deepseek-r1/i.test(model) ? { reasoning_effort: "low" } : {};
@@ -86,13 +116,14 @@ export function groqProvider(env: { GROQ_API_KEY?: string; GROQ_MODEL?: string }
         return await chat(fetcher, endpoint, key, {
           ...base,
           response_format: { type: "json_schema", json_schema: { name: "stuora_search_intent", strict: true, schema: INTENT_SCHEMA } },
-        }, timeoutMs);
+        }, timeoutMs, metering);
       } catch (err) {
         // Some models reject strict schemas (HTTP 400). Retry once in plain JSON
         // mode; groundModelIntent still discards anything not in the query.
         if (!(err instanceof Error && err.message.startsWith("provider status 400"))) throw err;
         console.warn(JSON.stringify({ event: "provider_failed", provider: "groq", reason: `${err.message}; retrying json_object` }));
-        return chat(fetcher, endpoint, key, { ...base, response_format: { type: "json_object" } }, timeoutMs);
+        // The retry is a second request: it reserves its own budget.
+        return chat(fetcher, endpoint, key, { ...base, response_format: { type: "json_object" } }, timeoutMs, metering);
       }
     },
   };
@@ -110,12 +141,12 @@ export function cloudflareProvider(
   return {
     id: "cloudflare",
     label: "Cloudflare Workers AI",
-    extract: (query, fetcher) => chat(fetcher,
+    extract: (query, fetcher, meter) => chat(fetcher,
       `https://api.cloudflare.com/client/v4/accounts/${account}/ai/v1/chat/completions`, key, {
         model,
         temperature: 0,
         max_tokens: 300,
         messages: messages(query),
-      }, timeoutMs),
+      }, timeoutMs, meter ? { meter, provider: "cloudflare" } : undefined),
   };
 }

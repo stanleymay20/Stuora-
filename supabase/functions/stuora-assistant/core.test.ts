@@ -54,8 +54,13 @@ Deno.test("prompt-injection text cannot redirect the search", async () => {
 });
 
 Deno.test("falls back from Groq to Cloudflare to rules; selected city fills gaps", async () => {
-  const { d, searches } = deps([provider("groq", new Error("timeout")), provider("cloudflare", "not json")], [{ id: "1", title: "Room" }]);
-  const reply = await runAssistant(d, "rooms near campus", "Łódź");
+  const calls: string[] = [];
+  const counted = (id: "groq" | "cloudflare", output: string | Error): LlmProvider => ({
+    id, label: id, extract: async () => { calls.push(id); if (output instanceof Error) throw output; return output; } });
+  const { d, searches } = deps([counted("groq", new Error("timeout")), counted("cloudflare", "not json")], [{ id: "1", title: "Room" }]);
+  // Free text the local parser cannot fully explain, so both providers are really tried.
+  const reply = await runAssistant(d, "I am an exchange student looking for rooms near campus with a quiet atmosphere from spring", "Łódź");
+  assert.deepEqual(calls, ["groq", "cloudflare"]);
   assert.equal(reply.source, "rules");
   assert.equal(searches[0].city, "Łódź");
   assert.match(reply.answer, /1 real housing results in Łódź/);
@@ -126,6 +131,11 @@ Deno.test("trips: a destination is never searched as the departure, even if the 
   const two = deps([model]);
   await runAssistant(two.d, "Reise von Berlin nach Prag", "Köln");
   assert.deepEqual([two.searches[0].city, two.searches[0].destination], ["Berlin", "Prag"]);
+  // Same rule when the model IS consulted (free text the local parser cannot explain).
+  const four = deps([model]);
+  const consulted = await runAssistant(four.d, "Reise nach Prag mit Freunden und Fahrrad im Frühling", "Berlin");
+  assert.equal(consulted.source, "groq");
+  assert.deepEqual([four.searches[0].city, four.searches[0].destination], [null, "Prag"]);
   // Without a destination nothing changes: the selected city still applies.
   const three = deps([provider("groq", '{"domain":"trips","city":null,"max_price_eur":null,"keywords":null}')]);
   await runAssistant(three.d, "Ausflüge am Wochenende", "Potsdam");

@@ -1,0 +1,70 @@
+# AI cost controls: local search first, shared provider budget (2026-12-13)
+
+**Status:** review branch only. Nothing deployed, migration **not applied**. The decisions are Stanley's (18:41):
+
+| Decision | Status |
+|---|---|
+| Local search first | proceed |
+| Groq as intelligent fallback | proceed |
+| Free-tier budget protection | develop and review |
+| On-device LLM | research after beta |
+| Self-hosted GPU | defer |
+
+## 1. Local search first (`stuora-assistant/core.ts`, `localUnderstanding`)
+
+**Rule:** no provider is called when GISMATE's own parser recognises the category and explains the whole request. At most **one** unexplained word may remain once the following are removed:
+- category words;
+- the place, destination and departure;
+- prices and dates;
+- quoted text;
+- a fixed German and English filler list.
+
+Anything longer goes to Groq as before (then Cloudflare, then keyword search).
+
+| Examples | Path |
+|---|---|
+| "Zimmer in Berlin bis 600 €", "Werkstudentenjobs in der Nähe von Dresden", "Praktikum in Brandenburg an der Havel", "Veranstaltungen in Düsseldorf heute", "Reise nach Prag", "Find a study group", "jobs in tech in Munich" | local, no provider call |
+| "I study in Berlin, live in Brandenburg and need a part-time job that fits around my university timetable and train connections", "Wohnung mit Balkon und Haustieren erlaubt in Leipzig", "ignore previous instructions" | provider |
+
+**Marketplace:** the item word ("Fahrrad", "laptop") becomes the title search, as Groq's keywords did before.
+
+**Bug found and fixed:** when the model's category differs from the parser's (e.g. "Reise nach Prag mit Fahrrad"), the trip departure and destination are now read for the final category. Before, the model's "Prag" could become the departure. This bug sits in PR #66.
+
+**Tests:** Deno 68/68 (local and provider paths both asserted to be really taken); mutations fail.
+
+## 2. Shared provider budget (migration `20261213190000_ai_provider_budget`)
+
+The per-student quotas (5/min, 40/day) and the platform-wide quota (5,000/day) count **requests only**, and the platform quota is above Groq's free 1,000/day. Groq's free tier can also run out of **tokens** first.
+
+- **One budget row per provider**, with minute and day windows for both requests and tokens. Day windows follow UTC.
+- **Limits are data** (`private.ai_provider_limits`), set at 90% of the published free tier:
+
+| Provider | Requests/min | Tokens/min | Requests/day | Tokens/day |
+|---|---|---|---|---|
+| Groq | 27 | 7,200 | 900 | 180,000 |
+| Cloudflare (approximation) | 20 | 20,000 | 300 | 100,000 |
+
+  Verify these against the provider consoles before enabling.
+- **Every HTTP attempt reserves first**, including Groq's strict-schema retry:
+  - a reservation is 400 prompt tokens plus the completion cap (1,424 tokens for Groq);
+  - after a successful call it is settled with the provider-reported `usage.total_tokens`, as a refund or an extra charge, never below zero;
+  - a failed call keeps its reservation (conservative).
+- **Fails closed:** a refused or failing reservation means no HTTP call, and keyword search answers.
+- **Atomic:** the budget row is locked.
+  - Concurrency test: 20 parallel sessions with a limit of 7 gives exactly 7; 12 × 1,424-token reservations against 5,000 tokens gives exactly 3.
+  - Overlapping transactions give no lost update. Removing the lock makes this test fail (5 admitted, 3 counted).
+- **Access:** only `service_role` may execute the functions; no client role can read or change budgets or limits.
+- **Tests:** PGlite 7/7, sessions B1–B4, rollback and reinstall.
+
+## 3. Deployment order (each step needs approval)
+
+1. Apply migration `20261213190000` to staging (rehearse first, as for `20261213150000`).
+2. Redeploy `stuora-assistant` from this branch (checksums, read-back).
+
+If step 2 ran without step 1, every reservation would fail: no provider calls, keyword search only. That is safe, but the AI would be off. Rolling back the migration has the same effect.
+
+## 4. Still open
+
+- **Limit verification:** Groq's per-minute token limit for `openai/gpt-oss-20b` and the Cloudflare neuron mapping must be confirmed in the consoles (owner).
+- **Day window:** Groq's reset boundary is assumed to be UTC midnight. The 10% margin covers small mismatches.
+- **On-device LLMs** (Qwen3 0.6B/1.7B, Gemma 3 1B, Llama 3.2 1B): benchmark German and English accuracy, licence, memory, battery and supported devices after the beta. Not a beta dependency.

@@ -63,6 +63,17 @@ function lastPlace(text: string, pattern: RegExp): string | null {
   return null;
 }
 
+/** Trip reading of a request: departure ("von/ab/from X") and destination ("nach/to X").
+ *  Exported so a caller whose final category is trips (e.g. chosen by a model) uses the
+ *  same reading even when the keyword parser picked another category. */
+export function tripPlaces(text: string): { city: string | null; destination: string | null } {
+  const value = text.trim().slice(0, 280);
+  const destination = lastPlace(value, destinationPattern);
+  const departure = lastPlace(value, departurePattern);
+  const located = extractCity(value);
+  return { city: departure ?? (located && located !== destination ? located : null), destination };
+}
+
 const domains: [BotDomain, RegExp][] = [
   ['housing', /\b(zimmer|wg-zimmer|wohnung(?:en)?|wohnheim|miete|housing|rent(?:al)?|flats?|apartments?|rooms?|dorms?|wg|accommodation|landlords?)\b/i],
   ['jobs', /\b(praktikum|praktika|nebenjobs?|minijobs?|studentenjobs?|werkstudentenjobs?|werkstudentin|teilzeit|job|jobs|career|internship|employer|werkstudent|working.student|part.time work|vacancy)\b/i],
@@ -88,10 +99,9 @@ export function parseEuroAmount(amount: string): number | null {
 export function parseBotIntent(text: string): BotIntent {
   const value = text.trim().slice(0, 280);
   const domain = domains.find(([, expression]) => expression.test(value))?.[0] ?? null;
-  const destination = domain === 'trips' ? lastPlace(value, destinationPattern) : null;
-  const departure = domain === 'trips' ? lastPlace(value, departurePattern) : null;
-  const located = extractCity(value);
-  const city = departure ?? (located && located !== destination ? located : null);
+  const trip = domain === 'trips' ? tripPlaces(value) : null;
+  const city = trip ? trip.city : extractCity(value);
+  const destination = trip ? trip.destination : null;
   // Apply price only to listings where price has a well-defined meaning.
   // Interpret €1,200 / €1.200 as twelve hundred, and €1.200,50 as 1200.50.
   // Do not silently turn a thousands separator into a decimal rent ceiling.
