@@ -71,3 +71,27 @@ test('residue check: read-only, carries no secrets, and refuses a mismatched run
   const bad = structuredClone(manifest); bad.accounts[0].id = "x'; drop table auth.users; --";
   assert.throws(() => buildResidueSql(bad), /invalid or duplicate/);
 });
+
+test('bounded varchar columns and arrays count every referencing cell', async t => {
+  const db = await schema(); t.after(() => db.close());
+  await db.exec(`create table auth.refs (ref varchar(255), tags varchar(64)[]);
+    insert into auth.refs values ('${a.id}', array['${b.id}']), ('${b.id}', null);`);
+  const result = await run(db);
+  assert.equal(result.columns_checked, 14);
+  assert.equal(result.unchecked_columns, 0);
+  assert.equal(result.cells_with_references, 3);
+  assert.equal(result.references.length, 2);
+});
+
+test('RLS-filtered reads cannot certify zero residue', async t => {
+  const db = await schema(); t.after(() => db.close());
+  await db.exec(`insert into auth.users values ('${a.id}', 'test');
+    alter table auth.users enable row level security;
+    create role qa_filtered;
+    grant usage on schema public, private, auth, storage to qa_filtered;
+    grant select on all tables in schema public, private, auth, storage to qa_filtered;
+    set role qa_filtered;`);
+  const result = await run(db);
+  assert.equal(result.unchecked_columns, 2);
+  assert.equal(result.cells_with_references, null);
+});

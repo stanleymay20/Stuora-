@@ -154,3 +154,17 @@ test('QA cleanup CLI: end to end from a manifest file, exclusive output, nothing
   writeSecretFile(join(cwd, '.local', 'qa-accounts-runh.json'), JSON.stringify(m));
   assert.throws(() => execFileSync(process.execPath, [script, 'cleanup', 'runh'], { cwd, stdio: 'pipe' }), /run mismatch/);
 });
+
+test('post-deletion scan reports surviving per-member quota references', async t => {
+  const db = await stagingLike(); t.after(() => db.close());
+  const m = newManifest('quota1');
+  const { buildResidueSql } = await import('../scripts/qa-accounts.mjs');
+  await db.exec(buildCreateSql(m, fakeHash));
+  assert.equal(await n(db, 'select public.consume_ai_request($1::uuid) n', [m.accounts[0].id]), true);
+  await db.exec(buildCleanupSql(m));
+  assert.equal(await present(db, m), 0);
+  const r = (await db.query(buildResidueSql(m))).rows[0];
+  const remaining = await n(db, 'select count(*)::int n from private.service_request_windows where scope_key=$1', [m.accounts[0].id]);
+  assert.equal(r.references.find(x => x.table === 'service_request_windows' && x.column === 'scope_key')?.rows ?? 0, remaining);
+  t.diagnostic('Remaining per-member quota rows after account cleanup: ' + remaining);
+});

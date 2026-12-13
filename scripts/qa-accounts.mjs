@@ -158,15 +158,15 @@ commit;
 }
 
 // Zero-residue check after cleanup. Read-only: one SELECT, no writes, no secrets
-// (it carries the manifest UUIDs only). Every column that could hold an id
-// (uuid, uuid[], text, varchar, json, jsonb, text[]) in the public, private,
-// auth and storage schemas is counted for the exact UUIDs. A table the session
-// cannot read makes the whole query fail, so it never passes by omission.
+// (it carries the manifest UUIDs only). Supported columns
+// (uuid, uuid[], text, varchar, json, jsonb, text[], varchar[]) in the public, private,
+// auth and storage schemas are scanned for the exact UUIDs. A table the session
+// cannot read raises an error. Active RLS makes the result inconclusive.
 // Text columns are also searched for each manifest address's email fingerprint
 // (sha256 of the trimmed, lower-cased address, as private.email_fingerprint
 // computes it), because a suspension keeps that fingerprint after deletion.
 // An address the account changed to during the run is not in the manifest:
-// record it in the run log and check it separately.
+// check it privately without logging the address.
 // Any non-zero cell must be classified in the run record as either documented
 // retention (for example the Auth audit log) or residue, and residue fails the run.
 export const RESIDUE_SCHEMAS = ['public', 'private', 'auth', 'storage'];
@@ -180,27 +180,28 @@ export function buildResidueSql(manifest, expectedRun = manifest?.run) {
   return `-- Zero-residue check for QA run ${m.run} (read-only; exact manifest UUIDs only).
 with ids as (select ${ids}::uuid[] as a, ${needles}::text[] as needles),
 cols as (
-  select n.nspname as s, c.relname as t, a.attname as col, format_type(a.atttypid, a.atttypmod) as ty
+  select n.nspname as s, c.relname as t, a.attname as col, row_security_active(c.oid) as filtered, format_type(a.atttypid, null) as ty
   from pg_attribute a
   join pg_class c on c.oid = a.attrelid
   join pg_namespace n on n.oid = c.relnamespace
   where c.relkind in ('r', 'p') and not c.relispartition
     and n.nspname in (${schemas})
     and a.attnum > 0 and not a.attisdropped
-    and format_type(a.atttypid, a.atttypmod) in ('uuid', 'uuid[]', 'text', 'character varying', 'json', 'jsonb', 'text[]')
+    and format_type(a.atttypid, null) in ('uuid', 'uuid[]', 'text', 'character varying', 'json', 'jsonb', 'text[]', 'character varying[]')
 ),
 hits as (
-  select s, t, col, ty, ((xpath('/row/n/text()', query_to_xml(
+  select s, t, col, ty, case when not filtered then ((xpath('/row/n/text()', query_to_xml(
     case ty
       when 'uuid' then format('select count(*) as n from %I.%I where %I = any(%L::uuid[])', s, t, col, (select a from ids))
       when 'uuid[]' then format('select count(*) as n from %I.%I where %I && %L::uuid[]', s, t, col, (select a from ids))
       else format('select count(*) as n from %I.%I x where exists (select 1 from unnest(%L::text[]) u where strpos(lower(x.%I::text), u) > 0)',
                   s, t, (select needles from ids), col)
-    end, false, true, '')))[1])::text::bigint as n
+    end, false, true, '')))[1])::text::bigint end as n
   from cols
 )
 select (select count(*) from cols)::int as columns_checked,
-       count(*) filter (where n > 0)::int as cells_with_references,
+       count(*) filter (where n is null)::int as unchecked_columns,
+       case when count(n) = count(*) and count(*) > 0 then coalesce(sum(n),0)::int end as cells_with_references,
        coalesce(jsonb_agg(jsonb_build_object('schema', s, 'table', t, 'column', col, 'type', ty, 'rows', n)
                           order by s, t, col) filter (where n > 0), '[]'::jsonb) as references
 from hits;
