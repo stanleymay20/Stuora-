@@ -70,3 +70,65 @@ Deno.test("trips: 'nach' / 'to' is the destination, 'von' / 'ab' / 'from' the de
   assert.equal(parseBotIntent("Zimmer in der Uni").city, null);
   assert.equal(parseBotIntent("Zimmer in Den Haag").city, "Den Haag");
 });
+
+Deno.test("place words end at 'by'; cycling tours are trips; real names and bike shopping are kept", () => {
+  // "by" ends a city ("by the river", "by night", "by the station").
+  for (const [query, domain, city] of [
+    ["Events in Berlin by the river", "events", "Berlin"],
+    ["Events in Hamburg by night", "events", "Hamburg"],
+    ["Room in Berlin by the station", "housing", "Berlin"],
+  ] as const) {
+    const r = parseBotIntent(query);
+    assert.deepEqual([r.domain, r.city], [domain, city], query);
+  }
+  // Cycling tours are trips, with departure and destination kept.
+  for (const [query, city, destination] of [
+    ["Radtour nach Potsdam", null, "Potsdam"],
+    ["Fahrradtour nach Potsdam", null, "Potsdam"],
+    ["Radtouren ab Berlin", "Berlin", null],
+    ["Fahrradtour von Berlin nach Potsdam am Wochenende", "Berlin", "Potsdam"],
+    ["Bike tour to Potsdam", null, "Potsdam"],
+    ["Cycling tour from Leipzig to Dresden", "Leipzig", "Dresden"],
+  ] as const) {
+    const r = parseBotIntent(query);
+    assert.deepEqual([r.domain, r.city, r.destination], ["trips", city, destination], query);
+  }
+  // "am" ends a place (time of day, next day, weekday, weekend, date) except in names built
+  // from a river, lake or region. Codex regression cases (Round 2): am Abend / Morgen /
+  // nächsten Tag, for destinations and departures alike.
+  for (const [query, city, destination] of [
+    ["Reise nach Prag am Abend", null, "Prag"],
+    ["Reise nach Berlin am Morgen", null, "Berlin"],
+    ["Reise nach Berlin am nächsten Tag", null, "Berlin"],
+    ["Reise nach Prag am Wochenende", null, "Prag"],
+    ["Ausflug nach Prag am 13.", null, "Prag"],
+    ["Ausflug nach Prag am Samstag", null, "Prag"],
+    ["Reise von Prag am Abend nach Wien", "Prag", "Wien"],
+    ["Ausflüge ab Berlin am Morgen", "Berlin", null],
+    ["Reise von Berlin am nächsten Tag nach Hamburg", "Berlin", "Hamburg"],
+    ["Reise nach Frankfurt am Main", null, "Frankfurt am Main"],
+    ["Reise nach Frankfurt am Main am Wochenende", null, "Frankfurt am Main"],
+    ["Reise nach Frankfurt am Main am Abend", null, "Frankfurt am Main"],
+    ["Ausflug ab Frankfurt am Main", "Frankfurt am Main", null],
+    ["Ausflug nach Halle am See", null, "Halle am See"],
+    ["Reise nach Weil am Rhein", null, "Weil am Rhein"],
+  ] as const) {
+    const r = parseBotIntent(query);
+    assert.deepEqual([r.domain, r.city, r.destination], ["trips", city, destination], query);
+  }
+  assert.equal(parseBotIntent("Events in Berlin am Abend").city, "Berlin");
+  assert.equal(parseBotIntent("Zimmer in Köln am Wochenende").city, "Köln");
+  // Plurals are events too.
+  for (const [query, city] of [["Concerts in Köln", "Köln"], ["Workshops in Berlin", "Berlin"], ["Meetups in Hamburg", "Hamburg"]] as const) {
+    const r = parseBotIntent(query);
+    assert.deepEqual([r.domain, r.city], ["events", city], query);
+  }
+  assert.equal(parseBotIntent("Wohnung in Frankfurt am Main").city, "Frankfurt am Main");
+  assert.equal(parseBotIntent("Jobs in Halle (Saale)").city, "Halle (Saale)");
+  assert.equal(parseBotIntent("Events in Freiburg im Breisgau").city, "Freiburg im Breisgau");
+  // Bike shopping stays marketplace, even next to a trip.
+  for (const query of ["Fahrrad kaufen", "Fahrrad in Berlin", "Rennrad verkaufen in Potsdam", "Bike in Berlin",
+    "Buy a bike for a trip to Prague", "Fahrrad kaufen für die Reise nach Prag", "Sell my bike tour bag"]) {
+    assert.equal(parseBotIntent(query).domain, "marketplace", query);
+  }
+});
