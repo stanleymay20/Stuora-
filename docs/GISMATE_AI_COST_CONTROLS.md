@@ -97,3 +97,7 @@ If step 2 ran without step 1, every reservation would fail: no provider calls, k
 | B8 | Clock reads earlier than the stored window | no rewind, current window charged | **FAIL**: rewound to 00:04 |
 
 B1–B5 and B3 (no deadlocks) still pass.
+
+**Known property: fixed windows allow a burst at a boundary.** The minute and day windows are calendar windows. Up to the full limit can be used at 12:00:59 and again at 12:01:00, so for a moment up to twice the minute limit (2 × 27 for Groq) can occur, while the day totals stay bounded. If Groq answers 429 to such a burst, the assistant falls back to keyword search, which costs nothing. A sliding-window limit would remove the burst. It is not implemented; this note decides nothing.
+
+**Test clock:** B1–B8 now all run on the controlled test clock. CI run 18:40 crossed a real minute boundary while B4's holder kept its transaction open, and the waiters were (correctly) charged to the new minute. B4 had been relying on real time.

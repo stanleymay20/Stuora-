@@ -9,6 +9,15 @@ race() {  # $1 sessions, $2 tokens each -> number admitted
   rm -f "$root"/r.*; for i in $(seq 1 "$1"); do ( sql_as service_role -At -c "select public.reserve_ai_provider_call('groq', $2)" > "$root/r.$i" 2>&1 || true ) & done; wait
   cat "$root"/r.* | grep -cE '^[0-9a-f-]{36}$' || true; }
 reset() { sql_as supabase_admin -c "delete from private.ai_provider_budget; update private.ai_provider_limits set minute_requests=$1, minute_tokens=$2, day_requests=$3, day_tokens=$4 where provider='groq'"; }
+# The budget clock is replaced IN THIS DISPOSABLE CLUSTER ONLY by a table the test controls,
+# so no test depends on where the real minute or day boundary falls. (With the real clock, a
+# run that straddled a minute boundary while B4's holder kept its transaction open correctly
+# admitted the waiters into the NEW minute, and the fixed count looked like a lost update.)
+sql_as supabase_admin -q -c "create table private.test_clock (t timestamptz not null); insert into private.test_clock values ('2026-12-13 12:00:00+00');
+  grant select on private.test_clock to postgres;
+  create or replace function private.ai_budget_now() returns timestamptz language sql volatile set search_path = '' as \$\$ select t from private.test_clock \$\$;"
+clock() { sql_as supabase_admin -q -c "update private.test_clock set t = '$1'"; }
+clock '2026-12-13 12:00:20+00'
 
 reset 7 1000000 900 1000000
 n=$(race 20 10); used=$(sql_as supabase_admin -At -c "select minute_requests from private.ai_provider_budget where provider='groq'")
@@ -36,17 +45,12 @@ applied=$(cat "$root"/s.* | grep -c '^t$' || true); tok=$(sql_as supabase_admin 
 [ "$applied" = 1 ] && [ "$tok" = 400 ] && result "B5 10 simultaneous settlements of one reservation: applied once (1,424 -> 400 tokens)" PASS || result "B5 idempotent settlement" FAIL "(applied $applied, tokens $tok)"
 cat "$root"/s.* >> "$root/r.settle"
 
-# B6/B7 Boundary while waiting for the lock. The budget clock is replaced IN THIS DISPOSABLE
-# CLUSTER ONLY by a table the test controls. Timeline:
+# B6/B7 Boundary while waiting for the lock (controlled clock). Timeline:
 #   clock = just before the boundary; reservation r0 is charged to the old window;
 #   H locks the budget row and holds it; W calls reserve and waits for the lock (it starts
 #   before the boundary); the clock crosses the boundary; H reserves (advancing the window) and
 #   commits; W proceeds. W must charge the NEW window and must not reset H's charge.
 #   Finally r0 is settled late (used 0): only windows it was charged to may change.
-sql_as supabase_admin -q -c "create table private.test_clock (t timestamptz not null); insert into private.test_clock values ('2026-12-13 12:00:00+00');
-  grant select on private.test_clock to postgres;
-  create or replace function private.ai_budget_now() returns timestamptz language sql volatile set search_path = '' as \$\$ select t from private.test_clock \$\$;"
-clock() { sql_as supabase_admin -q -c "update private.test_clock set t = '$1'"; }
 boundary() {  # $1 before, $2 after -> "minute_start|min_req|min_tok|day_start|day_req|day_tok|admitted|w_windows_ok"
   reset 1000 1000000 900 1000000; clock "$1"
   local r0; r0=$(sql_as service_role -At -c "select public.reserve_ai_provider_call('groq', 1000)")
