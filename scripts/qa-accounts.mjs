@@ -10,13 +10,14 @@
 //
 //   node scripts/qa-accounts.mjs create <run>   -> manifest + .local/qa-accounts-<run>.sql
 //   node scripts/qa-accounts.mjs cleanup <run>  -> .local/qa-cleanup-<run>.sql (fallback)
+//   node scripts/qa-accounts.mjs residue <run>  -> .local/qa-residue-<run>.sql (read-only zero-residue check)
 //
 // Preferred cleanup is the delete-account Edge Function, signed in as each
 // account. The fallback SQL deletes only the exact UUIDs in the manifest and
 // aborts unless every remaining one still carries this run's QA metadata and
 // none is a platform administrator. Accounts already deleted are skipped, and
 // a changed email address does not matter because nothing is matched by email.
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -156,8 +157,58 @@ commit;
 `;
 }
 
+// Zero-residue check after cleanup. Read-only: one SELECT, no writes, no secrets
+// (it carries the manifest UUIDs only). Every column that could hold an id
+// (uuid, uuid[], text, varchar, json, jsonb, text[]) in the public, private,
+// auth and storage schemas is counted for the exact UUIDs. A table the session
+// cannot read makes the whole query fail, so it never passes by omission.
+// Text columns are also searched for each manifest address's email fingerprint
+// (sha256 of the trimmed, lower-cased address, as private.email_fingerprint
+// computes it), because a suspension keeps that fingerprint after deletion.
+// An address the account changed to during the run is not in the manifest:
+// record it in the run log and check it separately.
+// Any non-zero cell must be classified in the run record as either documented
+// retention (for example the Auth audit log) or residue, and residue fails the run.
+export const RESIDUE_SCHEMAS = ['public', 'private', 'auth', 'storage'];
+export function buildResidueSql(manifest, expectedRun = manifest?.run) {
+  const m = validateManifest(manifest);
+  if (m.run !== assertRun(expectedRun)) throw new Error(`QA manifest run mismatch: manifest ${m.run}, requested ${expectedRun}.`);
+  const ids = `'{${m.accounts.map(a => a.id.toLowerCase()).join(',')}}'`;
+  const prints = m.accounts.map(a => createHash('sha256').update(a.email.trim().toLowerCase(), 'utf8').digest('hex'));
+  const needles = `'{${[...m.accounts.map(a => a.id.toLowerCase()), ...prints].join(',')}}'`;
+  const schemas = RESIDUE_SCHEMAS.map(s => `'${s}'`).join(', ');
+  return `-- Zero-residue check for QA run ${m.run} (read-only; exact manifest UUIDs only).
+with ids as (select ${ids}::uuid[] as a, ${needles}::text[] as needles),
+cols as (
+  select n.nspname as s, c.relname as t, a.attname as col, format_type(a.atttypid, a.atttypmod) as ty
+  from pg_attribute a
+  join pg_class c on c.oid = a.attrelid
+  join pg_namespace n on n.oid = c.relnamespace
+  where c.relkind in ('r', 'p') and not c.relispartition
+    and n.nspname in (${schemas})
+    and a.attnum > 0 and not a.attisdropped
+    and format_type(a.atttypid, a.atttypmod) in ('uuid', 'uuid[]', 'text', 'character varying', 'json', 'jsonb', 'text[]')
+),
+hits as (
+  select s, t, col, ty, ((xpath('/row/n/text()', query_to_xml(
+    case ty
+      when 'uuid' then format('select count(*) as n from %I.%I where %I = any(%L::uuid[])', s, t, col, (select a from ids))
+      when 'uuid[]' then format('select count(*) as n from %I.%I where %I && %L::uuid[]', s, t, col, (select a from ids))
+      else format('select count(*) as n from %I.%I x where exists (select 1 from unnest(%L::text[]) u where strpos(lower(x.%I::text), u) > 0)',
+                  s, t, (select needles from ids), col)
+    end, false, true, '')))[1])::text::bigint as n
+  from cols
+)
+select (select count(*) from cols)::int as columns_checked,
+       count(*) filter (where n > 0)::int as cells_with_references,
+       coalesce(jsonb_agg(jsonb_build_object('schema', s, 'table', t, 'column', col, 'type', ty, 'rows', n)
+                          order by s, t, col) filter (where n > 0), '[]'::jsonb) as references
+from hits;
+`;
+}
+
 async function main([mode, run]) {
-  if (!['create', 'cleanup'].includes(mode)) throw new Error('usage: qa-accounts.mjs create|cleanup <run>');
+  if (!['create', 'cleanup', 'residue'].includes(mode)) throw new Error('usage: qa-accounts.mjs create|cleanup|residue <run>');
   assertRun(run);
   const dir = secureDir('.local');
   const manifestPath = `${dir}/qa-accounts-${run}.json`;
@@ -169,10 +220,14 @@ async function main([mode, run]) {
     // sign-in on staging confirms this; if it fails, run the cleanup before anything else.
     writeSecretFile(`${dir}/qa-accounts-${run}.sql`, buildCreateSql(manifest, p => bcrypt.hashSync(p, 10)));
     console.log(`Wrote ${manifestPath} (passwords, 0600) and ${dir}/qa-accounts-${run}.sql (hashes only, 0600).`);
-  } else {
+  } else if (mode === 'cleanup') {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     writeSecretFile(`${dir}/qa-cleanup-${run}.sql`, buildCleanupSql(manifest, run));
     console.log(`Wrote ${dir}/qa-cleanup-${run}.sql (0600).`);
+  } else {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    writeSecretFile(`${dir}/qa-residue-${run}.sql`, buildResidueSql(manifest, run));
+    console.log(`Wrote ${dir}/qa-residue-${run}.sql (0600, read-only check).`);
   }
 }
 

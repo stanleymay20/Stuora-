@@ -134,4 +134,22 @@ The origin checks below ran in the real browser (Claude in Chrome). The request 
 
 **Rollback:** deploy `baseline/institution-email` (v4 content).
 
-**Tier 2 status:** all three functions are deployed and their origin behaviour is verified. The only open item is Codex's byte-level SHA-256 confirmation of delete-account v16 and institution-email v5 against `MANIFEST.tsv` `patched`. Tier 3 deferred; employer window closed.
+**Tier 2 status: closed (2026-12-13 ~10:39 UTC).** All three functions are deployed and their origin behaviour is verified.
+
+### Independent byte-level verification of delete-account v16 and institution-email v5 (Codex)
+
+| Check | delete-account v16 | institution-email v5 |
+|---|---|---|
+| Deployed files vs `MANIFEST.tsv` `patched` (approved commit `5b7bfbe`) | 4/4 SHA-256 exact | 4/4 SHA-256 exact |
+| Bundle hash, JWT verification, entrypoint, import map | correct | correct |
+| HTTP preflight, QA preview | 204, exact permitted-origin header | 204, exact permitted-origin header |
+| HTTP preflight, main staging | 204, exact permitted-origin header | 204, exact permitted-origin header |
+| HTTP preflight, unapproved preview | 403, no allow-origin header | 403, no allow-origin header |
+
+The checks Codex ran itself agree with Claude's browser and log evidence above. Rollback is not required. Codex also confirmed the state at verification time: 0 employer windows, 0 labelled QA accounts, 0 listings on staging.
+
+**Not yet exercised (by design):**
+- An actual account deletion: Phase 3, using a QA account.
+- Actual email delivery: needs SMTP configuration.
+
+**Tier 3** (group-file-intake, -download, -pdf-scan, -cleanup) remains deferred and untouched.

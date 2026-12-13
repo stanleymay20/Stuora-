@@ -13,7 +13,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "export:web": "expo export --platform web --output-dir dist --clear && node scripts/web-postexport.mjs dist",
-    "test:database": "node --test tests/database.test.mjs tests/database-gen3.test.mjs tests/database-gismate.test.mjs tests/staging-rollback.test.mjs tests/auth-owner-lifecycle.test.mjs tests/qa-accounts.test.mjs tests/qa-cleanup.test.mjs",
+    "test:database": "node --test tests/database.test.mjs tests/database-gen3.test.mjs tests/database-gismate.test.mjs tests/staging-rollback.test.mjs tests/auth-owner-lifecycle.test.mjs tests/qa-accounts.test.mjs tests/qa-cleanup.test.mjs tests/qa-residue.test.mjs",
     "test:web": "playwright test",
     "store:screenshots": "playwright test -c playwright.store.config.ts",
     "check:environment": "node scripts/check-environment.mjs",
