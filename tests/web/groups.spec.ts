@@ -128,18 +128,22 @@ test('a real saved group is discoverable, editable and discussed through its con
   await expect(page.getByText('You created this group.', { exact: true })).toBeVisible();
   // Owner-only moderation has a confirmation step, blocks rejoining until
   // restored, and does not silently re-enrol a previously removed student.
-  await expect(page.getByRole('button', { name: `Remove member ${memberId}` })).toBeVisible();
-  await page.getByRole('button', { name: `Remove member ${memberId}` }).click();
+  // Buttons are named after the visible "Student · <first 8 characters>", never the full
+  // account id, which a screen reader would otherwise spell out.
+  const who = `Student · ${memberId.slice(0, 8)}`;
+  await expect(page.getByRole('button', { name: memberId })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `Remove member ${who}` })).toBeVisible();
+  await page.getByRole('button', { name: `Remove member ${who}` }).click();
   await expect(page.getByText('Remove this student and block rejoining?')).toBeVisible();
   await page.getByRole('button', { name: 'Cancel member removal' }).click();
   await expect(page.getByText('Remove this student and block rejoining?')).toHaveCount(0);
-  await page.getByRole('button', { name: `Remove member ${memberId}` }).click();
-  await page.getByRole('button', { name: `Confirm remove member ${memberId}` }).click();
+  await page.getByRole('button', { name: `Remove member ${who}` }).click();
+  await page.getByRole('button', { name: `Confirm remove member ${who}` }).click();
   await expect(page.getByText('Student removed. They cannot rejoin unless you restore access.')).toBeVisible();
-  await expect(page.getByRole('button', { name: `Restore group access ${memberId}` })).toBeVisible();
-  await page.getByRole('button', { name: `Restore group access ${memberId}` }).click();
+  await expect(page.getByRole('button', { name: `Restore group access ${who}` })).toBeVisible();
+  await page.getByRole('button', { name: `Restore group access ${who}` }).click();
   await expect(page.getByText('Access restored. The student must choose to join again.')).toBeVisible();
-  await expect(page.getByRole('button', { name: `Restore group access ${memberId}` })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `Restore group access ${who}` })).toHaveCount(0);
   await page.getByLabel('Message to group').fill('Tuesday at six in the library');
   await page.getByRole('button', { name: 'Send group message' }).click();
   await expect.poll(() => sends).toBe(1);

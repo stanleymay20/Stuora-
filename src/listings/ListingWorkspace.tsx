@@ -12,6 +12,8 @@ import { pickPrepareAndUpload } from './listingPhotoUpload';
 import { features } from '../backend/features';
 import { AudienceChoice, StudentOnlyBadge, type Audience } from '../account/AudienceChoice';
 import { useStudentVerification } from '../account/verification';
+import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import type { MessageKey } from '../i18n/messages';
 
 type Row = Database['public']['Tables']['listings']['Row'];
 type Housing = Database['public']['Tables']['housing_details']['Row'];
@@ -25,9 +27,9 @@ type Draft = { title: string; description: string; city: string; price: string; 
 const PAGE_SIZE = 24;
 const blank = (): Draft => ({ title: '', description: '', city: '', price: '', housingType: 'room', furnished: false, bills: false, condition: 'good' });
 // Prices follow the device locale (590 € in German, €590 in English); whole euros drop the cents.
-export function formatPrice(cents: number | null, locale?: string): string {
+export function formatPrice(cents: number | null, locale?: string, freeLabel = 'Free'): string {
   const value = (cents ?? 0) / 100;
-  if (value === 0) return 'Free';
+  if (value === 0) return freeLabel;
   const whole = Number.isInteger(value);
   try {
     return new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR', minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(value);
@@ -35,23 +37,24 @@ export function formatPrice(cents: number | null, locale?: string): string {
     return `€${whole ? value.toFixed(0) : value.toFixed(2)}`;
   }
 }
-const money = (cents: number | null) => formatPrice(cents);
-const housingTypeLabels: Record<string, string> = { room: 'Room', wg: 'Flat share (WG)', shared_room: 'Shared room', studio: 'Studio', apartment: 'Apartment', sublet: 'Sublet', temporary: 'Temporary stay' };
-const conditionLabels: Record<string, string> = { new: 'New', like_new: 'Like new', good: 'Good', fair: 'Fair' };
-export const housingTypeLabel = (value: string) => housingTypeLabels[value] ?? value.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
-export const conditionLabel = (value: string) => conditionLabels[value] ?? value.replace(/_/g, ' ');
+type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
+const HOUSING_TYPES = ['room', 'wg', 'shared_room', 'studio', 'apartment', 'sublet', 'temporary'];
+const CONDITIONS = ['new', 'like_new', 'good', 'fair'];
+// Known values come from the catalogue; an unknown server value is shown readably as is.
+export const housingTypeLabel = (value: string, t: T) => HOUSING_TYPES.includes(value) ? t(`listing.housing.${value}` as MessageKey) : value.replace(/_/g, ' ').replace(/^./, c => c.toUpperCase());
+export const conditionLabel = (value: string, t: T) => CONDITIONS.includes(value) ? t(`listing.condition.${value}` as MessageKey) : value.replace(/_/g, ' ');
 // Students only need to see a status when a listing is no longer available.
-const statusLabel = (status: string) => status === 'active' ? '' : status === 'closed' ? 'No longer available' : status.replace(/_/g, ' ');
+const statusLabel = (status: string, t: T) => status === 'active' ? '' : status === 'closed' ? t('listing.unavailable') : status.replace(/_/g, ' ');
 
 function normalizeItem(raw: unknown): Item {
   const item = raw as Item;
   return { ...item, listing_media: [...(item.listing_media ?? [])].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)) };
 }
 // Photos load through short-lived signed URLs (student-only catalogue).
-function ListingImage({ path, label, style }: { path: string; label: string; style: object }) {
+function ListingImage({ path, label, loadingLabel, style }: { path: string; label: string; loadingLabel: string; style: object }) {
   const uri = useListingPhotoUrl(path);
   return uri ? <Image source={{ uri }} accessibilityLabel={label} style={style} resizeMode="cover" />
-    : <View accessibilityLabel={`${label} loading`} style={[style, s.photoLoading]} />;
+    : <View accessibilityLabel={loadingLabel} style={[style, s.photoLoading]} />;
 }
 type Variant = 'primary' | 'secondary' | 'quiet';
 function Button({ title, onPress, disabled = false, variant = 'primary' }: { title: string; onPress: () => void; disabled?: boolean; variant?: Variant }) {
@@ -64,21 +67,24 @@ function Toggle({ label, value, onChange }: { label: string; value: boolean; onC
   return <View style={s.row}><Text>{label}</Text><Switch accessibilityLabel={label} value={value} onValueChange={onChange} /></View>;
 }
 function Photo({ media, title, index, removable, disabled, onRemove }: { media: Media; title: string; index: number; removable?: boolean; disabled?: boolean; onRemove?: () => void }) {
+  const { t } = useLanguage();
   return <View style={s.photoWrap}>
-    <ListingImage path={media.object_path} label={`${title} photo ${index + 1}`} style={s.photo} />
-    {removable && onRemove ? <Pressable accessibilityRole="button" accessibilityLabel={`Remove photo ${index + 1}`} disabled={disabled} onPress={onRemove} style={[s.removePhoto, disabled && s.disabled]}><Text style={s.removePhotoText}>Remove</Text></Pressable> : null}
+    <ListingImage path={media.object_path} label={t('listing.photo', { title, n: index + 1 })} loadingLabel={t('listing.photoLoading', { title, n: index + 1 })} style={s.photo} />
+    {removable && onRemove ? <Pressable accessibilityRole="button" accessibilityLabel={t('listing.removePhotoLabel', { n: index + 1 })} disabled={disabled} onPress={onRemove} style={[s.removePhoto, disabled && s.disabled]}><Text style={s.removePhotoText}>{t('listing.removePhoto')}</Text></Pressable> : null}
   </View>;
 }
 
 export default function ListingWorkspace({ category, mode = 'browse', search: searchInput = '', preferredCity = '', preview = false, onAccount, onMessage, onCreate, onClearSearch }: { category: 'Housing' | 'Marketplace'; mode?: 'browse' | 'create'; search?: string; preferredCity?: string; preview?: boolean; onAccount: () => void; onMessage?: (conversationId: string) => void; onCreate?: () => void; onClearSearch?: () => void }) {
   const { session, profile, profileLoading, initializing, error: profileError } = useAuth();
+  const { t, language } = useLanguage();
+  const money = (cents: number | null) => formatPrice(cents, localeTag(language), t('listing.free'));
   const { width } = useWindowDimensions();
   const compactWideEmpty = preview && width >= 760;
   const kind: Kind = category === 'Housing' ? 'housing' : 'marketplace';
   const userId = session?.user.id;
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<MessageKey | ''>('');
   const [own, setOwn] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
   const [savedState, setSavedState] = useState<'idle' | 'loading' | 'saved' | 'unsaved' | 'error'>('idle');
@@ -113,10 +119,11 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     }
   }, [mode, editing, draft.city, preferredCity, profile?.city]);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
+  // Message keys, or a photo service's own text ({ text }), translated at render.
+  const [notice, setNotice] = useState<MessageKey | ''>('');
   const [closeAction, setCloseAction] = useState<'archive' | 'fulfil' | null>(null);
-  const fulfilLabel = kind === 'housing' ? 'Mark room as taken' : 'Mark as sold';
-  const [actionError, setActionError] = useState('');
+  const fulfilLabel = t(kind === 'housing' ? 'listing.markTaken' : 'listing.markSold');
+  const [actionError, setActionError] = useState<MessageKey | { text: string } | ''>('');
 
   useEffect(() => {
     // Never carry another account's saved-only filter across identity changes.
@@ -161,9 +168,9 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       setSavedRevision(v => v + 1);
       if (wasSaved && savedOnly) setSelected(null);
       setRevision(v => v + 1);
-      setNotice(wasSaved ? 'Listing removed from saved items.' : 'Listing saved to your account.');
+      setNotice(wasSaved ? 'listing.unsaved' : 'listing.saved');
     } catch {
-      setActionError('Could not update saved listings. Nothing was changed locally. Please retry.');
+      setActionError('listing.saveToggleFailed');
       setSavedRevision(v => v + 1);
     } finally { setBusy(false); }
   }
@@ -177,7 +184,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     const ac = new AbortController();
     setLoading(true); setError(''); setItems([]);
     const timeout = setTimeout(() => {
-      setError('Could not load listings. Check your connection and retry.');
+      setError('listing.loadFailed');
       setLoading(false);
       ac.abort();
     }, 15000);
@@ -208,7 +215,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     if (priceQuery.trim()) query = query.lte(field('price_cents'), Math.round(Number(priceQuery) * 100));
     void Promise.resolve(query).then((result: any) => {
       if (ac.signal.aborted) return;
-      if (result.error) setError('Could not load listings. Check your connection and retry.');
+      if (result.error) setError('listing.loadFailed');
       else {
         const rows = (result.data ?? []).map((raw: any) => normalizeItem(embedded ? raw.listings : raw));
         setItems(rows.slice(0, pages * PAGE_SIZE));
@@ -216,7 +223,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       }
       setLoading(false);
     }).catch(() => {
-      if (!ac.signal.aborted) { setError('Could not load listings. Check your connection and retry.'); setLoading(false); }
+      if (!ac.signal.aborted) { setError('listing.loadFailed'); setLoading(false); }
     }).finally(() => clearTimeout(timeout));
     return () => { clearTimeout(timeout); ac.abort(); };
   }, [kind, userId, own, savedOnly, revision, pages, search, cityQuery, priceQuery, mode]);
@@ -241,10 +248,10 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
 
   async function save() {
     setActionError(''); setNotice('');
-    if (draft.title.trim().length < 3 || draft.title.trim().length > 140) return setActionError('Title must be between 3 and 140 characters.');
-    if (draft.city.trim().length < 2 || draft.city.trim().length > 120) return setActionError('City must be between 2 and 120 characters.');
-    if (draft.description.trim().length > 4000) return setActionError('Description must be at most 4000 characters.');
-    if (!/^\d{1,7}(\.\d{1,2})?$/.test(draft.price.trim())) return setActionError('Enter a EUR price from 0 to 9999999.99, with up to two decimal places.');
+    if (draft.title.trim().length < 3 || draft.title.trim().length > 140) return setActionError('listing.titleLength');
+    if (draft.city.trim().length < 2 || draft.city.trim().length > 120) return setActionError('listing.cityLength');
+    if (draft.description.trim().length > 4000) return setActionError('listing.descriptionLength');
+    if (!/^\d{1,7}(\.\d{1,2})?$/.test(draft.price.trim())) return setActionError('listing.priceFormat');
     const cents = Math.round(Number(draft.price.trim()) * 100);
     setBusy(true);
     try {
@@ -258,13 +265,13 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       try {
         const item = await fetchItem(savedId);
         replaceItem(item);
-        setNotice(features.listingPhotos ? 'Listing saved. You can add up to 6 photos below.' : 'Listing saved. Photo uploads are temporarily paused while GISMATE completes secure processing.');
+        setNotice(features.listingPhotos ? 'listing.savedWithPhotos' : 'listing.savedPhotosPaused');
       } catch {
         setSelected(null);
-        setNotice('Listing saved. Refresh My listings to manage this listing.');
+        setNotice('listing.savedRefresh');
       }
     } catch {
-      setActionError('Could not save. Your input is preserved. Check your connection and account, then retry.');
+      setActionError('listing.saveFailed');
     } finally { setBusy(false); }
   }
 
@@ -279,9 +286,10 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       if (!photo) return;
       const updated = { ...selected, listing_media: [...selected.listing_media, photo].sort((a, b) => a.sort_order - b.sort_order) };
       replaceItem(updated);
-      setNotice('Photo added. GISMATE removed its location and camera details before publishing it.');
+      setNotice('listing.photoAdded');
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : 'The photo could not be added. Try again.');
+      // The photo pipeline's messages are still English (photos are switched off; see the status doc).
+      setActionError(err instanceof Error ? { text: err.message } : 'listing.photoFailed');
     } finally { setBusy(false); }
   }
 
@@ -294,10 +302,10 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       const { error: storageIssue } = await supabase.storage.from('listing-media').remove([media.object_path]);
       const updated = { ...selected, listing_media: selected.listing_media.filter(item => item.id !== media.id) };
       replaceItem(updated);
-      if (storageIssue) setNotice('Photo removed from the listing. Storage cleanup needs a later retry.');
-      else setNotice('Photo removed.');
+      if (storageIssue) setNotice('listing.photoRemovedLater');
+      else setNotice('listing.photoRemoved');
     } catch {
-      setActionError('Could not remove the photo. Refresh and retry.');
+      setActionError('listing.photoRemoveFailed');
     } finally { setBusy(false); }
   }
 
@@ -307,8 +315,8 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     try {
       const { error: issue } = await supabase.from('listings').update({ status: 'closed' }).eq('id', selected.id).eq('owner_id', userId).eq('status', 'active').select('id').single();
       if (issue) throw issue;
-      setSelected(null); setCloseAction(null); setNotice(closeAction === 'archive' ? 'Listing archived. It is no longer publicly discoverable.' : `${kind === 'housing' ? 'Room marked as taken.' : 'Item marked as sold.'} The listing is closed and no longer publicly discoverable. New messages are disabled.`); setRevision(v => v + 1);
-    } catch { setActionError('Could not close the listing. Refresh to check its status, then retry.'); }
+      setSelected(null); setCloseAction(null); setNotice(closeAction === 'archive' ? 'listing.archived' : kind === 'housing' ? 'listing.closedRoom' : 'listing.closedSold'); setRevision(v => v + 1);
+    } catch { setActionError('listing.closeFailed'); }
     finally { setBusy(false); }
   }
 
@@ -323,10 +331,10 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       if (issue || typeof conversationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(conversationId)) {
         throw issue ?? new Error('Conversation reference missing');
       }
-      setNotice('Conversation ready. Opening Messages…');
+      setNotice('listing.conversationReady');
       onMessage?.(conversationId);
     } catch {
-      setActionError('Could not start a secure conversation. Check that the listing is still active, then retry.');
+      setActionError('listing.conversationFailed');
     } finally { setBusy(false); }
   }
 
@@ -344,58 +352,58 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     return () => subscription.remove();
   }, [selected, editing, busy]);
   return <View style={s.workspace}>
-    {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
-    {actionError ? <Text accessibilityRole="alert" style={s.error}>{actionError}</Text> : null}
+    {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{t(notice)}</Text> : null}
+    {actionError ? <Text accessibilityRole="alert" style={s.error}>{typeof actionError === 'object' ? actionError.text : t(actionError)}</Text> : null}
 
-    {form ? initializing || profileLoading ? <ActivityIndicator accessibilityLabel="Loading account" /> : !session || !profile || profileError ? <View style={s.card}><Text style={s.text}>Sign in and complete your profile to publish a listing.</Text><Button title="Open account" onPress={onAccount} /></View> : <View style={s.card}>
-      <Text style={s.title}>{editing ? 'Edit listing' : `Publish ${category.toLowerCase()} listing`}</Text>
-      <Text style={s.hint}>{features.listingPhotos ? 'Save the listing first, then add up to 6 photos. ' : `Photos are switched off for now, so describe the ${kind === 'housing' ? 'room' : 'item'} in words. `}Leave out your address, ID documents and other personal details.</Text>
-      <Field label="Listing title" value={draft.title} onChange={v => change('title', v)} />
-      <Field label="Listing description" value={draft.description} onChange={v => change('description', v)} multiline />
-      <Field label="Listing city" value={draft.city} onChange={v => change('city', v)} />
-      <Field label={kind === 'housing' ? 'Monthly rent (EUR)' : 'Price (EUR)'} value={draft.price} onChange={v => change('price', v)} />
-      <Text style={s.label}>{kind === 'housing' ? 'Housing type' : 'Item condition'}</Text>
-      <View style={s.wrap}>{(kind === 'housing' ? ['room', 'wg', 'studio', 'apartment', 'sublet', 'temporary'] : ['new', 'like_new', 'good', 'fair']).map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={value} accessibilityState={{ selected: value === (kind === 'housing' ? draft.housingType : draft.condition) }} onPress={() => kind === 'housing' ? change('housingType', value) : change('condition', value as Condition)} style={[s.choice, value === (kind === 'housing' ? draft.housingType : draft.condition) && s.chosen]}><Text style={[s.choiceText, value === (kind === 'housing' ? draft.housingType : draft.condition) && s.chosenText]}>{kind === 'housing' ? housingTypeLabel(value) : conditionLabel(value)}</Text></Pressable>)}</View>
-      {kind === 'housing' ? <><Toggle label="Furnished" value={draft.furnished} onChange={v => change('furnished', v)} /><Toggle label="Bills included" value={draft.bills} onChange={v => change('bills', v)} /></> : <Text style={s.hint}>One item · pickup only.</Text>}
+    {form ? initializing || profileLoading ? <ActivityIndicator accessibilityLabel={t('listing.loadingAccount')} /> : !session || !profile || profileError ? <View style={s.card}><Text style={s.text}>{t('listing.signInToPublish')}</Text><Button title={t('listing.openAccount')} onPress={onAccount} /></View> : <View style={s.card}>
+      <Text style={s.title}>{t(editing ? 'listing.edit' : kind === 'housing' ? 'listing.publishHousing' : 'listing.publishMarketplace')}</Text>
+      <Text style={s.hint}>{t(features.listingPhotos ? 'listing.hintPhotos' : kind === 'housing' ? 'listing.hintNoPhotosRoom' : 'listing.hintNoPhotosItem')} {t('listing.hintPrivacy')}</Text>
+      <Field label={t('listing.fieldTitle')} value={draft.title} onChange={v => change('title', v)} />
+      <Field label={t('listing.fieldDescription')} value={draft.description} onChange={v => change('description', v)} multiline />
+      <Field label={t('listing.fieldCity')} value={draft.city} onChange={v => change('city', v)} />
+      <Field label={t(kind === 'housing' ? 'listing.fieldRent' : 'listing.fieldPrice')} value={draft.price} onChange={v => change('price', v)} />
+      <Text style={s.label}>{t(kind === 'housing' ? 'listing.housingType' : 'listing.itemCondition')}</Text>
+      <View style={s.wrap}>{(kind === 'housing' ? ['room', 'wg', 'studio', 'apartment', 'sublet', 'temporary'] : ['new', 'like_new', 'good', 'fair']).map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={kind === 'housing' ? housingTypeLabel(value, t) : conditionLabel(value, t)} accessibilityState={{ selected: value === (kind === 'housing' ? draft.housingType : draft.condition) }} onPress={() => kind === 'housing' ? change('housingType', value) : change('condition', value as Condition)} style={[s.choice, value === (kind === 'housing' ? draft.housingType : draft.condition) && s.chosen]}><Text style={[s.choiceText, value === (kind === 'housing' ? draft.housingType : draft.condition) && s.chosenText]}>{kind === 'housing' ? housingTypeLabel(value, t) : conditionLabel(value, t)}</Text></Pressable>)}</View>
+      {kind === 'housing' ? <><Toggle label={t('listing.furnished')} value={draft.furnished} onChange={v => change('furnished', v)} /><Toggle label={t('listing.billsIncluded')} value={draft.bills} onChange={v => change('bills', v)} /></> : <Text style={s.hint}>{t('listing.oneItem')}</Text>}
       {!editing ? <AudienceChoice value={audience} onChange={setAudience} disabled={busy} verifiedStudent={verifiedStudent} /> : null}
-      <Button title={busy ? 'Saving listing…' : editing ? 'Save listing changes' : 'Publish listing'} onPress={() => void save()} disabled={busy} />
-      {editing ? <Button variant="secondary" title="Cancel editing" onPress={() => { setEditing(false); setActionError(''); }} disabled={busy} /> : null}
+      <Button title={t(busy ? 'listing.saving' : editing ? 'listing.saveChanges' : 'listing.publish')} onPress={() => void save()} disabled={busy} />
+      {editing ? <Button variant="secondary" title={t('listing.cancelEdit')} onPress={() => { setEditing(false); setActionError(''); }} disabled={busy} /> : null}
     </View> : selected ? <View style={s.card}>
-      <Pressable accessibilityRole="button" accessibilityLabel={mode === 'create' ? 'Create another listing' : 'Back to listings'} disabled={busy} onPress={closeDetail} style={({ pressed }) => [s.backRow, pressed && s.pressed]}>
-        <Icon name="back" size={20} color="#5B34E6" /><Text style={s.backText}>{mode === 'create' ? 'Create another listing' : 'All listings'}</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={t(mode === 'create' ? 'listing.createAnother' : 'listing.backToListings')} disabled={busy} onPress={closeDetail} style={({ pressed }) => [s.backRow, pressed && s.pressed]}>
+        <Icon name="back" size={20} color="#5B34E6" /><Text style={s.backText}>{t(mode === 'create' ? 'listing.createAnother' : 'listing.allListings')}</Text>
       </Pressable>
       <Text style={s.title}>{selected.title}</Text>
       <StudentOnlyBadge audience={(selected as { audience?: string }).audience} />
       <View style={s.photoGrid}>{selected.listing_media.map((media, index) => <Photo key={media.id} media={media} title={selected.title} index={index} removable={selected.owner_id === userId} disabled={busy} onRemove={() => void removePhoto(media)} />)}</View>
-      <Text style={s.price}>{money(selected.price_cents)}{kind === 'housing' && selected.price_cents ? ' / month' : ''}</Text>
-      <View style={s.listingMeta}><Icon name="location" size={16} color="#555C72" /><Text style={s.metaText}>{selected.city}{statusLabel(selected.status) ? ` · ${statusLabel(selected.status)}` : ''}</Text></View>
-      {selected.housing_details ? <Text style={s.facts}>{housingTypeLabel(selected.housing_details.housing_type)} · {selected.housing_details.furnished ? 'Furnished' : 'Unfurnished'} · {selected.housing_details.bills_included ? 'Bills included' : 'Bills extra'}</Text> : null}
-      {selected.marketplace_details ? <Text style={s.facts}>Condition: {conditionLabel(selected.marketplace_details.item_condition)} · Pickup only</Text> : null}
-      <Text style={s.text}>{selected.description || 'No description provided.'}</Text>
+      <Text style={s.price}>{money(selected.price_cents)}{kind === 'housing' && selected.price_cents ? t('listing.perMonth') : ''}</Text>
+      <View style={s.listingMeta}><Icon name="location" size={16} color="#555C72" /><Text style={s.metaText}>{selected.city}{statusLabel(selected.status, t) ? ` · ${statusLabel(selected.status, t)}` : ''}</Text></View>
+      {selected.housing_details ? <Text style={s.facts}>{housingTypeLabel(selected.housing_details.housing_type, t)} · {t(selected.housing_details.furnished ? 'listing.furnished' : 'listing.unfurnished')} · {t(selected.housing_details.bills_included ? 'listing.billsIncluded' : 'listing.billsExtra')}</Text> : null}
+      {selected.marketplace_details ? <Text style={s.facts}>{t('listing.condition', { condition: conditionLabel(selected.marketplace_details.item_condition, t) })}</Text> : null}
+      <Text style={s.text}>{selected.description || t('listing.noDescription')}</Text>
       {selected.owner_id === userId && selected.status === 'active' ? (features.listingPhotos
         ? (selected.listing_media.length < 6
-          ? <Pressable accessibilityRole="button" accessibilityLabel="Add photo" disabled={busy} onPress={() => void addPhoto()} style={[s.removePhoto, busy && s.disabled]}><Text style={s.removePhotoText}>{busy ? 'Processing photo…' : 'Add photo'}</Text></Pressable>
-          : <Text style={s.hint}>This listing has the maximum of 6 photos.</Text>)
-        : <Text style={s.hint}>Photo uploads are temporarily paused while GISMATE completes secure processing.</Text>) : null}
+          ? <Pressable accessibilityRole="button" accessibilityLabel={t('listing.addPhoto')} disabled={busy} onPress={() => void addPhoto()} style={[s.removePhoto, busy && s.disabled]}><Text style={s.removePhotoText}>{t(busy ? 'listing.processingPhoto' : 'listing.addPhoto')}</Text></Pressable>
+          : <Text style={s.hint}>{t('listing.maxPhotos')}</Text>)
+        : <Text style={s.hint}>{t('listing.photosPaused')}</Text>) : null}
       {selected.owner_id !== userId && selected.status === 'active' ? <>
-        <Button title={session && profile && !profileError ? 'Message owner' : 'Sign in to message owner'} onPress={() => void messageOwner()} disabled={busy} />
+        <Button title={t(session && profile && !profileError ? 'listing.messageOwner' : 'listing.signInToMessage')} onPress={() => void messageOwner()} disabled={busy} />
         {!session || !profile || profileError
-          ? <Button variant="secondary" title="Sign in to save listing" onPress={onAccount} />
+          ? <Button variant="secondary" title={t('listing.signInToSave')} onPress={onAccount} />
           : savedState === 'error'
-            ? <><Text accessibilityRole="alert" style={s.error}>Could not check saved status.</Text><Button variant="secondary" title="Retry saved status" onPress={() => setSavedRevision(v => v + 1)} /></>
-            : <Button variant="secondary" title={savedState === 'saved' ? 'Remove from saved' : savedState === 'loading' ? 'Checking saved status…' : 'Save listing'}
+            ? <><Text accessibilityRole="alert" style={s.error}>{t('listing.savedCheckFailed')}</Text><Button variant="secondary" title={t('listing.retrySaved')} onPress={() => setSavedRevision(v => v + 1)} /></>
+            : <Button variant="secondary" title={t(savedState === 'saved' ? 'listing.removeSaved' : savedState === 'loading' ? 'listing.checkingSaved' : 'listing.save')}
                 onPress={() => void toggleSaved()} disabled={busy || savedState === 'loading' || savedState === 'idle'} />}
-        {session && profile && !profileError ? <ReportButton kind="listing" targetId={selected.id} label="Report listing" /> : null}
+        {session && profile && !profileError ? <ReportButton kind="listing" targetId={selected.id} /> : null}
       </> : null}
       {selected.owner_id === userId && selected.status === 'active' ? <>
-        <Button variant="secondary" title="Edit listing" onPress={() => edit(selected)} disabled={busy} />
+        <Button variant="secondary" title={t('listing.edit')} onPress={() => edit(selected)} disabled={busy} />
         {closeAction ? <>
-          <Text>{closeAction === 'archive' ? 'Archive this listing?' : kind === 'housing' ? 'Has this room been taken?' : 'Has this item been sold?'} It will disappear from public discovery and stop accepting new messages. Earlier messages remain readable.</Text>
-          <Button title={closeAction === 'archive' ? 'Confirm archive' : kind === 'housing' ? 'Confirm room taken' : 'Confirm sold'} onPress={() => void closeListing()} disabled={busy} />
-          <Button variant="secondary" title="Keep listing" onPress={() => { setCloseAction(null); setActionError(''); }} disabled={busy} />
+          <Text>{t(closeAction === 'archive' ? 'listing.archiveQ' : kind === 'housing' ? 'listing.takenQ' : 'listing.soldQ')} {t('listing.closeWarning')}</Text>
+          <Button title={t(closeAction === 'archive' ? 'listing.confirmArchive' : kind === 'housing' ? 'listing.confirmTaken' : 'listing.confirmSold')} onPress={() => void closeListing()} disabled={busy} />
+          <Button variant="secondary" title={t('listing.keep')} onPress={() => { setCloseAction(null); setActionError(''); }} disabled={busy} />
         </> : <>
           <Button variant="secondary" title={fulfilLabel} onPress={() => setCloseAction('fulfil')} disabled={busy} />
-          <Button variant="quiet" title="Archive listing" onPress={() => setCloseAction('archive')} disabled={busy} />
+          <Button variant="quiet" title={t('listing.archive')} onPress={() => setCloseAction('archive')} disabled={busy} />
         </>}
       </> : null}
     </View> : <>
@@ -404,84 +412,81 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
           <View style={s.toolbarRow}>
           {session ? (
             <View style={[s.segment, s.segmentGrow]}>
-              {([['all', 'All', 'Browse public listings'], ['own', 'Mine', 'My listings'], ['saved', 'Saved', 'Saved listings']] as const).map(([value, label, a11y]) => {
+              {([['all', 'listing.segAll', 'listing.segAllLabel'], ['own', 'listing.segMine', 'listing.segMineLabel'], ['saved', 'listing.segSaved', 'listing.segSavedLabel']] as const).map(([value, labelKey, a11yKey]) => {
                 const active = value === 'own' ? own : value === 'saved' ? savedOnly : !own && !savedOnly;
-                return <Pressable key={value} accessibilityRole="button" accessibilityLabel={a11y} accessibilityState={{ selected: active }}
+                return <Pressable key={value} accessibilityRole="button" accessibilityLabel={t(a11yKey)} accessibilityState={{ selected: active }}
                   onPress={() => { setOwn(value === 'own'); setSavedOnly(value === 'saved'); }}
                   style={({ pressed }) => [s.segmentItem, active && s.segmentItemActive, pressed && s.pressed]}>
-                  <Text style={[s.segmentText, active && s.segmentTextActive]}>{label}</Text>
+                  <Text style={[s.segmentText, active && s.segmentTextActive]}>{t(labelKey)}</Text>
                 </Pressable>;
               })}
             </View>
           ) : null}
           {narrow ? (
-            <Pressable accessibilityRole="button" accessibilityLabel={filtersOpen ? 'Hide filters' : 'Show filters'} accessibilityState={{ expanded: filtersOpen }}
+            <Pressable accessibilityRole="button" accessibilityLabel={t(filtersOpen ? 'listing.hideFilters' : 'listing.showFilters')} accessibilityState={{ expanded: filtersOpen }}
               onPress={() => setFiltersOpen(v => !v)} style={({ pressed }) => [s.filterToggle, pressed && s.pressed]}>
               <Icon name="filter" size={18} color="#5B34E6" />
-              <Text style={s.filterToggleText}>Filters{activeFilterCount ? ` (${activeFilterCount})` : ''}</Text>
+              <Text style={s.filterToggleText}>{t('listing.filters')}{activeFilterCount ? ` (${activeFilterCount})` : ''}</Text>
             </Pressable>
           ) : null}
           </View>
           {!narrow || filtersOpen ? <>
             <View style={s.filterFields}>
               <View style={s.filterField}>
-                <Text style={s.filterLabel}>City</Text>
-                <TextInput accessibilityLabel="Filter listings by city" value={cityFilter} onChangeText={setCityFilter} placeholder="All cities" placeholderTextColor="#646B80" style={s.filterInput} />
+                <Text style={s.filterLabel}>{t('listing.city')}</Text>
+                <TextInput accessibilityLabel={t('listing.cityFilterLabel')} value={cityFilter} onChangeText={setCityFilter} placeholder={t('listing.allCities')} placeholderTextColor="#646B80" style={s.filterInput} />
               </View>
               <View style={s.filterField}>
-                <Text style={s.filterLabel}>Maximum {kind === 'housing' ? 'monthly rent' : 'price'} (EUR)</Text>
-                <TextInput accessibilityLabel="Maximum listing price (EUR)" inputMode="decimal" value={maxPrice} onChangeText={value => { if (/^\d{0,7}(\.\d{0,2})?$/.test(value)) setMaxPrice(value); }} placeholder="No maximum" placeholderTextColor="#646B80" style={s.filterInput} />
+                <Text style={s.filterLabel}>{t(kind === 'housing' ? 'listing.maxRent' : 'listing.maxPrice')}</Text>
+                <TextInput accessibilityLabel={t('listing.maxPriceLabel')} inputMode="decimal" value={maxPrice} onChangeText={value => { if (/^\d{0,7}(\.\d{0,2})?$/.test(value)) setMaxPrice(value); }} placeholder={t('listing.noMax')} placeholderTextColor="#646B80" style={s.filterInput} />
               </View>
             </View>
             <View style={s.filterActions}>
-              {kind === 'marketplace' && <Button variant="secondary" title={maxPrice === '0' ? 'Remove free items filter' : 'Show free items'}
+              {kind === 'marketplace' && <Button variant="secondary" title={t(maxPrice === '0' ? 'listing.removeFree' : 'listing.showFree')}
                 onPress={() => setMaxPrice(maxPrice === '0' ? '' : '0')} />}
-              {hasListingFilters ? <Button variant="quiet" title="Clear listing filters" onPress={() => { setCityFilter(''); setMaxPrice(''); }} /> : null}
+              {hasListingFilters ? <Button variant="quiet" title={t('listing.clearFilters')} onPress={() => { setCityFilter(''); setMaxPrice(''); }} /> : null}
             </View>
           </> : null}
         </View>
       ) : null}
       <View style={s.resultsHeading}>
-        <Text style={s.resultsTitle}>{savedOnly ? 'Saved listings' : own ? 'My listings' : 'Available listings'}</Text>
+        <Text style={s.resultsTitle}>{t(savedOnly ? 'listing.headingSaved' : own ? 'listing.headingMine' : 'listing.headingAvailable')}</Text>
         <View style={s.resultsRight}>
-          {!loading && !error ? <Text style={s.resultsCaption}>{items.length} shown{more ? ' · More available' : ''}</Text> : null}
-          {!preview ? <Pressable accessibilityRole="button" accessibilityLabel="Refresh listings" disabled={loading} onPress={() => setRevision(v => v + 1)} style={({ pressed }) => [s.refresh, loading && s.disabled, pressed && s.pressed]}><Text style={s.refreshText}>Refresh</Text></Pressable> : null}
+          {!loading && !error ? <Text style={s.resultsCaption}>{t('listing.shown', { n: items.length })}{more ? t('listing.more') : ''}</Text> : null}
+          {!preview ? <Pressable accessibilityRole="button" accessibilityLabel={t('listing.refreshLabel')} disabled={loading} onPress={() => setRevision(v => v + 1)} style={({ pressed }) => [s.refresh, loading && s.disabled, pressed && s.pressed]}><Text style={s.refreshText}>{t('listing.refresh')}</Text></Pressable> : null}
         </View>
       </View>
-      {loading ? <ActivityIndicator accessibilityLabel="Loading listings" /> : error ? <View><Text accessibilityRole="alert" style={s.error}>{error}</Text><Button variant="secondary" title="Retry listings" onPress={() => setRevision(v => v + 1)} /></View> : <>
+      {loading ? <ActivityIndicator accessibilityLabel={t('listing.loading')} /> : error ? <View><Text accessibilityRole="alert" style={s.error}>{t(error as MessageKey)}</Text><Button variant="secondary" title={t('listing.retry')} onPress={() => setRevision(v => v + 1)} /></View> : <>
         {!items.length ? <View style={[s.emptyListings, preview && s.emptyPreview, compactWideEmpty && s.emptyPreviewWide]}>
-          <EditorialImage kind={search.trim() ? 'EmptySearch' : category === 'Housing' ? 'EmptyHousing' : 'Marketplace'} style={[s.emptyArt, compactWideEmpty && s.emptyArtWide]} cover={false} label="GISMATE decorative illustration for an empty category; not a real listing" />
+          <EditorialImage kind={search.trim() ? 'EmptySearch' : category === 'Housing' ? 'EmptyHousing' : 'Marketplace'} style={[s.emptyArt, compactWideEmpty && s.emptyArtWide]} cover={false} label={t('listing.emptyImage')} />
           <View style={[s.emptyCopy, compactWideEmpty && s.emptyCopyWide]}>
-            <Text style={[s.emptyTitle, compactWideEmpty && s.emptyTitleWide]}>No {category.toLowerCase()} listings found.</Text>
-            <Text style={[s.emptyCaption, compactWideEmpty && s.emptyCaptionWide]}>{search.trim()
-              ? 'No listing titles match that search. Try a different term or clear the search.'
-              : savedOnly ? (hasListingFilters
-                ? 'No saved active listings match these filters. Clear or adjust the city and price.'
-                : 'No saved active listings in this category. Save an available listing to find it here later.')
-              : hasListingFilters ? 'No real listings match these filters. Clear the filters or adjust the city and maximum price.'
-              : own ? 'You have not posted a listing in this category yet.'
-              : 'Be among the first students to share a real listing. Only published community listings appear here.'}</Text>
-            {search.trim() && onClearSearch ? <Button variant="secondary" title="Clear search" onPress={onClearSearch} /> : !search.trim() && onCreate ? <Button title={`Post ${category.toLowerCase()} listing`} onPress={onCreate} /> : null}
+            <Text style={[s.emptyTitle, compactWideEmpty && s.emptyTitleWide]}>{t(kind === 'housing' ? 'listing.emptyHousing' : 'listing.emptyMarketplace')}</Text>
+            <Text style={[s.emptyCaption, compactWideEmpty && s.emptyCaptionWide]}>{t(search.trim() ? 'listing.emptySearch'
+              : savedOnly ? (hasListingFilters ? 'listing.emptySavedFiltered' : 'listing.emptySaved')
+              : hasListingFilters ? 'listing.emptyFiltered'
+              : own ? 'listing.emptyMine'
+              : 'listing.emptyAll')}</Text>
+            {search.trim() && onClearSearch ? <Button variant="secondary" title={t('listing.clearSearch')} onPress={onClearSearch} /> : !search.trim() && onCreate ? <Button title={t(kind === 'housing' ? 'listing.postHousing' : 'listing.postMarketplace')} onPress={onCreate} /> : null}
           </View>
         </View> : null}
         <View style={s.grid}>{(preview ? items.slice(0, 4) : items).map(item => {
           const cover = item.listing_media[0];
-          const facts = item.housing_details ? housingTypeLabel(item.housing_details.housing_type) : item.marketplace_details ? conditionLabel(item.marketplace_details.item_condition) : '';
+          const facts = item.housing_details ? housingTypeLabel(item.housing_details.housing_type, t) : item.marketplace_details ? conditionLabel(item.marketplace_details.item_condition, t) : '';
           // No photo: a compact text card instead of a large empty placeholder.
-          return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={`View ${item.title}`} onPress={() => { setSelected(item); setNotice(''); setActionError(''); }} style={({ pressed }) => [s.listing, !cover && s.listingTextOnly, pressed && s.pressed]}>
-            {cover ? <View style={s.coverWrap}><ListingImage path={cover.object_path} label={`${item.title} cover photo`} style={s.cardImage} /></View> : null}
+          return <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={t('listing.view', { title: item.title })} onPress={() => { setSelected(item); setNotice(''); setActionError(''); }} style={({ pressed }) => [s.listing, !cover && s.listingTextOnly, pressed && s.pressed]}>
+            {cover ? <View style={s.coverWrap}><ListingImage path={cover.object_path} label={t('listing.cover', { title: item.title })} loadingLabel={t('listing.coverLoading', { title: item.title })} style={s.cardImage} /></View> : null}
             <View style={[s.listingDetails, !cover && s.listingDetailsRow]}>
               {!cover ? <View style={s.cardIcon}><Icon name={kind === 'housing' ? 'housing' : 'marketplace'} size={24} color="#5B34E6" /></View> : null}
               <View style={s.listingCopy}>
                 <Text style={s.cardTitle} numberOfLines={2}>{item.title}</Text>
                 <StudentOnlyBadge audience={(item as { audience?: string }).audience} />
-                <Text style={s.price}>{money(item.price_cents)}{kind === 'housing' && item.price_cents ? ' / month' : ''}</Text>
-                <View style={s.listingMeta}><Icon name="location" size={15} color="#555C72" /><Text style={s.metaText} numberOfLines={1}>{[item.city, facts, statusLabel(item.status)].filter(Boolean).join(' · ')}</Text></View>
+                <Text style={s.price}>{money(item.price_cents)}{kind === 'housing' && item.price_cents ? t('listing.perMonth') : ''}</Text>
+                <View style={s.listingMeta}><Icon name="location" size={15} color="#555C72" /><Text style={s.metaText} numberOfLines={1}>{[item.city, facts, statusLabel(item.status, t)].filter(Boolean).join(' · ')}</Text></View>
               </View>
             </View>
           </Pressable>;
         })}</View>
-        {more && !preview ? <Button variant="secondary" title="Load more listings" onPress={() => setPages(v => v + 1)} /> : null}
+        {more && !preview ? <Button variant="secondary" title={t('listing.loadMore')} onPress={() => setPages(v => v + 1)} /> : null}
       </>}
     </>}
   </View>;

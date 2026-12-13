@@ -38,6 +38,43 @@ The heuristic count finds about **322** visible strings still hard-coded in 24 f
 3. **Profile-stored language** (follows the user across devices) requires a database migration, which is not approved. The choice is stored on the device for now.
 4. **Merges:** PR #69 sits on #68 and #67 and is not merged; none is approved.
 
+## Update 2026-12-13 (Round 1, branch `review/claude-i18n-core-20261213`, stacked on PR #71)
+
+**Translated:**
+- Listings: housing and marketplace browsing, filters, empty, error and loading states, detail, saving, the create/edit form and validation, closing, photo labels.
+- Messages: list, conversation, block, closed and left states, composer, errors.
+- Groups: list, filters, topics, the create/edit form, detail, discussion, member moderation, shared-file texts produced by the screen itself.
+- The report dialog and the audience choice.
+- Dates, times and prices follow the app language rather than the browser.
+
+**Rules kept:**
+- Group topics are still stored as the server's English values (`Study`, `University`, …); only their display is translated.
+- Listings, messages, group names and posts keep their author's language.
+
+**Accessibility fixes found while doing this:**
+1. Listing chips were named with raw values (a screen reader said "like_new" while the screen showed "Like new"). They are now named as shown.
+2. Group moderation and file buttons put full account and message UUIDs into accessible names. They now name the visible "Student · 1234abcd", or the author as shown.
+3. Report buttons were named "Report listing this listing". Full-size buttons now use their visible text; compact ones say "Report" and are named "Report this message" (WCAG 2.5.3).
+4. Contrast: the conversation date on the selected thread was `#646B80` on `#EEE9FF`, 4.48:1 (WCAG 1.4.3 needs 4.5:1). It is now `#555C72`, 5.61:1. This also applied in English; the English scans never opened a thread on desktop.
+
+**Tests (mocked backend; local Chrome, desktop and mobile viewports):**
+- `tests/web/i18n-core.spec.ts`: 32/32, passed twice in a row.
+- Covered: German error, retry, empty and loading states for listings, messages and groups; German validation (listing and group forms) and a language switch on screen; German price (620 € / Monat), date (11.10.2026) and 24-hour time; German report reasons; topics translated while values stay unchanged; accessible names equal the visible labels.
+- axe WCAG 2.2 AA in German on: listing list, listing detail, report dialog, create form, conversation list and conversation, group list and group detail, group form.
+- 320px reflow in both languages (housing, create-housing, messages, groups): no horizontal scrolling.
+- A guard fails any test that shows a raw message key.
+- `tests/web/groups.spec.ts` was updated to the new moderation button names.
+
+**Still English (heuristic count 322 → 215 strings in 19 files):**
+- App shell `App.tsx` (32), `AdminPanel` (27), `StudentSavingsOverlay` (25), `UniversityVerification` (22), `ModerationQueue` (20), `PeopleDirectory` (16), `StuoraBotOverlay` (12) + `FloatingStuoraBot` (4, "Open GISMATE Bot"), `ArrivalGuide` (11), `EmployerPanel` (10), community feed components (23), `StudentFunding` (5), `ErrorBoundary` (3), `LegalPage` (long texts, lawyer review), `Root` (2), `Brand` (1).
+- Messages produced outside the screens and shown as received:
+  - the listing-photo pipeline (`listingPhotoUpload.ts`; photos are switched off by a feature flag);
+  - group file download and PDF modules (`groupFileSave`, `groupDocumentPick`; group files are on in **staging** builds);
+  - Edge Function errors;
+  - the 13 auth email templates.
+
+**Next:** the App shell (headings, search, navigation remnants), then the people directory, university verification, savings and the assistant overlay.
+
 ## Phase 3 (unchanged)
 
 The multi-user tests and in-app account deletion on staging remain **UNTESTED** (see `GISMATE_PHASE3_RESULTS_p3a1213.md`). The deletion tests here use a mocked backend; they show the German screen's behaviour and the request it sends, not the real deletion path.
