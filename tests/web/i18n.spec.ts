@@ -115,7 +115,18 @@ test.describe('German account flows', () => {
   test('deletion asks for the German phrase, and the server still receives its own fixed phrase', async ({ page }) => {
     await backend(page);
     let body: Record<string, unknown> | null = null;
-    await page.route('**/functions/v1/delete-account', route => { body = route.request().postDataJSON(); return route.fulfill({ json: { ok: true } }); });
+    const failures = [
+      { status: 401, code: 'REAUTH_REQUIRED', error: 'That password did not work' },
+      { status: 503, code: 'AUTH', error: 'Files were removed but the account could not be deleted; retry' },
+      { status: 401, code: 'AUTH', error: 'Invalid user session' },
+      { status: 429, code: 'RATE_LIMIT', error: 'Too many attempts. Try again in an hour.' },
+      { status: 503, code: 'UNKNOWN', error: 'Unexpected backend detail' },
+    ];
+    await page.route('**/functions/v1/delete-account', route => {
+      body = route.request().postDataJSON();
+      const failure = failures.shift();
+      return failure ? route.fulfill({ status: failure.status, json: failure }) : route.fulfill({ json: { ok: true } });
+    });
     await openIch(page);
     await page.getByLabel('E-Mail', { exact: true }).fill('alice@gisma-student.com');
     await page.getByLabel('Passwort', { exact: true }).fill('correct-password');
@@ -137,6 +148,27 @@ test.describe('German account flows', () => {
     expect(result.violations.map(v => `${v.id}: ${v.nodes.length}`)).toEqual([]);
     await page.getByLabel('Bestätigungssatz').fill('MEIN KONTO LÖSCHEN');
     await page.getByRole('button', { name: 'Endgültig löschen' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Das Passwort ist falsch. Bitte versuch es erneut.');
+    await page.getByRole('radio', { name: 'English', exact: true }).first().click();
+    await expect(page.getByRole('alert')).toHaveText('That password did not work');
+    await page.getByRole('radio', { name: 'Deutsch', exact: true }).first().click();
+    const retry = async () => {
+      const field = page.getByLabel('Passwort zur Bestätigung der Löschung');
+      await expect(field).toHaveValue('');
+      await field.fill('correct horse battery');
+      await page.getByRole('button', { name: 'Endgültig löschen' }).click();
+    };
+    for (const message of [
+      'Deine Dateien wurden entfernt, aber dein Konto konnte nicht gelöscht werden. Bitte versuch es erneut.',
+      'Deine Sitzung ist ungültig. Bitte melde dich erneut an.',
+      'Zu viele Versuche. Bitte versuch es in einer Stunde erneut.',
+      'Dein Konto konnte nicht gelöscht werden. Bitte versuch es erneut.',
+    ]) {
+      await retry();
+      await expect(page.getByRole('alert')).toHaveText(message);
+    }
+    body = null;
+    await retry();
     await expect.poll(() => body).not.toBeNull();
     expect(body).toEqual({ confirmation: 'DELETE MY ACCOUNT', password: 'correct horse battery' });
   });
