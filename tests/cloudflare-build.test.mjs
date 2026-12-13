@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { branchAlias, deriveCloudflareOrigins, employerPreviewEnabled, EMPLOYER_QA_BRANCH, PRODUCTION_URL, STAGING_URL } from '../scripts/build-cloudflare-web.mjs';
+import { aiAssistantPreviewEnabled, branchAlias, deriveCloudflareOrigins, employerPreviewEnabled, EMPLOYER_QA_BRANCH, PRODUCTION_URL, STAGING_URL } from '../scripts/build-cloudflare-web.mjs';
 
 const preview = {
   CF_PAGES: '1', CF_PAGES_URL: 'https://1a2b3c4d.gismate.pages.dev', CF_PAGES_BRANCH: 'release/gismate-ga',
@@ -81,13 +81,13 @@ function effectiveFlag(env) {
     import { readFileSync } from 'node:fs';
     import childProcess from 'node:child_process';
     import { syncBuiltinESMExports } from 'node:module';
-    childProcess.spawnSync = (cmd, args, opts) => { process.stdout.write('FLAG=' + (opts.env.EXPO_PUBLIC_GISMATE_EMPLOYERS ?? '<unset>') + '\\n'); return { status: 0 }; };
+    childProcess.spawnSync = (cmd, args, opts) => { process.stdout.write('FLAG=' + (opts.env.EXPO_PUBLIC_GISMATE_EMPLOYERS ?? '<unset>') + '\\n' + 'AI=' + (opts.env.EXPO_PUBLIC_STUORA_AI_ASSISTANT ?? '<unset>') + '\\n'); return { status: 0 }; };
     syncBuiltinESMExports();
     process.argv[1] = new URL('./scripts/build-cloudflare-web.mjs', 'file://' + process.cwd() + '/').pathname;
     await import(new URL('./scripts/build-cloudflare-web.mjs', 'file://' + process.cwd() + '/').href);
   `], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
-  const m = /FLAG=(.*)/.exec(res.stdout);
-  return { flag: m ? m[1] : null, out: res.stdout + res.stderr };
+  const m = /FLAG=(.*)/.exec(res.stdout), ai = /AI=(.*)/.exec(res.stdout);
+  return { flag: m ? m[1] : null, ai: ai ? ai[1] : null, out: res.stdout + res.stderr };
 }
 
 test('employer UI: an inherited EXPO_PUBLIC_GISMATE_EMPLOYERS=enabled is stripped outside the QA preview', () => {
@@ -101,4 +101,33 @@ test('employer UI: an inherited EXPO_PUBLIC_GISMATE_EMPLOYERS=enabled is strippe
   const prod = effectiveFlag({ ...inherited, CF_PAGES: '1', CF_PAGES_BRANCH: 'production', CF_PAGES_URL: 'https://1a2b3c4d.gismate.pages.dev',
     EXPO_PUBLIC_STUORA_ENV: 'production', EXPO_PUBLIC_SUPABASE_URL: PRODUCTION_URL, EXPO_PUBLIC_STUORA_WEB_ORIGIN: 'https://gismate.com' });
   assert.equal(prod.flag, '<unset>', prod.out);
+});
+
+test('AI assistant UI: switched on only for the QA preview; inherited values are stripped everywhere else', () => {
+  assert.equal(aiAssistantPreviewEnabled(qa), true);
+  const onQa = effectiveFlag(qa);
+  assert.equal(onQa.ai, 'enabled', onQa.out);
+  assert.match(onQa.out, /AI assistant UI: ENABLED \(QA preview qa\/employer-e04\)/);
+  const main = { ...qa, CF_PAGES_BRANCH: 'release/gismate-ga', CF_PAGES_URL: 'https://1a2b3c4d.gismate-staging.pages.dev' };
+  assert.equal(aiAssistantPreviewEnabled(main), false);
+  assert.equal(effectiveFlag(main).ai, '<unset>', 'not switched on elsewhere');
+  // An inherited dashboard/shell value cannot activate it outside the QA preview.
+  const inherited = { EXPO_PUBLIC_STUORA_AI_ASSISTANT: 'enabled' };
+  const inheritedMain = effectiveFlag({ ...main, ...inherited });
+  assert.equal(inheritedMain.ai, '<unset>', inheritedMain.out);
+  assert.match(inheritedMain.out, /AI assistant UI: disabled/);
+  assert.equal(effectiveFlag({ ...qa, ...inherited, GISMATE_PAGES_PROJECT: 'gismate', CF_PAGES_URL: 'https://1a2b3c4d.gismate.pages.dev' }).ai, '<unset>');
+  // A preview pointed at the production backend is refused before any export at all.
+  const prodBackend = effectiveFlag({ ...qa, ...inherited, EXPO_PUBLIC_SUPABASE_URL: PRODUCTION_URL });
+  assert.equal(prodBackend.ai, null, prodBackend.out);
+  assert.match(prodBackend.out, /build refused/);
+  assert.equal(effectiveFlag({ ...qa, ...inherited }).ai, 'enabled', 'the approved QA preview is unaffected');
+  const prod = { CF_PAGES: '1', CF_PAGES_BRANCH: 'production', CF_PAGES_URL: 'https://1a2b3c4d.gismate.pages.dev',
+    EXPO_PUBLIC_STUORA_ENV: 'production', EXPO_PUBLIC_SUPABASE_URL: PRODUCTION_URL, EXPO_PUBLIC_STUORA_WEB_ORIGIN: 'https://gismate.com' };
+  assert.equal(aiAssistantPreviewEnabled(prod), false);
+  assert.equal(effectiveFlag(prod).ai, '<unset>');
+  assert.equal(effectiveFlag({ ...prod, ...inherited }).ai, '<unset>', 'production cannot inherit it');
+  for (const env of [{ ...qa, GISMATE_PAGES_PROJECT: 'gismate' }, { ...qa, EXPO_PUBLIC_STUORA_ENV: 'production' },
+    { ...qa, EXPO_PUBLIC_SUPABASE_URL: PRODUCTION_URL }, { ...qa, CF_PAGES: undefined }])
+    assert.equal(aiAssistantPreviewEnabled(env), false);
 });

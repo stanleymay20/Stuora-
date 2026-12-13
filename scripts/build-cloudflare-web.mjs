@@ -75,6 +75,19 @@ export function employerPreviewEnabled(env) {
     && env.EXPO_PUBLIC_SUPABASE_URL === STAGING_URL;
 }
 
+/**
+ * The AI assistant UI (calls to the stuora-assistant Edge Function) is switched on
+ * ONLY for the same approved QA preview as the employer screens. Every other
+ * Cloudflare Pages build gets it explicitly removed, so a value inherited from the
+ * Pages dashboard or the shell can never activate it outside the approved scope.
+ * (Mobile EAS profiles are configured separately in eas.json.) The server remains
+ * the gate: STUORA_AI_ASSISTANT, provider keys, JWT, student access and the
+ * per-student quota; on any failure the client falls back to keyword search.
+ */
+export function aiAssistantPreviewEnabled(env) {
+  return employerPreviewEnabled(env);
+}
+
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   try {
     const derived = deriveCloudflareOrigins(process.env);
@@ -89,6 +102,9 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       if (employerPreviewEnabled(env)) env.EXPO_PUBLIC_GISMATE_EMPLOYERS = 'enabled';
       else delete env.EXPO_PUBLIC_GISMATE_EMPLOYERS;
       console.log(`GISMATE employer review UI: ${env.EXPO_PUBLIC_GISMATE_EMPLOYERS === 'enabled' ? 'ENABLED (QA preview ' + EMPLOYER_QA_BRANCH + ')' : 'disabled'}`);
+      if (aiAssistantPreviewEnabled(env)) env.EXPO_PUBLIC_STUORA_AI_ASSISTANT = 'enabled';
+      else delete env.EXPO_PUBLIC_STUORA_AI_ASSISTANT;
+      console.log(`GISMATE AI assistant UI: ${env.EXPO_PUBLIC_STUORA_AI_ASSISTANT === 'enabled' ? 'ENABLED (QA preview ' + EMPLOYER_QA_BRANCH + ')' : 'disabled'}`);
     }
     const cmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const result = spawnSync(cmd, ['run', 'export:web'], { stdio: 'inherit', env });
