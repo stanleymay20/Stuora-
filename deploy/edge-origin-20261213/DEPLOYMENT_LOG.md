@@ -64,9 +64,9 @@ Independent pre-checks (Codex, before merge):
 | PR #65 head unchanged | 10:19 | Head `57170462bb3d…` = verified commit; base `qa/employer-e04` = `3af1aa0`; mergeable, clean | ✅ |
 | Merge (merge commit, pinned to the head SHA) | 10:19 | `qa/employer-e04` → **`728a98b793e387cd8659cb203427dbbeef5208dd`** (parents `3af1aa0`, `5717046`). The merge tree is identical to the verified `5717046` tree | ✅ |
 | Cloudflare Pages build | after merge | Check run "Cloudflare Pages": success. Deployment `99690b31` (`https://99690b31.gismate-staging.pages.dev`); branch alias `https://qa-employer-e04.gismate-staging.pages.dev` | ✅ built |
-| Build log shows `GISMATE AI assistant UI: ENABLED (QA preview qa/employer-e04)` | — | The log is in the Cloudflare dashboard (sign-in required; Claude cannot read it) | ⏳ Codex |
-| Main staging and production unaffected | — | No rebuild of main staging was triggered by this merge; production is paused and untouched. The code gate strips the switch on every other Cloudflare build | ⏳ confirm on next main-staging build log |
-| Genuine authenticated Groq inference through assistant v23 | — | See the acceptance list below | ⏳ |
+| Build log shows `GISMATE AI assistant UI: ENABLED (QA preview qa/employer-e04)` | Codex | Exact message confirmed in Cloudflare deployment `99690b31`. Claude (Chrome): the QA bundle `index-871b39dc…js` contains `aiAssistant:!0` (on) | ✅ |
+| Main staging and production unaffected | Claude + Codex | Main staging bundle `index-003848fa…js` contains `aiAssistant:!1` (off); Codex confirmed main staging AI-disabled. Production is paused and untouched | ✅ |
+| Genuine authenticated Groq inference through assistant v23 | Codex, 2026-12-13 | 5 signed-in questions, all "Answered by: Groq"; 5 × HTTP 200; 5 `assistant_reply` events (source groq) from v23 | ✅ |
 
 **Also built:** the merge triggered the existing Vercel preview integration (`stuora-preview`, status success). Its AI switch comes from Vercel's own environment and is not affected by this change.
 
@@ -83,3 +83,17 @@ Use generic queries with no personal data.
 7. **Spend:** the Groq usage dashboard still shows $0.00 afterwards.
 
 delete-account and institution-email follow, one at a time, only after these pass. Tier 3 deferred; employer window closed.
+
+### Acceptance results (2026-12-13)
+
+| # | Test | Evidence | Result |
+|---|---|---|---|
+| 1 | Grounded result | Codex: "Room in Berlin under €600", "Student jobs in Potsdam", "Room in Hamburg under €450", "Marketplace bicycle in Berlin", "Housing in Potsdam under €500". Each answered by Groq; staging holds no matching listings, so each honestly returned none. Cities and budgets were respected; nothing was invented | ✅ (no positive match possible: staging has no genuine listings) |
+| 2 | Empty result | As above: the deterministic "No matching … were found … I will not invent results" | ✅ |
+| 3 | Account isolation (live, second account) | Not run: no labelled QA accounts or listings exist on staging. Codex: 46/46 database and authorization tests passed | ⏳ multi-user acceptance run |
+| 4 | Quota | The 6th request within a minute showed "You have reached the assistant limit. Try again later."; the log has one HTTP 429 `RATE_LIMIT`; 5 admitted requests counted against the daily quota | ✅ |
+| 5 | Keyword fallback on provider failure | No provider failure occurred. Not forced, by instruction. The client fallback is covered by `bot-ai.spec` (mocked) | ⏳ unobserved live |
+| 6 | Signed-out visitor | Claude (Chrome, QA preview, signed out): "Answered by: Keyword search" with the members-only message; no `functions/v1` request. Codex: same, no assistant request in the logs | ✅ |
+| 7 | Spend | Codex: Groq dashboard shows $0.00 (subject to Groq's reporting delay) | ✅ |
+
+**Verdict:** the AI integration is functionally verified on staging. Two items remain: live second-account isolation (needs the multi-user acceptance run) and live fallback (unobserved, not to be forced). No rollback indicated.
