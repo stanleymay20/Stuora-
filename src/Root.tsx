@@ -4,6 +4,7 @@ import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-nati
 import App from '../App';
 import AccountPanel from './account/AccountPanel';
 import { AuthProvider, useAuth } from './account/AuthProvider';
+import { LanguageProvider } from './i18n/LanguageProvider';
 import StudentSavingsOverlay from './StudentSavingsOverlay';
 import ErrorBoundary from './ui/ErrorBoundary';
 
@@ -31,7 +32,7 @@ function RootContent() {
 }
 
 export default function Root() {
-  return <ErrorBoundary><SafeAreaProvider initialMetrics={initialWindowMetrics}><AuthProvider><RootContent /></AuthProvider></SafeAreaProvider></ErrorBoundary>;
+  return <ErrorBoundary><SafeAreaProvider initialMetrics={initialWindowMetrics}><LanguageProvider><AuthProvider><RootContent /></AuthProvider></LanguageProvider></SafeAreaProvider></ErrorBoundary>;
 }
 
 const styles = StyleSheet.create({

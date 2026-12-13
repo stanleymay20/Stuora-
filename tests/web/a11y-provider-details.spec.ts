@@ -31,6 +31,7 @@ test('provider details, saving, language switch and VBB planner meet WCAG 2.2 AA
   await page.getByText('Home', { exact: true }).click();
   await page.getByRole('button', { name: 'Browse Events', exact: true }).first().click();
   await page.getByLabel('Filter listings by city').fill('Potsdam');
+  await page.getByRole('radio', { name: 'Deutsch', exact: true }).click();   // audited in German first, then English
   const card = page.getByRole('button', { name: /Accessible concert fixture/ });
   await expect(card).toBeVisible();
   await audit(page, 'results');
@@ -45,7 +46,7 @@ test('provider details, saving, language switch and VBB planner meet WCAG 2.2 AA
   await details.getByRole('button', { name: 'Merken', exact: true }).click();
   await expect(details.getByText('Aus Merkliste entfernen')).toBeVisible();
   await audit(page, 'details saved (de)');
-  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.getByRole('dialog').getByRole('radio', { name: 'English', exact: true }).click();
   await details.getByText('Plan journey').click();
   await expect(details.getByLabel('Destination')).toBeVisible();
   await audit(page, 'details + VBB planner (en)');
