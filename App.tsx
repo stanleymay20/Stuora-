@@ -401,7 +401,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
               <Text style={styles.heroText}>Housing, things, trips, jobs and student communities — all in one trusted local network.</Text>
               {access === 'member' ? (
                 <View style={styles.heroSearchWrap}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow} accessibilityLabel="Choose search category">
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow} role="group" accessibilityLabel="Choose search category">
                     {(['Housing','Marketplace','Events','Trips','Jobs','People'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Search in ${item}`} accessibilityState={{selected: homeSearchCategory === item}} onPress={() => setHomeSearchCategory(item)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}><Pill active={homeSearchCategory === item}>{item}</Pill></Pressable>)}
                   </ScrollView>
                   <SearchField value={search} onChangeText={setSearch} label={homeSearchCategory === 'People' ? 'Search people by name' : `Search ${homeSearchCategory.toLowerCase()} listings`} placeholder={homeSearchCategory === 'People' ? 'Search people…' : `Search ${homeSearchCategory.toLowerCase()} listings…`} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
