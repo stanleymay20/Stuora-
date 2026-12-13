@@ -97,3 +97,41 @@ delete-account and institution-email follow, one at a time, only after these pas
 | 7 | Spend | Codex: Groq dashboard shows $0.00 (subject to Groq's reporting delay) | ✅ |
 
 **Verdict:** the AI integration is functionally verified on staging. Two items remain: live second-account isolation (needs the multi-user acceptance run) and live fallback (unobserved, not to be forced). No rollback indicated.
+
+## Tier 2: delete-account and institution-email (deployed individually, 2026-12-13)
+
+Approval: Stanley, 11:19 CET, item 7: continue these individually once assistant verification passes. Assistant verification passed (see above).
+
+The origin checks below ran in the real browser (Claude in Chrome). The request was an `OPTIONS` fetch, so no POST reached either function. For an unapproved origin the browser hides the status, so the 403 is taken from the Supabase edge and function logs.
+
+### delete-account
+
+| Step | Time (UTC) | Evidence | Result |
+|---|---|---|---|
+| Fresh revalidation | 10:28 | `get_edge_function`: version **15**, ezbr `25f0338405a20f6e8b73d9fdc472e4fc61c7546667977f8e00553d53d90f7054`, `verify_jwt=true`. Identical to the copy Codex byte-verified | ✅ no drift |
+| Deploy `patched/delete-account` (4 files; payload generated from the package) | 10:29:56 | **version 16**, ezbr `6d40b9e9233f0be4a994144aa1dd981cac6531ee4c8e79394a08664ff096e422`, `verify_jwt=true`, entry `delete-account/index.ts`, map `deno.json` | ✅ |
+| Read-back | after deploy | Same 4 files; the added QA origin line is present; deletion logic unchanged. Inline output, so not hashed by Claude | ✅ text; ⏳ Codex SHA-256 |
+| QA preview origin | 10:30:26 | Browser fetch from `https://qa-employer-e04.gismate-staging.pages.dev` → status 204 readable, so CORS allowed. Edge log: `OPTIONS 204` (×2: preflight plus request) | ✅ |
+| Unapproved origin | 10:30:36 | Browser fetch from `https://99690b31.gismate-staging.pages.dev` was blocked. Edge log: `OPTIONS 403`; function log: `origin_rejected`, `configured: 3` | ✅ |
+| Main staging origin | 10:30:41 | Browser fetch from `https://gismate-staging.pages.dev` → 204. Edge log: `OPTIONS 204` | ✅ |
+| Startup | 10:30:26 | `booted (time: 25ms)`, no error | ✅ |
+| POST path | — | Destructive; covered by the Phase 3 deletion test with a QA account. The deletion logic itself is unchanged from live | ⏳ Phase 3 |
+
+**Rollback:** deploy `baseline/delete-account` (v15 content).
+
+### institution-email
+
+| Step | Time (UTC) | Evidence | Result |
+|---|---|---|---|
+| Fresh revalidation | 10:32 | `get_edge_function`: version **4**, ezbr `b5bb19c6bf5fd6abb78dd4179e852c268dc112940ebe6e9103419cdebb57dc28`, `verify_jwt=true`. Identical to the copy Codex byte-verified | ✅ no drift |
+| Deploy `patched/institution-email` (4 files) | 10:33:22 | **version 5**, ezbr `c1eb849dd39a5251e98b7075147878a1a07154ae0e7dfabddb23dc69005bbe3a`, `verify_jwt=true`, entry `institution-email/index.ts`, map `deno.json` | ✅ |
+| Read-back | after deploy | Same 4 files; the added origin line is present; `core.ts` is the **live** version, without the separately reviewed SMTP hardening (`validSender` absent) | ✅ text; ⏳ Codex SHA-256 |
+| QA preview origin | 10:33:46 | Browser → 204. Edge log: `OPTIONS 204` (×2) | ✅ |
+| Unapproved origin | 10:33:41 | Browser blocked. Edge log: `OPTIONS 403`; function log: `origin_rejected`, `configured: 3` | ✅ |
+| Main staging origin | 10:33:35 | Browser → 204. Edge log: `OPTIONS 204` (×2) | ✅ |
+| Startup | 10:33:35 | `booted (time: 25ms)`, no error | ✅ |
+| POST path | — | Not exercised: it would email a real address. Behaviour unchanged from live | — |
+
+**Rollback:** deploy `baseline/institution-email` (v4 content).
+
+**Tier 2 status:** all three functions are deployed and their origin behaviour is verified. The only open item is Codex's byte-level SHA-256 confirmation of delete-account v16 and institution-email v5 against `MANIFEST.tsv` `patched`. Tier 3 deferred; employer window closed.
