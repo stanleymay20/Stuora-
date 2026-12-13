@@ -57,7 +57,7 @@ test('a member plans a VBB journey to their campus and sees Berlin times, the te
   await expect(page.getByText('22:07 → 22:36 · 31 min · no changes')).toBeVisible();
   await expect(page.getByText('U8 towards S+U Hermannstr.')).toBeVisible();
   await expect(page.getByText(/22:07 S\+U Alexanderplatz \(Berlin\) · platform 2 · 2 min late/)).toBeVisible();
-  await expect(page.getByTestId('journey-test-system')).toContainText('VBB test system');
+  await expect(page.getByTestId('journey-test-system')).toContainText('VBB’s test system, not the live timetable');
   await expect(page.getByTestId('journey-attribution')).toHaveText(attribution.label);
 });
 
@@ -108,7 +108,7 @@ test('disabled planner asks for no address and can recover without a reload', as
   await expect(page.getByRole('button', { name: 'Open VBB journey planner' })).toBeVisible();
   await page.getByRole('button', { name: 'Check availability again' }).click();
   await expect(page.getByLabel('Starting point')).toBeVisible();
-  await expect(page.getByText(/VBB test system/)).toBeVisible();
+  await expect(page.getByTestId('journey-test-notice')).toContainText('live timetable has not been granted');
   expect(searches).toBe(0);
 });
 

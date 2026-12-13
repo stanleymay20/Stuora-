@@ -139,7 +139,7 @@ jobs:
         run: node --test tests/dependency-security.test.mjs
 
       - name: Bound Edge JSON bodies and reject stalled uploads
-        run: node --test tests/edge-http.test.mjs
+        run: node --test tests/edge-http.test.mjs tests/employer-notice.test.mjs
 
       - name: Test environment isolation
         run: node --test tests/backend-config.test.mjs
@@ -225,10 +225,11 @@ jobs:
       - name: Verify external Jobs and Events browser flows (mocked external-data)
         env:
           EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS: enabled
+          EXPO_PUBLIC_STUORA_CITY_LOOKUP: enabled
           EXPO_PUBLIC_GISMATE_EMPLOYERS: enabled
         run: |
           npm run export:web
-          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts
+          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts tests/web/city-lookup.spec.ts
 
       - name: Test trusted listing photo upload in a photo-enabled web build
         env:
