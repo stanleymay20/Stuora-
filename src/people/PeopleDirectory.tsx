@@ -6,6 +6,7 @@ import { EditorialImage } from '../ui/EditorialImage';
 import type { Database } from '../backend/database.types';
 import ReportButton from '../moderation/ReportButton';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
+import { useLanguage } from '../i18n/LanguageProvider';
 
 type Person = Pick<Database['public']['Tables']['profiles']['Row'], 'id' | 'display_name' | 'city' | 'bio'>;
 const PER_PAGE = 24;
@@ -13,6 +14,7 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, '\\$&');
 
 export default function PeopleDirectory({ search: searchInput, onAccount }: { search: string; onAccount: () => void }) {
   const { session, initializing } = useAuth();
+  const { t } = useLanguage();
   const { width } = useWindowDimensions();
   const [people, setPeople] = useState<Person[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,59 +64,59 @@ export default function PeopleDirectory({ search: searchInput, onAccount }: { se
   const button = (label: string, action: () => void) =>
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={action} style={styles.button}><Text style={styles.buttonText}>{label}</Text></Pressable>;
 
-  if (initializing) return <ActivityIndicator accessibilityLabel="Loading account" />;
-  if (!session) return <View style={styles.panel}><Text style={styles.description}>Sign in to discover students who have opted to share their profile.</Text>{button('Open account', onAccount)}</View>;
+  if (initializing) return <ActivityIndicator accessibilityLabel={t('people.loadingAccount')} />;
+  if (!session) return <View style={styles.panel}><Text style={styles.description}>{t('people.signIn')}</Text>{button(t('people.openAccount'), onAccount)}</View>;
 
   return <View style={styles.list}>
     {selected && !loading && !issue ? <View style={styles.detail}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Back to people" onPress={() => setSelected(null)}>
-        <Text style={styles.link}>← Back to people</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('people.back')} onPress={() => setSelected(null)}>
+        <Text style={styles.link}>← {t('people.back')}</Text>
       </Pressable>
       <View style={styles.detailHeading}>
         <View style={styles.avatarLarge}><Text style={styles.avatarLetter}>{selected.display_name.trim().charAt(0).toUpperCase() || '?'}</Text></View>
         <View style={styles.detailText}>
           <Text style={styles.detailName}>{selected.display_name}</Text>
           <Text style={styles.city}>{selected.city}</Text>
-          <Text style={styles.consentNote}>Shared publicly with signed-in GISMATE members</Text>
+          <Text style={styles.consentNote}>{t('people.shared')}</Text>
         </View>
       </View>
-      <Text style={styles.subheading}>About</Text>
-      <Text style={styles.description}>{selected.bio?.trim() || 'This student has not added a public bio.'}</Text>
-      <Text style={styles.contactNote}>Private conversations currently begin from real marketplace or housing listings.</Text>
+      <Text style={styles.subheading}>{t('people.about')}</Text>
+      <Text style={styles.description}>{selected.bio?.trim() || t('people.noBio')}</Text>
+      <Text style={styles.contactNote}>{t('people.contact')}</Text>
       {selected.id !== session?.user.id ? <ReportButton kind="user" targetId={selected.id} /> : null}
     </View> : <>
       <View style={styles.filters}>
         <View style={styles.filterCopy}>
-          <Text style={styles.subheading}>Meet your community</Text>
-          <Text style={styles.muted}>Only members who explicitly opt in appear here.</Text>
+          <Text style={styles.subheading}>{t('people.title')}</Text>
+          <Text style={styles.muted}>{t('people.optIn')}</Text>
         </View>
         <TextInput
-          accessibilityLabel="Filter people by city"
-          placeholder="Filter by city"
+          accessibilityLabel={t('people.cityLabel')}
+          placeholder={t('people.cityPlaceholder')}
           placeholderTextColor="#9198AB"
           value={cityInput}
           onChangeText={setCity}
           style={styles.cityInput}
         />
-        {city ? button('Clear city filter', () => setCity('')) : null}
+        {city ? button(t('people.clearCity'), () => setCity('')) : null}
       </View>
-      {loading ? <ActivityIndicator accessibilityLabel="Loading people" /> : issue ? <View style={styles.panel}>
-        <Text accessibilityRole="alert">Could not load people. Check your connection and retry.</Text>
-        {button('Retry people', () => setRevision(v => v + 1))}
+      {loading ? <ActivityIndicator accessibilityLabel={t('people.loading')} /> : issue ? <View style={styles.panel}>
+        <Text accessibilityRole="alert">{t('people.failed')}</Text>
+        {button(t('people.retry'), () => setRevision(v => v + 1))}
       </View> : <>
-        <View style={styles.actions}>{button('Refresh people', () => setRevision(v => v + 1))}</View>
-        {!people.length ? <View style={styles.empty}><EditorialImage kind="People" style={styles.emptyPhoto} label="Editorial artwork for GISMATE student community; not real public profile data" /><Text style={styles.subheading}>No discoverable profiles found.</Text>
-          <Text style={styles.muted}>Try another name or city. Private profiles are never shown.</Text>
+        <View style={styles.actions}>{button(t('people.refresh'), () => setRevision(v => v + 1))}</View>
+        {!people.length ? <View style={styles.empty}><EditorialImage kind="People" style={styles.emptyPhoto} label={t('people.emptyImage')} /><Text style={styles.subheading}>{t('people.empty')}</Text>
+          <Text style={styles.muted}>{t('people.emptyHint')}</Text>
         </View> : <View style={styles.grid}>
-          {people.map(person => <Pressable key={person.id} accessibilityRole="button" accessibilityLabel={`View ${person.display_name} profile`} onPress={() => setSelected(person)} style={[styles.person, width >= 960 && styles.personDesktop]}>
+          {people.map(person => <Pressable key={person.id} accessibilityRole="button" accessibilityLabel={t('people.view', { name: person.display_name })} onPress={() => setSelected(person)} style={[styles.person, width >= 960 && styles.personDesktop]}>
             <View style={styles.avatar}><Text style={styles.avatarLetter}>{person.display_name.trim().charAt(0).toUpperCase() || '?'}</Text></View>
             <Text style={styles.name}>{person.display_name}</Text>
             <Text style={styles.city}>{person.city}</Text>
-            <Text numberOfLines={2} style={styles.bio}>{person.bio || 'No public bio added yet.'}</Text>
-            <Text style={styles.link}>View public profile →</Text>
+            <Text numberOfLines={2} style={styles.bio}>{person.bio || t('people.noBioShort')}</Text>
+            <Text style={styles.link}>{t('people.viewLink')}</Text>
           </Pressable>)}
         </View>}
-        {more ? button('Load more people', () => setPages(v => v + 1)) : null}
+        {more ? button(t('people.more'), () => setPages(v => v + 1)) : null}
       </>}
     </>}
   </View>;

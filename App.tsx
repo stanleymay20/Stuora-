@@ -12,6 +12,7 @@ import StuoraBotOverlay from './src/ai/StuoraBotOverlay';
 import FloatingStuoraBot from './src/ai/FloatingStuoraBot';
 import { useAuth } from './src/account/AuthProvider';
 import { useLanguage } from './src/i18n/LanguageProvider';
+import type { MessageKey } from './src/i18n/messages';
 import { LanguageSwitch } from './src/i18n/LanguageSwitch';
 import StudentCatalogueGate from './src/account/StudentCatalogueGate';
 import { catalogueAccess } from './src/account/studentAccess';
@@ -170,6 +171,7 @@ function DiscoverySectionPanel({ section, onOpen, desktop }: { section: Discover
 }
 
 function SearchField({ value, onChangeText, placeholder, onSubmit, onClear, clearLabel, label }: { value: string; onChangeText: (value: string) => void; placeholder: string; onSubmit?: () => void; onClear?: () => void; clearLabel?: string; label?: string }) {
+  const { t } = useLanguage();
   return (
     <View style={styles.searchBox}>
       <Icon name="search" size={20} />
@@ -184,13 +186,13 @@ function SearchField({ value, onChangeText, placeholder, onSubmit, onClear, clea
         style={styles.searchInput}
       />
       {value.trim() && onClear ? (
-        <Pressable accessibilityRole="button" accessibilityLabel={clearLabel || "Clear search"} onPress={onClear} style={({ pressed }) => [styles.searchClear, pressed && styles.pressed]}>
-          <Text style={styles.searchClearText}>Clear</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel={clearLabel || t('shell.clearSearch')} onPress={onClear} style={({ pressed }) => [styles.searchClear, pressed && styles.pressed]}>
+          <Text style={styles.searchClearText}>{t('shell.clear')}</Text>
         </Pressable>
       ) : null}
       {onSubmit ? (
         <Pressable accessibilityRole="button" accessibilityLabel={label ?? placeholder} onPress={onSubmit} style={({ pressed }) => [styles.searchSubmit, pressed && styles.pressed]}>
-          <Text style={styles.searchSubmitText}>Search</Text>
+          <Text style={styles.searchSubmitText}>{t('shell.search')}</Text>
         </Pressable>
       ) : null}
     </View>
@@ -198,7 +200,7 @@ function SearchField({ value, onChangeText, placeholder, onSubmit, onClear, clea
 }
 
 export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const { session, profile } = useAuth();
   // Member-posted listings, photos and groups are for signed-in, confirmed members.
   const access = catalogueAccess(session);
@@ -217,7 +219,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const [cityPreference, setCityPreference] = useState('');
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [cityDraft, setCityDraft] = useState('');
-  const [cityError, setCityError] = useState('');
+  const [cityError, setCityError] = useState<{ key: MessageKey } | { raw: string } | null>(null);
   const profileCity = profile?.city?.trim() ?? '';
   const preferredCity = cityPreference === '__all__' ? '' : (cityPreference || profileCity);
   useEffect(() => {
@@ -234,7 +236,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
       .catch(() => { /* A storage failure leaves profile city or All cities available. */ });
     return () => { alive = false; };
   }, [cityStorageKey]);
-  const showCityPicker = () => { setCityDraft(preferredCity); setCityError(''); setCityCandidates(null); setCityPickerOpen(true); };
+  const showCityPicker = () => { setCityDraft(preferredCity); setCityError(null); setCityCandidates(null); setCityPickerOpen(true); };
   const setSelectedCity = (city: string) => {
     citySelectionVersion.current += 1;
     setCityPreference(city);
@@ -250,25 +252,26 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
     const city = cityDraft.trim().replace(/\s+/g, ' ');
     // Gen-3 audit D-16: the picker and GISMATE Bot share one plausibility rule.
     if (city.length > 80 || !isPlausibleCity(city)) {
-      setCityError('Enter a real city name, for example Köln or Halle (Saale).');
+      setCityError({ key: 'shell.cityInvalid' });
       return;
     }
     setSelectedCity(city);
   };
   const checkCity = async () => {
     const city = cityDraft.trim().replace(/\s+/g, ' ');
-    if (!isPlausibleCity(city)) { setCityError('Enter a real city name, for example Köln or Halle (Saale).'); return; }
-    setCityChecking(true); setCityError(''); setCityCandidates(null);
+    if (!isPlausibleCity(city)) { setCityError({ key: 'shell.cityInvalid' }); return; }
+    setCityChecking(true); setCityError(null); setCityCandidates(null);
     try {
       const reply = await lookupCity(city);
       setCityCandidates(reply.candidates);
       setCitySource(cityAttribution(reply.attribution));
-      if (!reply.candidates.length) setCityError('No matching city found. Check the spelling or save it anyway.');
+      if (!reply.candidates.length) setCityError({ key: 'shell.cityNone' });
     } catch (error) {
-      setCityError(error instanceof ServiceError && error.code === 'AUTH' ? 'Sign in to check a city name.'
-        : error instanceof ServiceError && error.code === 'STUDENT_REQUIRED' ? 'City checks are available to confirmed GISMATE members. You can still save the city.'
-        : error instanceof ServiceError && error.code === 'NO_RESPONSE' ? 'City check could not reach the server. Check your connection, or save the city anyway.'
-        : error instanceof ServiceError ? error.message : 'City check is unavailable right now.');
+      // Known codes are translated; any other server text is shown as received.
+      setCityError(error instanceof ServiceError && error.code === 'AUTH' ? { key: 'shell.citySignIn' }
+        : error instanceof ServiceError && error.code === 'STUDENT_REQUIRED' ? { key: 'shell.cityMembers' }
+        : error instanceof ServiceError && error.code === 'NO_RESPONSE' ? { key: 'shell.cityOffline' }
+        : error instanceof ServiceError ? { raw: error.message } : { key: 'shell.cityUnavailable' });
     } finally { setCityChecking(false); }
   };
   const [draftType, setDraftType] = useState<PostCategory>(initialWebDestination.draftType);
@@ -357,15 +360,10 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   useEffect(() => { setBotTucked(false); lastScrollY.current = 0; }, [tab, category]);
   const openListingConversation = (conversationId: string) => { setPreferredConversationId(conversationId); setTab('messages'); };
 
-  const categoryCopy: Record<Category, string> = {
-    Housing: 'Find rooms and shared flats posted by confirmed members.',
-    Marketplace: 'Make more of student life with local, secondhand essentials.',
-    Trips: 'Browse student trips or plan a train journey.',
-    Jobs: 'Browse student jobs and open opportunities on the provider’s site.',
-    Events: 'Find local events and open ticket details on the provider’s site.',
-    People: 'Meet students beyond your classroom through real public profiles.',
-    Groups: 'Start a study circle or local community, join groups and share member-only discussions.',
-  };
+  const categoryCopy = (c: Category) => t(`shell.copy.${c}` as MessageKey);
+  const categoryName = (c: Category) => t(`category.${c}` as MessageKey);
+  // Listing searches have their own wording per category (German nouns differ).
+  const searchListings = (c: Category) => c === 'People' ? t('shell.searchPeople') : t(`shell.searchListings.${c}` as MessageKey);
 
   const goToCategory = (next: Category) => {
     setCategory(next);
@@ -404,22 +402,22 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
             <View pointerEvents="none" style={styles.heroOrbOne} />
             <View pointerEvents="none" style={styles.heroOrbTwo} />
             {width >= 1280 ? (
-              <EditorialImage kind="Community" style={styles.heroCommunityPhoto} label="GISMATE promotional artwork depicting university students spending time together; not actual GISMATE profiles" />
+              <EditorialImage kind="Community" style={styles.heroCommunityPhoto} label={t('shell.heroImage')} />
             ) : null}
             <View style={styles.heroCopy}>
-              <Text style={styles.eyebrow}>STUDENT LIFE, CONNECTED</Text>
-              <Text style={[styles.heroTitle, isDesktop ? styles.heroTitleDesktop : styles.heroTitleMobile, width < 360 && styles.heroTitleNarrow]}>{isDesktop ? 'Find your people.\nFind your place.\nMake the most of student life.' : 'Find your people.\nFind your place.'}</Text>
-              <Text style={styles.heroText}>Housing, things, trips, jobs and student communities — all in one trusted local network.</Text>
+              <Text style={styles.eyebrow}>{t('shell.eyebrow')}</Text>
+              <Text style={[styles.heroTitle, isDesktop ? styles.heroTitleDesktop : styles.heroTitleMobile, width < 360 && styles.heroTitleNarrow]}>{t(isDesktop ? 'shell.heroDesktop' : 'shell.heroMobile')}</Text>
+              <Text style={styles.heroText}>{t('shell.heroText')}</Text>
               {access === 'member' ? (
                 <View style={styles.heroSearchWrap}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow} role="group" accessibilityLabel="Choose search category">
-                    {(['Housing','Marketplace','Events','Trips','Jobs','People'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Search in ${item}`} accessibilityState={{selected: homeSearchCategory === item}} onPress={() => setHomeSearchCategory(item)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}><Pill active={homeSearchCategory === item}>{item}</Pill></Pressable>)}
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow} role="group" accessibilityLabel={t('shell.chooseSearch')}>
+                    {(['Housing','Marketplace','Events','Trips','Jobs','People'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={t('shell.searchIn', { category: categoryName(item) })} accessibilityState={{selected: homeSearchCategory === item}} onPress={() => setHomeSearchCategory(item)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}><Pill active={homeSearchCategory === item}>{categoryName(item)}</Pill></Pressable>)}
                   </ScrollView>
-                  <SearchField value={search} onChangeText={setSearch} label={homeSearchCategory === 'People' ? 'Search people by name' : `Search ${homeSearchCategory.toLowerCase()} listings`} placeholder={homeSearchCategory === 'People' ? 'Search people…' : `Search ${homeSearchCategory.toLowerCase()} listings…`} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
+                  <SearchField value={search} onChangeText={setSearch} label={searchListings(homeSearchCategory)} placeholder={homeSearchCategory === 'People' ? t('shell.searchPeoplePlaceholder') : t(`shell.searchListingsPlaceholder.${homeSearchCategory}` as MessageKey)} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
                 </View>
               ) : (
-                <Pressable accessibilityRole="button" accessibilityLabel="Sign in or join free" onPress={() => setTab('profile')} style={({ pressed }) => [styles.heroSignIn, pressed && styles.pressed]}>
-                  <Text style={styles.heroSignInText}>Sign in or join free</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('shell.signIn')} onPress={() => setTab('profile')} style={({ pressed }) => [styles.heroSignIn, pressed && styles.pressed]}>
+                  <Text style={styles.heroSignInText}>{t('shell.signIn')}</Text>
                 </Pressable>
               )}
             </View>
@@ -427,10 +425,10 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
 
           {/* Signed-in students see real listings before the category tiles. */}
           {access === 'member' ? <>
-          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>Community housing</Text><Pressable accessibilityRole="button" accessibilityLabel="See all housing" onPress={() => goToCategory('Housing')} style={styles.seeAllHitArea}><Text style={styles.linkText}>See all</Text></Pressable></View>
+          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>{t('shell.communityHousing')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllHousing')} onPress={() => goToCategory('Housing')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
           <ListingWorkspace key={`home-${session?.user.id ?? 'public'}`} category="Housing" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Housing')} />
 
-          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>Marketplace</Text><Pressable accessibilityRole="button" accessibilityLabel="See all marketplace" onPress={() => goToCategory('Marketplace')} style={styles.seeAllHitArea}><Text style={styles.linkText}>See all</Text></Pressable></View>
+          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>{categoryName('Marketplace')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllMarketplace')} onPress={() => goToCategory('Marketplace')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
           <ListingWorkspace key={`home-market-${session?.user.id ?? 'public'}`} category="Marketplace" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Marketplace')} />
           </> : null}
           <ArrivalGuide key={access === 'member' ? `student-${session?.user.id}` : 'guest'} studentId={access === 'member' ? session?.user.id : undefined} onSignIn={() => setTab('profile')} />
@@ -451,14 +449,14 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           {!isDesktop && <View style={styles.mobileLanguageRow}><LanguageSwitch /></View>}
           <View style={[styles.categorySpotlight, !isDesktop && styles.categorySpotlightMobile]}>
             <View style={styles.categorySpotlightText}>
-              <Text style={styles.spotlightEyebrow}>GISMATE / {category.toUpperCase()}</Text>
-              <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{category}</Text>
-              <Text style={styles.pageSubtitle}>{categoryCopy[category]}</Text>
+              <Text style={styles.spotlightEyebrow}>GISMATE / {categoryName(category).toLocaleUpperCase(language === 'de' ? 'de-DE' : 'en-GB')}</Text>
+              <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{categoryName(category)}</Text>
+              <Text style={styles.pageSubtitle}>{categoryCopy(category)}</Text>
               {(category === 'Housing' || category === 'Marketplace') ? (
-                <Text style={styles.spotlightPostingNote}>Free to post · Posted by confirmed members</Text>
+                <Text style={styles.spotlightPostingNote}>{t('shell.freeToPost')}</Text>
               ) : null}
             </View>
-            {isDesktop ? <EditorialImage kind={category === 'Groups' ? 'Community' : category} style={styles.categorySpotlightPhoto} label={`GISMATE ${category} editorial image; actual posts come from the database`} /> : null}
+            {isDesktop ? <EditorialImage kind={category === 'Groups' ? 'Community' : category} style={styles.categorySpotlightPhoto} label={t('shell.categoryImage', { category: categoryName(category) })} /> : null}
           </View>
           <View testID="discovery-section-switcher" style={styles.discoverySectionSwitcher}>
             {discoverySections.map(section => (
@@ -483,7 +481,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           ) : null}
           {category !== 'Groups' && access === 'member' ? (
             <View style={styles.exploreSearchPanel}>
-              <SearchField value={search} onChangeText={setSearch} onClear={() => setSearch('')} clearLabel={`Clear ${category.toLowerCase()} search`} label={category === 'People' ? 'Search people by name' : `Search ${category.toLowerCase()} listings`} placeholder={`Search ${category.toLowerCase()}…`} />
+              <SearchField value={search} onChangeText={setSearch} onClear={() => setSearch('')} clearLabel={t('shell.clearCategorySearch', { category: categoryName(category) })} label={searchListings(category)} placeholder={t(`shell.searchShort.${category}` as MessageKey)} />
             </View>
           ) : null}
           {access !== 'member' ? <StudentCatalogueGate access={access} onAccount={() => setTab('profile')} /> : category === 'Housing' || category === 'Marketplace' ? <ListingWorkspace key={`${category}-${session?.user.id ?? 'public'}`} category={category} preferredCity={preferredCity} search={search} onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing(category)} onClearSearch={() => setSearch('')} /> : category === 'People' ? <PeopleDirectory key={session?.user.id ?? 'public'} search={search} onAccount={() => setTab('profile')} /> : category === 'Groups' ? <GroupWorkspace key={session?.user.id ?? 'public'} onAccount={() => setTab('profile')} /> : <CommunityCatalog key={category + (session?.user.id ?? 'public')} onSignIn={() => setTab('profile')} category={category} search={search} preferredCity={preferredCity} onHousing={() => goToCategory('Housing')} />}
@@ -496,26 +494,26 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
             <View style={styles.formHeader}>
               <View style={styles.formIcon}><Icon name="plus" color={BRAND.purple} size={26} /></View>
               <View style={styles.formHeaderCopy}>
-                <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>Create on GISMATE</Text>
-                <Text style={styles.pageSubtitle}>Posting is free for every GISMATE member.</Text>
+                <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{t('shell.createTitle')}</Text>
+                <Text style={styles.pageSubtitle}>{t('shell.createFree')}</Text>
               </View>
             </View>
-            <Text style={styles.formLabel}>Post a listing</Text>
+            <Text style={styles.formLabel}>{t('shell.postListing')}</Text>
             <View style={styles.wrapRow}>
               {(['Housing', 'Marketplace'] as const).map((name) => (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Post ${name}`} accessibilityState={{ selected: draftType === name }} key={name} onPress={() => setDraftType(name)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}>
-                  <Pill active={draftType === name}>{name}</Pill>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('shell.post', { category: categoryName(name) })} accessibilityState={{ selected: draftType === name }} key={name} onPress={() => setDraftType(name)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}>
+                  <Pill active={draftType === name}>{categoryName(name)}</Pill>
                 </Pressable>
               ))}
             </View>
             <ListingWorkspace key={`${draftType}-${session?.user.id ?? 'public'}`} category={draftType} mode="create" onAccount={() => setTab('profile')} onMessage={openListingConversation} />
             {access === 'member' ? <>
-              <Text style={styles.formLabel}>Start an activity</Text>
-              <Text style={styles.noteText}>Events, trips, jobs and groups open in Explore, where you can post them for review.</Text>
+              <Text style={styles.formLabel}>{t('shell.startActivity')}</Text>
+              <Text style={styles.noteText}>{t('shell.activityInfo')}</Text>
               <View style={styles.wrapRow}>
                 {(['Events', 'Trips', 'Jobs', 'Groups'] as const).map((name) => (
-                  <Pressable accessibilityRole="button" accessibilityLabel={`Post ${name}`} key={name} onPress={() => goToCategory(name)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}>
-                    <Pill>{name} →</Pill>
+                  <Pressable accessibilityRole="button" accessibilityLabel={t('shell.post', { category: categoryName(name) })} key={name} onPress={() => goToCategory(name)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}>
+                    <Pill>{categoryName(name)} →</Pill>
                   </Pressable>
                 ))}
               </View>
@@ -614,16 +612,16 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
       <Modal visible={cityPickerOpen} transparent animationType="fade" onRequestClose={() => setCityPickerOpen(false)}>
         <KeyboardAvoidingView style={styles.cityModalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.cityModalCard}>
-            <Text style={styles.cityModalTitle}>Choose your student city</Text>
-            <Text style={styles.cityModalExplanation}>Choose a city to filter genuine student listings. This uses your selection or saved profile, not GPS tracking.</Text>
-            <TextInput accessibilityLabel="Student city name" autoCapitalize="words" autoCorrect={false} maxLength={120}
+            <Text style={styles.cityModalTitle}>{t('shell.cityTitle')}</Text>
+            <Text style={styles.cityModalExplanation}>{t('shell.cityExplain')}</Text>
+            <TextInput accessibilityLabel={t('shell.cityName')} autoCapitalize="words" autoCorrect={false} maxLength={120}
               value={cityDraft} onChangeText={setCityDraft} onSubmitEditing={saveCity}
-              placeholder="Enter a city" placeholderTextColor={BRAND.subtle} style={styles.cityInput} />
-            {cityError ? <Text accessibilityRole="alert" style={styles.cityError}>{cityError}</Text> : null}
+              placeholder={t('shell.cityPlaceholder')} placeholderTextColor={BRAND.subtle} style={styles.cityInput} />
+            {cityError ? <Text accessibilityRole="alert" style={styles.cityError}>{'raw' in cityError ? cityError.raw : t(cityError.key)}</Text> : null}
             {cityCandidates?.length ? (
               <View style={styles.cityCandidates}>
                 {cityCandidates.map(c => (
-                  <Pressable key={`${c.geonameId ?? ''}|${c.name}|${c.region}|${c.countryCode}`} accessibilityRole="button" accessibilityLabel={`Use ${c.name}, ${c.region || c.country}`}
+                  <Pressable key={`${c.geonameId ?? ''}|${c.name}|${c.region}|${c.countryCode}`} accessibilityRole="button" accessibilityLabel={t('shell.cityUse', { name: c.name, where: c.region || c.country })}
                     onPress={() => setSelectedCity(c.name)} style={styles.cityCandidate}>
                     <Text style={styles.cityCandidateName}>{c.name}</Text>
                     <Text style={styles.cityCandidateMeta}>{[c.region, c.country].filter(Boolean).join(', ')}</Text>
@@ -634,30 +632,31 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                 </Pressable>
               </View>
             ) : null}
-            <Pressable accessibilityRole="button" accessibilityLabel="Show all cities"
+            {/* Named as shown (WCAG 2.5.3). */}
+            <Pressable accessibilityRole="button" accessibilityLabel={t('shell.cityAll')}
               onPress={() => setSelectedCity('__all__')} style={({ pressed }) => [styles.cityAllOption, pressed && styles.pressed]}>
-              <Text style={styles.cityAllOptionText}>Show listings from all cities</Text>
+              <Text style={styles.cityAllOptionText}>{t('shell.cityAll')}</Text>
             </Pressable>
             {features.cityLookup && access !== 'member' ? (
               // The server only answers city checks for confirmed members (JWT + student access),
               // so the action is not offered to guests or unconfirmed accounts.
               <Text style={styles.cityHint}>
-                {access === 'signed-out' ? 'Sign in to check a city name. You can still save any city.' : 'Confirm your email to check a city name. You can still save any city.'}
+                {t(access === 'signed-out' ? 'shell.citySignInHint' : 'shell.cityConfirmHint')}
               </Text>
             ) : null}
             <View style={styles.cityActions}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Cancel city selection"
+              <Pressable accessibilityRole="button" accessibilityLabel={t('shell.cityCancel')}
                 onPress={() => setCityPickerOpen(false)} style={styles.cityActionSecondary}>
-                <Text style={styles.cityActionSecondaryText}>Cancel</Text>
+                <Text style={styles.cityActionSecondaryText}>{t('shell.cancel')}</Text>
               </Pressable>
               {features.cityLookup && access === 'member' ? (
-                <Pressable accessibilityRole="button" accessibilityLabel="Check city name" disabled={cityChecking}
+                <Pressable accessibilityRole="button" accessibilityLabel={t('shell.cityCheck')} disabled={cityChecking}
                   onPress={() => void checkCity()} style={styles.cityActionSecondary}>
-                  <Text style={styles.cityActionSecondaryText}>{cityChecking ? 'Checking…' : 'Check city'}</Text>
+                  <Text style={styles.cityActionSecondaryText}>{t(cityChecking ? 'shell.checking' : 'shell.checkCity')}</Text>
                 </Pressable>
               ) : null}
-              <Pressable accessibilityRole="button" accessibilityLabel="Save student city"
-                onPress={saveCity} style={styles.cityActionPrimary}><Text style={styles.cityActionPrimaryText}>Save city</Text></Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel={t('shell.citySave')}
+                onPress={saveCity} style={styles.cityActionPrimary}><Text style={styles.cityActionPrimaryText}>{t('shell.citySave')}</Text></Pressable>
             </View>
           </View>
         </KeyboardAvoidingView>
