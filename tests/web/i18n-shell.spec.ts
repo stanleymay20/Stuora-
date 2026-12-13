@@ -56,7 +56,10 @@ test.describe('German shell, people, verification, savings, bot', () => {
     await page.goto('/');
     await expect(page.getByText('STUDIERENDENLEBEN, VERBUNDEN')).toBeVisible();
     await expect(page.getByRole('button', { name: 'In Wohnen suchen' })).toBeVisible();
-    await expect(page.getByLabel('Wohnungsanzeigen durchsuchen').first()).toBeVisible();
+    await expect(page.getByLabel('In Wohnungsanzeigen suchen').first()).toBeVisible();
+    // Search fields must not share a name with the "… durchsuchen" browse buttons.
+    for (const name of ['Wohnen durchsuchen', 'Veranstaltungen durchsuchen', 'Ausflüge durchsuchen', 'Stellenangebote durchsuchen'])
+      await expect(page.getByRole('textbox', { name, exact: true })).toHaveCount(0);
     await expect(page.getByText('Wohnungen aus der Community')).toBeVisible();
     await axe(page);
   });
