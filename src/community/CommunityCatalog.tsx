@@ -4,6 +4,9 @@ import { supabase } from '../backend/supabase';
 import { EditorialImage } from '../ui/EditorialImage';
 import { EmployerPanel, EmployerBadge } from './EmployerPanel';
 import { ActivityComposer, ActivityResponse } from './ActivityActions';
+import { useAuth } from '../account/AuthProvider';
+import JourneyPlanner from '../transit/JourneyPlanner';
+import { germanDevice } from './ProviderDetails';
 import ExternalFeed from './ExternalFeed';
 import { features } from '../backend/features';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -82,6 +85,8 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   onHousing: () => void;
   onSignIn: () => void;
 }) {
+  const { session } = useAuth();
+  const [showTransit, setShowTransit] = useState(false);
   const [plannerError, setPlannerError] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(true);
@@ -166,6 +171,16 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   return <View style={styles.list}>
     {category === 'Trips' ? <View style={styles.info}>
       <Text style={styles.sectionTitle}>Train journeys</Text>
+      {features.transitPlanner && session && <>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: showTransit }}
+          onPress={() => setShowTransit(v => !v)} style={styles.action}>
+          <Text style={styles.actionText}>{germanDevice()
+            ? showTransit ? 'VBB-Suche schließen' : 'Mit dem VBB planen · Berlin und Brandenburg'
+            : showTransit ? 'Hide VBB planner' : 'Plan with VBB · Berlin and Brandenburg'}</Text>
+        </Pressable>
+        {showTransit && <JourneyPlanner key={session.user.id} destination="" editableDestination
+          plannerUrl="https://www.vbb.de/fahrinfo/" de={germanDevice()} />}
+      </>}
       <Pressable accessibilityRole="link" onPress={async () => {
         setPlannerError(false);
         try { await Linking.openURL('https://int.bahn.de/en'); }
