@@ -47,6 +47,7 @@
     "@playwright/test": "1.56.1",
     "@types/node": "22.20.5",
     "@types/react": "~19.2.2",
+    "bcryptjs": "3.0.3",
     "typescript": "~6.0.3"
   },
   "overrides": {

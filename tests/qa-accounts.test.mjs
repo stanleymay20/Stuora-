@@ -42,6 +42,8 @@ test('QA manifest: run ids, roles and UUIDs are validated', () => {
   assert.throws(() => validateManifest({ ...m, accounts: m.accounts.map((a, i) => i ? a : { ...a, key: 'admin' }) }), /unknown role/);
   assert.throws(() => validateManifest({ ...m, accounts: m.accounts.map((a, i) => i ? a : { ...a, id: "x' or 1=1 --" }) }), /invalid/);
   assert.throws(() => validateManifest({ ...m, accounts: m.accounts.map((a, i) => i ? a : { ...a, email: 'someone@real.example' }) }), /does not match/);
+  assert.throws(() => buildCleanupSql(m, 'zzzz'), /run mismatch/);
+  assert.throws(() => buildCleanupSql(m, 'BAD!'), /Run id/);
   const sql = buildCreateSql(m, fakeHash);
   for (const a of m.accounts) assert.ok(!sql.includes(a.password), 'no password in SQL');
 });
@@ -125,9 +127,12 @@ test('QA cleanup: a changed email address is still cleaned up; partial cleanup i
   await db.exec(buildCreateSql(m, fakeHash));
   await db.exec(`update auth.users set email = 'renamed@elsewhere.example' where id = '${m.accounts[1].id}'`);
   await db.exec(`delete from public.moderators where user_id = '${m.accounts[3].id}'; delete from auth.users where id in ('${m.accounts[3].id}','${m.accounts[4].id}')`);
-  await db.exec(buildCleanupSql(m));
+  const cleanup = await db.exec(buildCleanupSql(m));
+  const result = cleanup.flatMap(step => step.rows).find(row => 'remaining' in row);
+  assert.deepEqual({ ...result }, { qa_accounts_removed: 4, already_absent: 2, remaining: 0 });
   assert.equal(await present(db, m), 0);
-  await db.exec(buildCleanupSql(m));                               // idempotent once everything is gone
+  const again = (await db.exec(buildCleanupSql(m))).flatMap(step => step.rows).find(row => 'remaining' in row);
+  assert.deepEqual({ ...again }, { qa_accounts_removed: 0, already_absent: 6, remaining: 0 }); // idempotent
   assert.equal(await present(db, m), 0);
 });
 
@@ -145,4 +150,7 @@ test('QA cleanup CLI: end to end from a manifest file, exclusive output, nothing
   assert.doesNotMatch(sql, /\blike\b/i, 'no email pattern matching');
   for (const a of m.accounts) assert.ok(sql.includes(a.id));
   assert.throws(() => execFileSync(process.execPath, [script, 'cleanup', 'rung'], { cwd, stdio: 'pipe' }), /EEXIST/);
+  // A manifest saved under another run's file name is refused.
+  writeSecretFile(join(cwd, '.local', 'qa-accounts-runh.json'), JSON.stringify(m));
+  assert.throws(() => execFileSync(process.execPath, [script, 'cleanup', 'runh'], { cwd, stdio: 'pipe' }), /run mismatch/);
 });

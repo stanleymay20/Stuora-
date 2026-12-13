@@ -18,7 +18,6 @@
 // a changed email address does not matter because nothing is matched by email.
 import { randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -120,8 +119,9 @@ commit;
 `;
 }
 
-export function buildCleanupSql(manifest) {
+export function buildCleanupSql(manifest, expectedRun = manifest?.run) {
   const m = validateManifest(manifest);
+  if (m.run !== assertRun(expectedRun)) throw new Error(`QA manifest run mismatch: manifest ${m.run}, requested ${expectedRun}.`);
   const values = m.accounts.map(a => `(${q(a.id)}::uuid, ${q(a.key)})`).join(', ');
   return `-- Fallback cleanup for QA run ${m.run}: exact manifest UUIDs only, never email patterns.
 -- Preferred: the delete-account Edge Function signed in as each account.
@@ -144,30 +144,37 @@ begin
     then raise exception 'A manifest account is a platform administrator, nothing deleted'; end if;
 end $$;
 delete from public.moderators where user_id in (select id from _qa_manifest);
-with gone as (delete from auth.users where id in (select id from _qa_manifest) returning id)
-select (select count(*) from gone) as qa_accounts_removed,
-       (select count(*) from _qa_manifest) - (select count(*) from gone) as already_absent,
-       (select count(*) from auth.users where id in (select id from _qa_manifest)) as remaining;
+-- Record what was deleted, then count what remains in a SEPARATE statement: a
+-- DELETE ... RETURNING CTE and a count in the same statement share one snapshot.
+create temporary table _qa_removed on commit drop as
+  with gone as (delete from auth.users where id in (select id from _qa_manifest) returning id)
+  select id from gone;
+select (select count(*) from _qa_removed)::int as qa_accounts_removed,
+       ((select count(*) from _qa_manifest) - (select count(*) from _qa_removed))::int as already_absent,
+       (select count(*) from auth.users where id in (select id from _qa_manifest))::int as remaining;
 commit;
 `;
 }
 
-function main([mode, run]) {
+async function main([mode, run]) {
   if (!['create', 'cleanup'].includes(mode)) throw new Error('usage: qa-accounts.mjs create|cleanup <run>');
   assertRun(run);
   const dir = secureDir('.local');
   const manifestPath = `${dir}/qa-accounts-${run}.json`;
   if (mode === 'create') {
-    const bcrypt = createRequire(import.meta.url)('bcryptjs');
+    const { default: bcrypt } = await import('bcryptjs'); // pinned devDependency
     const manifest = newManifest(run);
     writeSecretFile(manifestPath, JSON.stringify(manifest, null, 2));
+    // bcryptjs 3 emits $2b$ hashes; Supabase Auth (Go x/crypto/bcrypt) accepts them. The first QA
+    // sign-in on staging confirms this; if it fails, run the cleanup before anything else.
     writeSecretFile(`${dir}/qa-accounts-${run}.sql`, buildCreateSql(manifest, p => bcrypt.hashSync(p, 10)));
     console.log(`Wrote ${manifestPath} (passwords, 0600) and ${dir}/qa-accounts-${run}.sql (hashes only, 0600).`);
   } else {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    writeSecretFile(`${dir}/qa-cleanup-${run}.sql`, buildCleanupSql(manifest));
+    writeSecretFile(`${dir}/qa-cleanup-${run}.sql`, buildCleanupSql(manifest, run));
     console.log(`Wrote ${dir}/qa-cleanup-${run}.sql (0600).`);
   }
 }
 
-if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) main(process.argv.slice(2));
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url)
+  main(process.argv.slice(2)).catch(error => { console.error(error.message); process.exitCode = 1; });
