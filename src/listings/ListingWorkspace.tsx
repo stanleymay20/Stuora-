@@ -13,6 +13,7 @@ import { features } from '../backend/features';
 import { AudienceChoice, StudentOnlyBadge, type Audience } from '../account/AudienceChoice';
 import { useStudentVerification } from '../account/verification';
 import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import { isPartialPrice, parsePriceCents, priceInputText } from './price';
 import type { MessageKey } from '../i18n/messages';
 
 type Row = Database['public']['Tables']['listings']['Row'];
@@ -26,7 +27,8 @@ type Draft = { title: string; description: string; city: string; price: string; 
 
 const PAGE_SIZE = 24;
 const blank = (): Draft => ({ title: '', description: '', city: '', price: '', housingType: 'room', furnished: false, bills: false, condition: 'good' });
-// Prices follow the device locale (590 € in German, €590 in English); whole euros drop the cents.
+// Prices are shown in the APP language (de-DE "590 €", en-GB "€590"), not the device's;
+// whole euros drop the cents. Typed prices: see ./price.ts (comma or dot, exact cents).
 export function formatPrice(cents: number | null, locale?: string, freeLabel = 'Free'): string {
   const value = (cents ?? 0) / 100;
   if (value === 0) return freeLabel;
@@ -60,8 +62,8 @@ type Variant = 'primary' | 'secondary' | 'quiet';
 function Button({ title, onPress, disabled = false, variant = 'primary' }: { title: string; onPress: () => void; disabled?: boolean; variant?: Variant }) {
   return <Pressable accessibilityRole="button" accessibilityLabel={title} disabled={disabled} onPress={onPress} style={({ pressed }) => [s.button, variant === 'secondary' && s.buttonSecondary, variant === 'quiet' && s.buttonQuiet, disabled && s.disabled, pressed && s.pressed]}><Text style={[s.buttonText, variant === 'secondary' && s.buttonTextSecondary, variant === 'quiet' && s.buttonTextQuiet]}>{title}</Text></Pressable>;
 }
-function Field({ label, value, onChange, multiline = false }: { label: string; value: string; onChange: (v: string) => void; multiline?: boolean }) {
-  return <View><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChange} multiline={multiline} style={[s.input, multiline && s.description]} /></View>;
+function Field({ label, value, onChange, multiline = false, inputMode }: { label: string; value: string; onChange: (v: string) => void; multiline?: boolean; inputMode?: 'decimal' }) {
+  return <View><Text style={s.label}>{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={onChange} multiline={multiline} inputMode={inputMode} style={[s.input, multiline && s.description]} /></View>;
 }
 function Toggle({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
   return <View style={s.row}><Text>{label}</Text><Switch accessibilityLabel={label} value={value} onValueChange={onChange} /></View>;
@@ -212,7 +214,9 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     const field = (name: string) => embedded ? 'listings.' + name : name;
     if (search.trim()) query = query.ilike(field('title'), '%' + search.trim().replace(/[\\%_]/g, '\\$&') + '%');
     if (cityQuery.trim()) query = query.ilike(field('city'), '%' + cityQuery.trim().replace(/[\\%_]/g, '\\$&') + '%');
-    if (priceQuery.trim()) query = query.lte(field('price_cents'), Math.round(Number(priceQuery) * 100));
+    // Only a complete amount filters ("12," while typing does not); exact cents, either separator.
+    const maxCents = priceQuery.trim() ? parsePriceCents(priceQuery) : null;
+    if (maxCents !== null) query = query.lte(field('price_cents'), maxCents);
     void Promise.resolve(query).then((result: any) => {
       if (ac.signal.aborted) return;
       if (result.error) setError('listing.loadFailed');
@@ -242,7 +246,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     return normalizeItem(data);
   }
   function edit(item: Item) {
-    setDraft({ title: item.title, description: item.description, city: item.city, price: ((item.price_cents ?? 0) / 100).toFixed(2), housingType: item.housing_details?.housing_type ?? 'room', furnished: item.housing_details?.furnished ?? false, bills: item.housing_details?.bills_included ?? false, condition: item.marketplace_details?.item_condition ?? 'good' });
+    setDraft({ title: item.title, description: item.description, city: item.city, price: priceInputText(item.price_cents ?? 0, language), housingType: item.housing_details?.housing_type ?? 'room', furnished: item.housing_details?.furnished ?? false, bills: item.housing_details?.bills_included ?? false, condition: item.marketplace_details?.item_condition ?? 'good' });
     setEditing(true); setActionError(''); setNotice('');
   }
 
@@ -251,8 +255,8 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     if (draft.title.trim().length < 3 || draft.title.trim().length > 140) return setActionError('listing.titleLength');
     if (draft.city.trim().length < 2 || draft.city.trim().length > 120) return setActionError('listing.cityLength');
     if (draft.description.trim().length > 4000) return setActionError('listing.descriptionLength');
-    if (!/^\d{1,7}(\.\d{1,2})?$/.test(draft.price.trim())) return setActionError('listing.priceFormat');
-    const cents = Math.round(Number(draft.price.trim()) * 100);
+    const cents = parsePriceCents(draft.price);
+    if (cents === null) return setActionError('listing.priceFormat');
     setBusy(true);
     try {
       const fields = { p_kind: kind, p_title: draft.title.trim(), p_description: draft.description.trim(), p_city: draft.city.trim(), p_price_cents: cents, p_housing_type: draft.housingType, p_furnished: draft.furnished, p_bills_included: draft.bills, p_condition: draft.condition };
@@ -361,7 +365,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       <Field label={t('listing.fieldTitle')} value={draft.title} onChange={v => change('title', v)} />
       <Field label={t('listing.fieldDescription')} value={draft.description} onChange={v => change('description', v)} multiline />
       <Field label={t('listing.fieldCity')} value={draft.city} onChange={v => change('city', v)} />
-      <Field label={t(kind === 'housing' ? 'listing.fieldRent' : 'listing.fieldPrice')} value={draft.price} onChange={v => change('price', v)} />
+      <Field label={t(kind === 'housing' ? 'listing.fieldRent' : 'listing.fieldPrice')} value={draft.price} onChange={v => change('price', v)} inputMode="decimal" />
       <Text style={s.label}>{t(kind === 'housing' ? 'listing.housingType' : 'listing.itemCondition')}</Text>
       <View style={s.wrap}>{(kind === 'housing' ? ['room', 'wg', 'studio', 'apartment', 'sublet', 'temporary'] : ['new', 'like_new', 'good', 'fair']).map(value => <Pressable key={value} accessibilityRole="button" accessibilityLabel={kind === 'housing' ? housingTypeLabel(value, t) : conditionLabel(value, t)} accessibilityState={{ selected: value === (kind === 'housing' ? draft.housingType : draft.condition) }} onPress={() => kind === 'housing' ? change('housingType', value) : change('condition', value as Condition)} style={[s.choice, value === (kind === 'housing' ? draft.housingType : draft.condition) && s.chosen]}><Text style={[s.choiceText, value === (kind === 'housing' ? draft.housingType : draft.condition) && s.chosenText]}>{kind === 'housing' ? housingTypeLabel(value, t) : conditionLabel(value, t)}</Text></Pressable>)}</View>
       {kind === 'housing' ? <><Toggle label={t('listing.furnished')} value={draft.furnished} onChange={v => change('furnished', v)} /><Toggle label={t('listing.billsIncluded')} value={draft.bills} onChange={v => change('bills', v)} /></> : <Text style={s.hint}>{t('listing.oneItem')}</Text>}
@@ -438,7 +442,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
               </View>
               <View style={s.filterField}>
                 <Text style={s.filterLabel}>{t(kind === 'housing' ? 'listing.maxRent' : 'listing.maxPrice')}</Text>
-                <TextInput accessibilityLabel={t('listing.maxPriceLabel')} inputMode="decimal" value={maxPrice} onChangeText={value => { if (/^\d{0,7}(\.\d{0,2})?$/.test(value)) setMaxPrice(value); }} placeholder={t('listing.noMax')} placeholderTextColor="#646B80" style={s.filterInput} />
+                <TextInput accessibilityLabel={t('listing.maxPriceLabel')} inputMode="decimal" value={maxPrice} onChangeText={value => { if (isPartialPrice(value)) setMaxPrice(value); }} placeholder={t('listing.noMax')} placeholderTextColor="#646B80" style={s.filterInput} />
               </View>
             </View>
             <View style={s.filterActions}>
