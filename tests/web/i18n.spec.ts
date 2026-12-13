@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test } from '@playwright/test';
+import { backend } from './account-fixtures';
 
 // German and English from launch (evidence register row 21): device detection, the
 // visible Deutsch | English switch, a remembered choice, <html lang>, Stanley's
@@ -48,5 +49,95 @@ test.describe('switching', () => {
     await page.getByRole('radio', { name: 'English', exact: true }).click();
     await expect(page.getByText('Browse by category')).toBeVisible();
     expect(await page.evaluate(() => localStorage.getItem('gismate:language'))).toBe('en');
+  });
+});
+
+// Authentication and account data in German (row 21, pass criterion 2). Same mocked backend
+// as the English account tests; English behaviour is covered there, unchanged.
+test.describe('German account flows', () => {
+  test.use({ storageState: fresh, locale: 'de-DE' });
+  // A message key rendered as text (e.g. "account.profileSaved") means a missed t() call.
+  test.afterEach(async ({ page }) => {
+    const text = await page.locator('body').innerText();
+    expect(text.match(/\b(account|data|auth|validation|session|nav|section|category|home|language)\.[A-Za-z][A-Za-z.]*\b/g) ?? []).toEqual([]);
+  });
+  const openIch = async (page: import('@playwright/test').Page) => {
+    await page.goto('/');
+    await page.getByText('Ich', { exact: true }).first().click();
+    await expect(page.getByText('Willkommen bei GISMATE', { exact: true })).toBeVisible();
+  };
+
+  test('sign-in form, validation and provider errors are German, and the form passes WCAG 2.2 AA', async ({ page }) => {
+    await backend(page);
+    await openIch(page);
+    await expect(page.getByLabel('E-Mail', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Passwort', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Gib eine gültige E-Mail-Adresse ein.');
+    await page.getByLabel('E-Mail', { exact: true }).fill('alice@gisma-student.com');
+    await page.getByLabel('Passwort', { exact: true }).fill('bad-password');
+    await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+    await expect(page.getByRole('alert')).toContainText('E-Mail oder Passwort stimmen nicht.');
+    // The provider's own English text never reaches the screen.
+    await expect(page.getByText('Invalid login credentials')).toHaveCount(0);
+    const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    expect(result.violations.map(v => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+  });
+
+  test('sign-up and password reset are German, with the anti-enumeration wording kept', async ({ page }) => {
+    const api = await backend(page);
+    await openIch(page);
+    await page.getByRole('button', { name: 'Neu hier? Konto erstellen' }).click();
+    await expect(page.getByText('GISMATE-Konto erstellen', { exact: true })).toBeVisible();
+    await page.getByLabel('E-Mail', { exact: true }).fill('new@example.com');
+    await page.getByLabel('Passwort', { exact: true }).fill('long-enough-password');
+    await page.getByRole('button', { name: 'Konto erstellen', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Bestätige, dass du mindestens 16 bist, und akzeptiere die Nutzungsbedingungen, um ein Konto zu erstellen.');
+    await page.getByRole('checkbox', { name: 'Ich bin mindestens 16 Jahre alt' }).click();
+    await page.getByRole('checkbox', { name: 'Ich akzeptiere die Nutzungsbedingungen und habe die Datenschutzhinweise gelesen' }).click();
+    await page.getByRole('button', { name: 'Konto erstellen', exact: true }).click();
+    await expect(page.getByText(/Sieh in dein Postfach und bestätige dein Konto/)).toBeVisible();
+    await page.getByRole('button', { name: 'Passwort vergessen?' }).click();
+    await page.getByRole('button', { name: 'Link zum Zurücksetzen senden' }).click();
+    await expect(page.getByText('Falls zu dieser E-Mail ein Konto existiert, wurde ein Link zum Zurücksetzen des Passworts gesendet.')).toBeVisible();
+    expect(api.recoveries()).toBe(1);
+  });
+
+  test('a message already on screen follows a language switch', async ({ page }) => {
+    await backend(page);
+    await openIch(page);
+    await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+    await expect(page.getByRole('alert')).toHaveText('Gib eine gültige E-Mail-Adresse ein.');
+    await page.getByRole('radio', { name: 'English', exact: true }).first().click();
+    await expect(page.getByRole('alert')).toHaveText('Enter a valid email address.');
+  });
+
+  test('deletion asks for the German phrase, and the server still receives its own fixed phrase', async ({ page }) => {
+    await backend(page);
+    let body: Record<string, unknown> | null = null;
+    await page.route('**/functions/v1/delete-account', route => { body = route.request().postDataJSON(); return route.fulfill({ json: { ok: true } }); });
+    await openIch(page);
+    await page.getByLabel('E-Mail', { exact: true }).fill('alice@gisma-student.com');
+    await page.getByLabel('Passwort', { exact: true }).fill('correct-password');
+    await page.getByRole('button', { name: 'Anmelden', exact: true }).click();
+    await expect(page.getByText('Dein GISMATE-Pass', { exact: true })).toBeVisible();
+    await page.getByLabel('Anzeigename').fill('Alice Student');
+    await page.getByLabel('Stadt', { exact: true }).fill('Aachen');
+    await page.getByRole('button', { name: 'Profil erstellen', exact: true }).click();
+    await expect(page.getByText('Dein Profil wurde gespeichert.')).toBeVisible();
+    await page.getByRole('button', { name: 'Konto löschen' }).click();
+    await expect(page.getByText('Tippe MEIN KONTO LÖSCHEN', { exact: true })).toBeVisible();
+    await page.getByLabel('Passwort zur Bestätigung der Löschung').fill('correct horse battery');
+    // The English phrase is not the German screen's phrase: refused locally, nothing sent.
+    await page.getByLabel('Bestätigungssatz').fill('DELETE MY ACCOUNT');
+    await page.getByRole('button', { name: 'Endgültig löschen' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Tippe MEIN KONTO LÖSCHEN, um zu bestätigen.');
+    expect(body).toBeNull();
+    const result = await new AxeBuilder({ page }).withTags(TAGS).analyze();
+    expect(result.violations.map(v => `${v.id}: ${v.nodes.length}`)).toEqual([]);
+    await page.getByLabel('Bestätigungssatz').fill('MEIN KONTO LÖSCHEN');
+    await page.getByRole('button', { name: 'Endgültig löschen' }).click();
+    await expect.poll(() => body).not.toBeNull();
+    expect(body).toEqual({ confirmation: 'DELETE MY ACCOUNT', password: 'correct horse battery' });
   });
 });

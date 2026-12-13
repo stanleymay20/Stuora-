@@ -12,6 +12,8 @@ import { AdminPanel } from '../admin/AdminPanel';
 import { catalogueAccess } from './studentAccess';
 import { useStudentVerification } from './verification';
 import UniversityVerification from './UniversityVerification';
+import { useLanguage } from '../i18n/LanguageProvider';
+import type { MessageKey } from '../i18n/messages';
 
 const authRedirectUrl = () => Platform.OS === 'web' && typeof window !== 'undefined'
   ? window.location.origin
@@ -19,14 +21,15 @@ const authRedirectUrl = () => Platform.OS === 'web' && typeof window !== 'undefi
 
 // Any confirmed email is a member (private.is_member_account). Verified-student
 // status is a separate server entitlement (private.is_verified_student).
-function studentAccessLabel(session: Parameters<typeof catalogueAccess>[0], status: string | null | undefined, verifiedStudent: boolean) {
-  if (catalogueAccess(session) !== 'member') return 'Email not confirmed. Confirm it to use GISMATE.';
-  if (status === 'rejected') return 'Member · Student status removed by GISMATE';
-  return verifiedStudent ? 'Member · Verified student' : 'Member · Student verification optional';
+function studentAccessLabel(session: Parameters<typeof catalogueAccess>[0], status: string | null | undefined, verifiedStudent: boolean): MessageKey {
+  if (catalogueAccess(session) !== 'member') return 'account.access.unconfirmed';
+  if (status === 'rejected') return 'account.access.removed';
+  return verifiedStudent ? 'account.access.verified' : 'account.access.optional';
 }
 
 export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocument) => void } = {}) {
   const { session, initializing, profile, profileLoading, recoveryMode, error, reloadProfile, finishRecovery } = useAuth();
+  const { t } = useLanguage();
   const canEnableDiscovery = catalogueAccess(session) === 'member';
   const verification = useStudentVerification(session);
   const [signup, setSignup] = useState(false);
@@ -46,8 +49,9 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
   const consentedDiscovery = !!(profile?.is_discoverable && profile.discoverable_consented_at);
   const legacyDiscovery = !!(profile?.is_discoverable && !profile.discoverable_consented_at);
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState('');
-  const [issue, setIssue] = useState('');
+  // Message keys ('' when empty), translated at render so a language switch updates them.
+  const [notice, setNotice] = useState<MessageKey | ''>('');
+  const [issue, setIssue] = useState<MessageKey | ''>('');
   // Preserve the password-reset confirmation across the forced SIGNED_OUT event.
   const preserveRecoveryNotice = useRef(false);
   // A local one-minute hold prevents accidental repeat requests. The Auth
@@ -76,7 +80,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     const validation = credentialsError(email, password, signup);
     if (validation) { setIssue(validation); return; }
     if (signup && (!ageConfirmed || !termsAccepted)) {
-      setIssue('Confirm that you are at least 16 and accept the terms of use to create an account.');
+      setIssue('account.ageAndTerms');
       return;
     }
     setBusy(true); setIssue(''); setNotice('');
@@ -88,10 +92,10 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       setPassword('');
       if (signup && !result.data.session) {
         // Supabase hides whether the address already has an account (anti-enumeration).
-        setNotice('Check your email and confirm your account, then return to GISMATE. Already have an account with this email? Sign in, or use Forgot password.');
+        setNotice('account.checkEmail');
         setSignup(false);
       }
-    } catch { setIssue('Unable to connect. Please try again.'); }
+    } catch { setIssue('account.offline'); }
     finally { setBusy(false); }
   }
 
@@ -102,12 +106,12 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     try {
       const { error: recoveryError } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: authRedirectUrl() });
       if (recoveryError) {
-        setIssue('We could not send a reset link right now. Please wait a moment and retry.');
+        setIssue('account.resetFailed');
         return;
       }
       // Keep this response neutral so the UI does not disclose whether an address is registered.
-      setNotice('If an account exists for that email, a password reset link has been sent.');
-    } catch { setIssue('Unable to connect. Please try again.'); }
+      setNotice('account.resetSent');
+    } catch { setIssue('account.offline'); }
     finally { setBusy(false); }
   }
 
@@ -118,7 +122,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     // email confirmation state must not be stored as a public client flag.
     if (Date.now() - lastConfirmationRequest.current < 60_000) {
       setIssue('');
-      setNotice('Please wait a minute before requesting another confirmation email.');
+      setNotice('account.resendWait');
       return;
     }
     setBusy(true); setIssue(''); setNotice('');
@@ -133,12 +137,12 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       });
       if (resendError) {
         // Do not reveal whether this address belongs to an existing account.
-        setNotice('If your account is awaiting confirmation, please check your inbox. You can try again later. Already confirmed? Just sign in, or use Forgot password.');
+        setNotice('account.resendError');
       } else {
-        setNotice('If your account is awaiting confirmation, check your inbox for a new GISMATE email. Already confirmed? Just sign in, or use Forgot password.');
+        setNotice('account.resendSent');
       }
     } catch {
-      setIssue('Unable to connect. Please try again later.');
+      setIssue('account.offlineLater');
     } finally { setBusy(false); }
   }
 
@@ -149,7 +153,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     try {
       const { error: updateError } = await supabase.auth.updateUser({ password: newPassword });
       if (updateError) {
-        setIssue('Your password could not be updated. Request a new recovery link and retry.');
+        setIssue('account.passwordUpdateFailed');
         return;
       }
       setNewPassword(''); setConfirmPassword('');
@@ -159,14 +163,14 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       finishRecovery();
       const { error: signOutError } = await supabase.auth.signOut({ scope: 'local' });
       if (signOutError) {
-        setIssue('Password changed, but this device could not sign out. Please sign out manually.');
+        setIssue('account.passwordChangedSignOutFailed');
         return;
       }
       if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.hash) {
         window.history.replaceState({}, '', window.location.pathname + window.location.search);
       }
-      setNotice('Password updated successfully. Sign in again with your new password.');
-    } catch { setIssue('Unable to connect. Your password was not changed.'); }
+      setNotice('account.passwordUpdated');
+    } catch { setIssue('account.passwordOffline'); }
     finally { setBusy(false); }
   }
 
@@ -183,14 +187,14 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
         ? supabase.from('profiles').update(values).eq('id', session.user.id)
         : supabase.from('profiles').insert({ id: session.user.id, ...values, is_discoverable: canEnableDiscovery && discoverable });
       const result = await query.select('*').single();
-      if (result.error) { setIssue('Your profile could not be saved. Please retry.'); return; }
+      if (result.error) { setIssue('account.profileSaveFailed'); return; }
       if (profile && (canEnableDiscovery && discoverable) !== consentedDiscovery) {
         const { error: consentError } = await supabase.rpc('set_profile_discovery', { p_discoverable: canEnableDiscovery && discoverable });
-        if (consentError) { reloadProfile(); setIssue('Your profile was saved, but the discovery setting could not be changed.'); return; }
+        if (consentError) { reloadProfile(); setIssue('account.discoverySaveFailed'); return; }
       }
       reloadProfile();
-      setNotice('Your profile has been saved.');
-    } catch { setIssue('Unable to connect. Your changes have not been saved.'); }
+      setNotice('account.profileSaved');
+    } catch { setIssue('account.profileOffline'); }
     finally { setBusy(false); }
   }
 
@@ -198,37 +202,37 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     setBusy(true); setIssue(''); setNotice('');
     const { error: consentError } = await supabase.rpc('set_profile_discovery', { p_discoverable: keep });
     setBusy(false);
-    if (consentError) { setIssue('Your choice could not be saved. Please retry.'); return; }
+    if (consentError) { setIssue('account.choiceFailed'); return; }
     reloadProfile();
-    setNotice(keep ? 'Your profile is discoverable again.' : 'Your profile stays private.');
+    setNotice(keep ? 'account.discoverableAgain' : 'account.staysPrivate');
   }
 
   async function logout() {
     setBusy(true); setIssue('');
     try {
       const { error: logoutError } = await supabase.auth.signOut({ scope: 'local' });
-      if (logoutError) setIssue('Could not sign out. Please retry.');
-    } catch { setIssue('Could not sign out. Check your connection.'); }
+      if (logoutError) setIssue('account.signOutFailed');
+    } catch { setIssue('account.signOutOffline'); }
     finally { setBusy(false); }
   }
 
   const button = (label: string, action: () => void, disabled = false) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy || disabled} onPress={action} style={[styles.button, (busy || disabled) && styles.disabled]}><Text style={styles.buttonText}>{busy ? 'Please wait…' : label}</Text></Pressable>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy || disabled} onPress={action} style={[styles.button, (busy || disabled) && styles.disabled]}><Text style={styles.buttonText}>{busy ? t('account.pleaseWait') : label}</Text></Pressable>
   );
 
-  if (initializing) return <View style={styles.card}><ActivityIndicator /><Text>Restoring your session…</Text></View>;
+  if (initializing) return <View style={styles.card}><ActivityIndicator /><Text>{t('account.restoring')}</Text></View>;
 
   if (session && recoveryMode) return <View style={styles.card}>
-    <Text accessibilityRole="header" style={styles.heading}>Choose a new password</Text>
-    <Text style={styles.description}>Your recovery link was accepted. Set a new password to secure your GISMATE account.</Text>
-    {issue ? <Text accessibilityRole="alert" style={styles.error}>{issue}</Text> : null}
-    {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
-    <Text style={styles.label}>New password</Text>
-    <TextInput accessibilityLabel="New password" autoComplete="new-password" secureTextEntry value={newPassword} onChangeText={setNewPassword} editable={!busy} style={styles.input} />
-    <Text style={styles.label}>Confirm new password</Text>
-    <TextInput accessibilityLabel="Confirm new password" autoComplete="new-password" secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} editable={!busy} style={styles.input} />
-    {button('Update password', () => void updateRecoveredPassword())}
-    <Text style={styles.description}>Use at least 8 characters. GISMATE never asks you to send your password to another user.</Text>
+    <Text accessibilityRole="header" style={styles.heading}>{t('account.newPasswordTitle')}</Text>
+    <Text style={styles.description}>{t('account.newPasswordIntro')}</Text>
+    {issue ? <Text accessibilityRole="alert" style={styles.error}>{t(issue as MessageKey)}</Text> : null}
+    {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{t(notice as MessageKey)}</Text> : null}
+    <Text style={styles.label}>{t('account.newPassword')}</Text>
+    <TextInput accessibilityLabel={t('account.newPassword')} autoComplete="new-password" secureTextEntry value={newPassword} onChangeText={setNewPassword} editable={!busy} style={styles.input} />
+    <Text style={styles.label}>{t('account.confirmNewPassword')}</Text>
+    <TextInput accessibilityLabel={t('account.confirmNewPassword')} autoComplete="new-password" secureTextEntry value={confirmPassword} onChangeText={setConfirmPassword} editable={!busy} style={styles.input} />
+    {button(t('account.updatePassword'), () => void updateRecoveredPassword())}
+    <Text style={styles.description}>{t('account.passwordHint')}</Text>
   </View>;
 
   return <View style={styles.card}>
@@ -236,62 +240,62 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       <View style={styles.passportAvatar}><Text style={styles.passportInitial}>{profile.display_name.charAt(0).toUpperCase()}</Text></View>
       <View style={styles.passportInfo}>
         <Text style={styles.passportName}>{profile.display_name}</Text>
-        <Text style={styles.passportMeta}>{profile.city} · {studentAccessLabel(session, profile.student_status, verification.verifiedStudent)}</Text>
+        <Text style={styles.passportMeta}>{profile.city} · {t(studentAccessLabel(session, profile.student_status, verification.verifiedStudent))}</Text>
         {profile.bio ? <Text style={styles.passportBio}>{profile.bio}</Text> : null}
       </View>
     </View> : null}
     {/* A small brand row keeps the sign-in form on the first screen of a phone. */}
-    {!session ? <View style={styles.welcome}><StuoraMark size={36} /><Text style={styles.welcomeSubtitle}>Student life, all in one place.</Text></View> : null}
-    <Text accessibilityRole="header" style={styles.heading}>{session ? 'Your GISMATE Passport' : forgot ? 'Reset your password' : signup ? 'Create your GISMATE account' : 'Welcome to GISMATE'}</Text>
-    <Text style={styles.description}>{session ? 'Saved to your account and used on every device.' : forgot ? 'Enter your account email. We will send a secure recovery link if an account exists.' : 'Sign in or create an account with your personal or university email. Some campus features require student verification.'}</Text>
-    {(issue || error) ? <Text accessibilityRole="alert" style={styles.error}>{issue || error}</Text> : null}
-    {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
+    {!session ? <View style={styles.welcome}><StuoraMark size={36} /><Text style={styles.welcomeSubtitle}>{t('account.tagline')}</Text></View> : null}
+    <Text accessibilityRole="header" style={styles.heading}>{t(session ? 'account.passport' : forgot ? 'account.resetTitle' : signup ? 'account.signupTitle' : 'account.welcome')}</Text>
+    <Text style={styles.description}>{t(session ? 'account.passportIntro' : forgot ? 'account.resetIntro' : 'account.signinIntro')}</Text>
+    {(issue || error) ? <Text accessibilityRole="alert" style={styles.error}>{t((issue || error) as MessageKey)}</Text> : null}
+    {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{t(notice as MessageKey)}</Text> : null}
     {!session ? <>
-      <Text style={styles.label}>Email</Text>
-      <TextInput accessibilityLabel="Email" autoComplete="email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} editable={!busy} style={styles.input} />
+      <Text style={styles.label}>{t('account.email')}</Text>
+      <TextInput accessibilityLabel={t('account.email')} autoComplete="email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} editable={!busy} style={styles.input} />
       {forgot ? <>
-        {button('Send password reset link', () => void requestRecovery())}
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setForgot(false); setIssue(''); setNotice(''); }}><Text style={styles.link}>Back to sign in</Text></Pressable>
+        {button(t('account.sendReset'), () => void requestRecovery())}
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setForgot(false); setIssue(''); setNotice(''); }}><Text style={styles.link}>{t('account.backToSignin')}</Text></Pressable>
       </> : <>
-        <Text style={styles.label}>Password</Text>
-        <TextInput accessibilityLabel="Password" autoComplete={signup ? 'new-password' : 'current-password'} secureTextEntry value={password} onChangeText={setPassword} editable={!busy} style={styles.input} />
+        <Text style={styles.label}>{t('account.password')}</Text>
+        <TextInput accessibilityLabel={t('account.password')} autoComplete={signup ? 'new-password' : 'current-password'} secureTextEntry value={password} onChangeText={setPassword} editable={!busy} style={styles.input} />
         {signup ? <>
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: ageConfirmed }} aria-checked={ageConfirmed} accessibilityLabel="I am at least 16 years old" disabled={busy} onPress={() => setAgeConfirmed(v => !v)} style={styles.check}>
-            <Text style={styles.checkText}>{ageConfirmed ? '☑' : '☐'} I am at least 16 years old</Text>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: ageConfirmed }} aria-checked={ageConfirmed} accessibilityLabel={t('account.age')} disabled={busy} onPress={() => setAgeConfirmed(v => !v)} style={styles.check}>
+            <Text style={styles.checkText}>{ageConfirmed ? '☑' : '☐'} {t('account.age')}</Text>
           </Pressable>
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: termsAccepted }} aria-checked={termsAccepted} accessibilityLabel="I accept the terms of use and have read the privacy notice" disabled={busy} onPress={() => setTermsAccepted(v => !v)} style={styles.check}>
-            <Text style={styles.checkText}>{termsAccepted ? '☑' : '☐'} I accept the terms of use and have read the privacy notice</Text>
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: termsAccepted }} aria-checked={termsAccepted} accessibilityLabel={t('account.terms')} disabled={busy} onPress={() => setTermsAccepted(v => !v)} style={styles.check}>
+            <Text style={styles.checkText}>{termsAccepted ? '☑' : '☐'} {t('account.terms')}</Text>
           </Pressable>
         </> : null}
-        {button(signup ? 'Create account' : 'Sign in', () => void authenticate())}
-        {!signup ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setForgot(true); setIssue(''); setNotice(''); setPassword(''); }}><Text style={styles.link}>Forgot password?</Text></Pressable> : null}
-        {!signup ? <Pressable accessibilityRole="button" accessibilityLabel="Resend confirmation email" disabled={busy} onPress={() => void resendConfirmation()}><Text style={styles.link}>Didn't get your confirmation email? Resend</Text></Pressable> : null}
-        <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setSignup(v => !v); setForgot(false); setIssue(''); setNotice(''); }}><Text style={styles.link}>{signup ? 'Already have an account? Sign in' : 'New here? Create an account'}</Text></Pressable>
+        {button(t(signup ? 'account.createAccount' : 'account.signIn'), () => void authenticate())}
+        {!signup ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setForgot(true); setIssue(''); setNotice(''); setPassword(''); }}><Text style={styles.link}>{t('account.forgot')}</Text></Pressable> : null}
+        {!signup ? <Pressable accessibilityRole="button" accessibilityLabel={t('account.resendLabel')} disabled={busy} onPress={() => void resendConfirmation()}><Text style={styles.link}>{t('account.resend')}</Text></Pressable> : null}
+        <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setSignup(v => !v); setForgot(false); setIssue(''); setNotice(''); }}><Text style={styles.link}>{t(signup ? 'account.haveAccount' : 'account.newHere')}</Text></Pressable>
       </>}
     </> : <>
       <Text style={styles.description}>{session.user.email}</Text>
       {/* The access line already sits in the profile header once a profile exists. */}
-      {!profile ? <Text style={styles.trust}>{studentAccessLabel(session, null, verification.verifiedStudent)}</Text> : null}
+      {!profile ? <Text style={styles.trust}>{t(studentAccessLabel(session, null, verification.verifiedStudent))}</Text> : null}
       {legacyDiscovery ? (
         <View style={styles.banner} testID="legacy-discovery-banner">
-          <Text style={styles.bannerText}>Your profile was set to appear in the directory before GISMATE asked for your confirmation. It is hidden until you choose.</Text>
+          <Text style={styles.bannerText}>{t('account.legacyDiscovery')}</Text>
           <View style={styles.bannerActions}>
-            <Pressable accessibilityRole="button" disabled={busy || !canEnableDiscovery} onPress={() => void resolveLegacyDiscovery(true)} style={styles.bannerPrimary}><Text style={styles.bannerPrimaryText}>Show my profile</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resolveLegacyDiscovery(false)} style={styles.bannerSecondary}><Text style={styles.bannerSecondaryText}>Keep it private</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy || !canEnableDiscovery} onPress={() => void resolveLegacyDiscovery(true)} style={styles.bannerPrimary}><Text style={styles.bannerPrimaryText}>{t('account.showProfile')}</Text></Pressable>
+            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resolveLegacyDiscovery(false)} style={styles.bannerSecondary}><Text style={styles.bannerSecondaryText}>{t('account.keepPrivate')}</Text></Pressable>
           </View>
         </View>
       ) : null}
-      {profileLoading ? <ActivityIndicator /> : error ? button('Retry profile', reloadProfile) : <>
-        <Text style={styles.sectionLabel}>{profile ? 'Edit your profile' : 'Build your profile'}</Text>
-        <Text style={styles.label}>Display name</Text>
-        <TextInput accessibilityLabel="Display name" maxLength={80} value={name} onChangeText={setName} editable={!busy} style={styles.input} />
-        <Text style={styles.label}>City</Text>
-        <TextInput accessibilityLabel="City" placeholder="Enter your actual city" maxLength={120} value={city} onChangeText={setCity} editable={!busy} style={styles.input} />
-        <Text style={styles.label}>Bio (optional)</Text>
-        <TextInput accessibilityLabel="Bio" maxLength={600} multiline value={bio} onChangeText={setBio} editable={!busy} style={[styles.input, styles.bio]} />
-        <Pressable accessibilityRole="switch" aria-checked={discoverable} accessibilityState={{ checked: discoverable, disabled: busy || (!canEnableDiscovery && !discoverable) }} accessibilityLabel="Profile discoverable" disabled={busy || (!canEnableDiscovery && !discoverable)} onPress={() => setDiscoverable(v => !v)} style={styles.switchRow}><View style={[styles.switchTrack, discoverable && styles.switchTrackOn]}><View style={[styles.switchThumb, discoverable && styles.switchThumbOn]} /></View><Text style={styles.switchText}>Let signed-in GISMATE members discover my profile</Text></Pressable>
-        <Text style={styles.description}>{canEnableDiscovery ? 'Your profile is private by default. Turning discovery on lets every signed-in GISMATE member see your display name, city and bio. Your email is never shown in the directory.' : 'Confirm your email address before appearing in the directory.'}</Text>
-        {button(profile ? 'Save profile' : 'Create profile', () => void save())}
+      {profileLoading ? <ActivityIndicator /> : error ? button(t('account.retryProfile'), reloadProfile) : <>
+        <Text style={styles.sectionLabel}>{t(profile ? 'account.editProfile' : 'account.buildProfile')}</Text>
+        <Text style={styles.label}>{t('account.displayName')}</Text>
+        <TextInput accessibilityLabel={t('account.displayName')} maxLength={80} value={name} onChangeText={setName} editable={!busy} style={styles.input} />
+        <Text style={styles.label}>{t('account.city')}</Text>
+        <TextInput accessibilityLabel={t('account.city')} placeholder={t('account.cityPlaceholder')} maxLength={120} value={city} onChangeText={setCity} editable={!busy} style={styles.input} />
+        <Text style={styles.label}>{t('account.bioLabel')}</Text>
+        <TextInput accessibilityLabel={t('account.bio')} maxLength={600} multiline value={bio} onChangeText={setBio} editable={!busy} style={[styles.input, styles.bio]} />
+        <Pressable accessibilityRole="switch" aria-checked={discoverable} accessibilityState={{ checked: discoverable, disabled: busy || (!canEnableDiscovery && !discoverable) }} accessibilityLabel={t('account.discoverableLabel')} disabled={busy || (!canEnableDiscovery && !discoverable)} onPress={() => setDiscoverable(v => !v)} style={styles.switchRow}><View style={[styles.switchTrack, discoverable && styles.switchTrackOn]}><View style={[styles.switchThumb, discoverable && styles.switchThumbOn]} /></View><Text style={styles.switchText}>{t('account.discoverableText')}</Text></Pressable>
+        <Text style={styles.description}>{t(canEnableDiscovery ? 'account.discoveryInfo' : 'account.discoveryNeedsEmail')}</Text>
+        {button(t(profile ? 'account.saveProfile' : 'account.createProfile'), () => void save())}
       </>}
       {profile ? <UniversityVerification state={verification.state} loading={verification.loading} failed={verification.failed} onChanged={() => void verification.reload()} /> : null}
       <ModerationNotices userId={session.user.id} />
@@ -300,7 +304,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       {isAdmin ? <AdminPanel /> : null}
       <AccountDataControls />
       {/* Sign out is a plain row, apart from Save, so it is not pressed by mistake. */}
-      <Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={busy} onPress={() => void logout()} style={({ pressed }) => [styles.signOut, busy && styles.disabled, pressed && styles.pressed]}><Text style={styles.signOutText}>Sign out</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('account.signOut')} disabled={busy} onPress={() => void logout()} style={({ pressed }) => [styles.signOut, busy && styles.disabled, pressed && styles.pressed]}><Text style={styles.signOutText}>{t('account.signOut')}</Text></Pressable>
     </>}
     {onLegal ? <LegalLinks onNavigate={onLegal} /> : null}
   </View>;
