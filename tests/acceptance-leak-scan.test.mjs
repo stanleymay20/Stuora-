@@ -7,11 +7,15 @@ import test from 'node:test';
 import { countLeaks } from '../scripts/acceptance/leak-scan.mjs';
 
 const pw = ['Zq9-dummy-password-1', 'Zq9-dummy-password-2'];
+// Token-shaped fixtures are assembled at runtime so no credential-like literal sits in the
+// repository (secret scanners rightly flag those even when they are fake).
+const fakeJwt = ['eyJ' + 'A'.repeat(24), 'B'.repeat(16), 'sig'].join('.');
+const fakeBearer = ['Bearer', 'x'.repeat(32)].join(' ');
 test('finds passwords, JWTs and bearer headers; ignores clean output', () => {
   assert.equal(countLeaks(pw, ['PASS ISO-1 {"jobRows":0}']), 0);
   assert.equal(countLeaks(pw, ['filled Zq9-dummy-password-2 into field']), 1);
-  assert.equal(countLeaks(pw, ['token eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.sig']), 1);
-  assert.equal(countLeaks(pw, ['Authorization: Bearer sb_secret_abcdefghijklmnopqrstuvwxyz']), 1);
+  assert.equal(countLeaks(pw, [`token ${fakeJwt}`]), 1);
+  assert.equal(countLeaks(pw, [`Authorization: ${fakeBearer}`]), 1);
 });
 test('the command scans nested artefacts and prints only a count', () => {
   const m = join(mkdtempSync(join(tmpdir(), 'leak-m-')), 'm.json');
