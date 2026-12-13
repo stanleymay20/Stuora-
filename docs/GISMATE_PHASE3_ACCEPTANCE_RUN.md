@@ -6,7 +6,7 @@ Prepared 2026-12-13. Project `uptjcspizukpjcoayhtn` only.
 
 **Starting state** (Codex, 2026-12-13): 0 employer windows, 0 labelled QA accounts, 0 listings.
 
-**Hold A1 and A2 pending cleanup review.** On 13 December a local account cleanup after one AI request left two rows in `private.service_request_windows` keyed by the account UUID in `scope_key` (Codex).
+**Status (2026-12-13 17:3x):** the cleanup hold is **resolved**. Migration `20261213150000` is applied to staging (version `20261213162715`, `GISMATE_QUOTA_MIGRATION_APPLIED_20261213.md`). A1 and A2 now wait only for your approval of the run itself. *History:* on 13 December a local account cleanup after one AI request left two rows in `private.service_request_windows` keyed by the account UUID in `scope_key` (Codex).
 
 **Root cause (Claude, 2026-12-13):** this is not specific to QA. Every account deletion leaves rows keyed by that account's UUID, which have no purpose and never expire:
 - up to 6 per-account rate-limit windows in `service_request_windows`: AI, external data, delete attempts, export;
@@ -20,8 +20,8 @@ Auth never reuses a UUID, so these rows throttle nothing once the account is gon
 - Platform-wide windows (`'all'`) and other accounts are never touched.
 - Nothing runs for a live account, so limits cannot be reset.
 - A guard test fails if a future migration adds a per-account scope without covering it.
-- The migration is **not applied** to staging; that needs approval (A6).
-- **Until then:** the run uses `qa-accounts.mjs forget-windows <run>` after `delete-account`. It removes the same scopes for the manifest UUIDs only, and refuses while any manifest account still exists.
+- **Applied to staging on 13 December (A6 done).** Account and listing deletion now remove these rows themselves, and late requests are refused.
+- `qa-accounts.mjs forget-windows <run>` stays available only as a fallback for a database where the migration is absent; on staging it is not needed.
 
 **Retention classification** (applies to every run):
 
@@ -63,6 +63,27 @@ A read-only staging scan with fresh unused identifiers covered 416 columns with 
 
 **CI evidence** for branch `review/claude-a11y-20261213`: see the commit message of the evidence commit and PR #64's checks.
 
+## Run package `p3a1213` (prepared 2026-12-13, not executed)
+
+Generated locally with `scripts/qa-accounts.mjs`. Files are in `.local/` (mode 0600, ignored by Git). Passwords exist only in the manifest; the SQL carries bcrypt hashes only. Nothing has touched staging.
+
+| File | SHA-256 | Purpose |
+|---|---|---|
+| `qa-accounts-p3a1213.sql` | `88c1783b847149a1c41a0696624a20b148f1e23a4522ac54fa1a3c4db7e46592` | A1: creates the 6 accounts in one transaction; aborts if any would be an administrator or a verified student |
+| `qa-cleanup-p3a1213.sql` | `1813dcadf1dc163d7f8e643c6e9a78aa827864faf6e0943f869ee7af7ffd3a86` | A5 fallback only: exact manifest UUIDs |
+| `qa-residue-p3a1213.sql` | `a9e5d8fc6ae8109ffccae4d254c5e70bfaec888e097f510fe078eb57ca933db4` | Read-only zero-residue check |
+
+**Accounts:** `qa-member-a/-b/-c-p3a1213@qa.gismate.invalid`, `qa-moderator-p3a1213@qa.gismate.invalid`, `hr@qa-applicant-p3a1213.example`, `hr@qa-employer-p3a1213.example`. These addresses cannot receive mail.
+- The Auth email-confirmed flag is set so they can sign in without SMTP.
+- That is not university verification: none is a verified student and none is an administrator.
+
+**Before execution:**
+1. Re-check the SQL hash.
+2. Take the snapshot (`scripts/quota-rehearsal-snapshot.sql`).
+3. Confirm the employer window is closed.
+
+**First check after execution:** one sign-in per account on the QA preview. That confirms Supabase Auth accepts the generated bcrypt hashes. If it does not, clean up (A5) before anything else.
+
 ## 1. Approvals this run needs (none granted yet)
 
 | # | Action | Why it needs approval | When |
@@ -72,7 +93,7 @@ A read-only staging scan with fresh unused identifiers covered 416 columns with 
 | A3 | Your admin session: you sign in yourself in your own Chrome (see §2) | Only your account may approve employers or revoke them | EMP block |
 | A4 | Open the employer window for at most 4 hours. This is one `insert into private.employer_window`, run as the database owner; the table caps a window at 24 h | The window is the employer activation control | EMP block; asked separately at that moment |
 | A5 | Fallback cleanup SQL, only if `delete-account` fails for an account. It also removes those accounts' rate-limit windows | Destructive (exact manifest UUIDs only) | End |
-| A6 | **Either** apply migration `20261213150000_forget_deleted_rate_windows` to staging (preferred: it fixes every deletion, not only QA) **or** run `.local/qa-forget-windows-<run>.sql` after all accounts are deleted | Remote migration, or a destructive statement (allowlisted scopes, manifest UUIDs, refuses while any account exists) | Before A1 (migration) or at the end (run-specific) |
+| A6 | ~~Rate-limit cleanup~~: **done**. Migration `20261213150000` applied to staging 2026-12-13 (approved 17:26) | — | — |
 
 **Not needed and not done:** migrations, Edge Function deployments, secret changes, Cloudflare changes, merges, production access, purchases, external communications.
 
@@ -173,14 +194,14 @@ Requires separate approval covering additional fixtures, domain changes, exact r
 |---|---|---|
 | DATA-1 | `member_a` exports (`export_my_data`) | Contains `member_a`'s listings, messages it sent, its applications and reports; contains no other account's email or profile beyond what the conversation shows |
 | DATA-2 | `member_b` exports | Symmetric to DATA-1; neither export contains the other's private fields |
-| DATA-3 | Each account deletes itself with `delete-account` (Edge Function v16) | 200. Sign-in then fails. Owned listings, messages, applications and files are gone or anonymised as the privacy notice says. Each deletion appears in the function logs |
+| DATA-3 | Each account deletes itself with `delete-account` (Edge Function v16) | 200. Sign-in then fails. Its rate-limit rows are gone (trigger fired under the real Auth service). The device keeps none of its local data once PR #68 is merged (until then: record what remains). Owned listings, messages, applications and files are gone or anonymised as the privacy notice says. Each deletion appears in the function logs |
 | DATA-4 | Excluded pending separate retention approval | Lift suspensions before normal deletion. Deleting while suspended deliberately retains an email fingerprint. Never erase security records to satisfy cleanup. |
 
 ### CLN: cleanup and zero residue
 
 1. **Close the window:** confirm 0 rows in `private.employer_window`.
 2. **Delete the accounts:** delete every remaining QA account through `delete-account`. Use the fallback cleanup SQL (A5) only for accounts where that fails.
-2a. **Rate-limit windows:** if migration A6 is live, deletion already removed them. Otherwise run `node scripts/qa-accounts.mjs forget-windows <run>` and execute it (approved under A6). Record `rate_windows_removed`. If a QA listing had a photo attempt, check its `listing_hour` row by ledger id.
+2a. **Rate-limit windows:** removed by the deletion itself (migration applied). Verify with the residue check that every manifest UUID has 0 rows in both window tables. This is also the first proof through the **real Supabase Auth service**: `delete-account` deletes via GoTrue as `supabase_auth_admin`, so the trigger must fire there too. If any row remains, stop: that is a defect, not something to clean by hand. If a QA listing had a photo attempt, check its `listing_hour` row by ledger id.
 3. **Run the residue check** with `node scripts/qa-accounts.mjs residue <run>` and execute the generated read-only SELECT on staging. It checks UUIDs and original address fingerprints across UUID, text, varchar, their arrays and JSON/JSONB in public, private, auth and storage. Check changed identities separately without logging addresses.
 4. **Pass criterion** requires `columns_checked > 0`, `unchecked_columns = 0`, `cells_with_references = 0` and no remaining resources in the ledger. Reconcile column coverage against preflight. Errors, nulls or filtered reads block sign-off. Document any authorised retention separately.
 5. **Final state:** compare against the starting state. That means 0 QA accounts, 0 listings (unless real ones were added meanwhile, which would be reported), and administrator and moderator membership unchanged.
