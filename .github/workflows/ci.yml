@@ -228,6 +228,11 @@ jobs:
       - name: Reject stale signed-photo URLs after auth-session changes
         run: node --experimental-strip-types --test tests/photo-session-cache.test.mjs
 
+      - name: German and English catalogues match (keys, placeholders, nothing untranslated)
+        run: node --experimental-strip-types --test tests/i18n-catalogue.test.mjs
+      - name: Typed prices (comma or dot, exact cents)
+        run: node --experimental-strip-types --test tests/listing-price.test.mjs
+
       - name: Install browser for account regression tests
         run: npx playwright install --with-deps chromium
 
@@ -244,7 +249,7 @@ jobs:
           EXPO_PUBLIC_STUORA_AI_ASSISTANT: enabled
         run: |
           npm run export:web
-          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts tests/web/city-lookup.spec.ts tests/web/bot-ai.spec.ts tests/web/bot.spec.ts
+          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts tests/web/city-lookup.spec.ts tests/web/bot-ai.spec.ts tests/web/bot.spec.ts tests/web/a11y-provider-details.spec.ts
 
       - name: Test trusted listing photo upload in a photo-enabled web build
         env:
