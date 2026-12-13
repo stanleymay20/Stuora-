@@ -261,6 +261,19 @@ jobs:
       - name: Restore drill
         run: PGBIN=/usr/lib/postgresql/16/bin scripts/backup/restore-drill.sh
 
+  quota-deletion-concurrency:
+    # Real PostgreSQL 16 sessions with Supabase's role split (non-superuser postgres runs the
+    # migrations; supabase_auth_admin deletes users). Races account/listing deletion against
+    # quota writes: no orphan rows, late writes refused, limits unchanged, rollback/reinstall.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Deletion versus quota writes in separate sessions (R0-R10)
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/rate-windows-sessions.sh
+
   edge-origin-package:
     # Origin-only Edge Function package built from the LIVE staging sources
     # (deploy/edge-origin-20261213). Proves: reproducible from recorded live blobs;

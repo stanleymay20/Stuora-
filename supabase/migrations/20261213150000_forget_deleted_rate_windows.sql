@@ -67,4 +67,34 @@ begin
   end if;
 end $$;
 
+-- A writer can outlive the eligibility check in its caller. Serialize the
+-- counter upsert with parent deletion, including the first use of a scope.
+-- All existing bump functions use INSERT ON CONFLICT. Shared budgets skip
+-- this check. Changes to a counter's identity must also validate the new key.
+create or replace function private.require_rate_window_parent() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  if tg_table_name = 'listing_photo_attempt_windows' and new.scope = 'listing_hour' then
+    perform 1 from public.listings where id = new.scope_key::uuid for key share;
+  elsif (tg_table_name = 'service_request_windows' and new.scope in
+         ('ai_student_minute', 'ai_student_day', 'ext_student_minute', 'ext_student_day',
+          'delete_attempt_hour', 'export_student_day'))
+     or (tg_table_name = 'listing_photo_attempt_windows' and new.scope in ('student_minute', 'student_hour')) then
+    perform 1 from auth.users where id = new.scope_key::uuid for key share;
+  else
+    return new;
+  end if;
+  if not found or new.scope_key <> (new.scope_key::uuid)::text then
+    raise exception 'Rate window parent unavailable' using errcode = '42501';
+  end if;
+  return new;
+end $$;
+revoke all on function private.require_rate_window_parent() from public, anon, authenticated, service_role;
+drop trigger if exists service_window_parent_required on private.service_request_windows;
+drop trigger if exists photo_window_parent_required on private.listing_photo_attempt_windows;
+create trigger service_window_parent_required before insert or update of scope, scope_key
+  on private.service_request_windows for each row execute function private.require_rate_window_parent();
+create trigger photo_window_parent_required before insert or update of scope, scope_key
+  on private.listing_photo_attempt_windows for each row execute function private.require_rate_window_parent();
+
 commit;

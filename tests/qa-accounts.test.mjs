@@ -285,3 +285,23 @@ test('rate windows: reinstall refuses a tampered or disabled trigger', async t =
   await assert.rejects(db.exec(UPSQL), /unexpected definition/);
   await db.exec('rollback');
 });
+
+test('rate windows: late writes cannot recreate deleted account or listing counters', async t => {
+  const db = await stagingLike(); t.after(() => db.close());
+  const m = newManifest('late1'); await db.exec(buildCreateSql(m, fakeHash));
+  const id = m.accounts[0].id;
+  const listing = await insertListing(db, id);
+  await spend(db, id, listing);
+  await db.query('delete from auth.users where id=$1', [id]);
+  const late = async (sql, key) => assert.rejects(db.query(sql, [key]), e => e.code === '42501');
+  await late('select public.consume_account_deletion_attempt($1::uuid)', id);
+  await db.query("select set_config('request.jwt.claim.sub',$1,false)", [id]);
+  await db.exec('set role authenticated');
+  await assert.rejects(db.exec('select public.export_my_data()'), e => e.code === '42501' && /Rate window parent unavailable/.test(e.message));
+  await db.exec('reset role');
+  await late("select private.bump_listing_photo_attempt('student_hour',$1,5,interval '1 hour')", id);
+  await late("select private.bump_listing_photo_attempt('listing_hour',$1,5,interval '1 hour')", listing);
+  assert.equal(await windows(db, 'service_request_windows', id), 0);
+  assert.equal(await windows(db, 'listing_photo_attempt_windows', id), 0);
+  assert.equal(await windows(db, 'listing_photo_attempt_windows', listing), 0);
+});
