@@ -4,6 +4,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { de, en, type MessageKey } from './messages';
 
 export type Language = 'de' | 'en';
+/** BCP 47 tag for dates and numbers in the app language (not the browser's). */
+export const localeTag = (language: Language) => (language === 'de' ? 'de-DE' : 'en-GB');
 export const LANGUAGE_KEY = 'gismate:language';
 const catalogues: Record<Language, Record<MessageKey, string>> = { de, en };
 

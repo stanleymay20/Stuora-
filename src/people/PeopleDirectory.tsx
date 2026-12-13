@@ -81,7 +81,7 @@ export default function PeopleDirectory({ search: searchInput, onAccount }: { se
       <Text style={styles.subheading}>About</Text>
       <Text style={styles.description}>{selected.bio?.trim() || 'This student has not added a public bio.'}</Text>
       <Text style={styles.contactNote}>Private conversations currently begin from real marketplace or housing listings.</Text>
-      {selected.id !== session?.user.id ? <ReportButton kind="user" targetId={selected.id} label="Report profile" /> : null}
+      {selected.id !== session?.user.id ? <ReportButton kind="user" targetId={selected.id} /> : null}
     </View> : <>
       <View style={styles.filters}>
         <View style={styles.filterCopy}>
