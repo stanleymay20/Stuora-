@@ -11,7 +11,20 @@ Each row is one release requirement. Dates are UTC.
 - **R**: read-only inspection, with no behaviour exercised.
 - **—**: no evidence yet.
 
-A requirement is evidenced only at the class named in its gate. For example, L does not satisfy a gate that needs S.
+A requirement is evidenced only at the class named in its gate.
+
+## Readiness verdicts (2026-12-13, evidence-based; no percentages)
+
+| Gate | Verdict | Blocking evidence still missing |
+|---|---|---|
+| Private beta (15 voluntary testers) | **Not ready** | Transactional email (sender-domain decision); real multi-user acceptance on staging; E-04 applied before any employer use; legal pack reviewed (privacy notice, terms, imprint with real operator details); a production project restored and configured (currently paused; needs your authorisation); ops monitoring and backups running from `main` |
+| Public beta | **Not ready** | Everything above, plus: genuine university verification (`real-two-student.spec.ts` needs two independently verified students); recovery tested with real mail; accessibility audit (WCAG 2.2 AA) and DE/EN localisation pass; leaked-password protection decision; incident and disaster-recovery runbook rehearsed |
+| Web GA | **Not ready** | Everything above, plus: VBB production authorisation and live journeys; Ticketmaster commercial permission (or removal); a production domain and email identity; CSP enforcement (F-18); load and performance evidence; legal review completed by a qualified person |
+| Android GA | **Not ready** | Web GA prerequisites, plus: signed build on physical devices; Google Play closed test with 12 opted-in testers for 14 consecutive days (new personal account rule); store listing and data-safety form; version bump (versionCode 8, app 0.1.7) |
+| iOS GA | **Not ready** | Web GA prerequisites, plus: signed build on physical devices; Apple Developer Program membership (paid, needs your approval); TestFlight review; App Store privacy labels; version and build bump (build 2) |
+
+All five gates are currently blocked chiefly by owner decisions, sign-ins or paid items, not by open code defects. Every known code defect found so far is fixed or has a fix awaiting approval (E-04).
+ For example, L does not satisfy a gate that needs S.
 
 | # | Requirement | Gate needs | Status | Evidence (class, date, ref) | Remaining risk / dependency | Next action |
 |---|---|---|---|---|---|---|
@@ -31,7 +44,7 @@ A requirement is evidenced only at the class named in its gate. For example, L d
 | 8 | SMTP reply bounded (S-01) | L | Withdrawn, not a defect | L: core.ts line 181 pre-read cap; index.ts 20 s deadline | Non-streaming UTF-8 decode fails closed | Optional `{stream:true}` |
 | 9 | GitHub access: berkehanyercizen read-only | R | Done | R 2026-12-12: permission API returns `read`; 2 owner rulesets | Webhooks, deploy keys, secrets, environments and apps not readable via this proxy | Owner checks in GitHub settings |
 | 10 | CI on the revised commit | CI | See PR #62 | `a85a692`: dependency-audit, rls-authorization, trusted-media-edge, Cloudflare, Vercel and GitGuardian green; `verify` result in PR #62 | — | — |
-| 11 | Transactional email (SMTP, sender identity) | S | Blocked | — | Sender identity decision (owner); no Brevo account exists | Owner decision |
+| 11 | Transactional email (SMTP, sender identity) | S | Blocked | R 2026-12-13: Brevo, Resend and Mailtrap free tiers qualified (`GISMATE_SMTP_QUALIFICATION.md`) | No GISMATE-controlled sending domain; purchases not authorised | Owner decision (a/b/c in that doc) |
 | 12 | Auth flows (confirm, recover, resend, 8-digit, expiry, replay) | S | L/M only | L: institution-email tests. M: web account specs | No live email delivery | After 11 |
 | 13 | Real multi-user acceptance | S | Not started live | M: role-isolation and two-student specs exist | Needs real email or owner-created QA accounts | After 11, or owner approval of QA accounts |
 | 14 | VBB journeys (Berlin, Potsdam, Brandenburg an der Havel) | S | Blocked | S 2026-12-11: journey returns 503 `FEATURE_DISABLED` (no key); production request sent by Stanley 2026-12-12 11:29 UTC, no reply as of 21:3x | `VBB_ACCESS_ID` not set | Owner sets the secret in the dashboard |
