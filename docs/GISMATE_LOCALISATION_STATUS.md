@@ -75,6 +75,48 @@ The heuristic count finds about **322** visible strings still hard-coded in 24 f
 
 **Next:** the App shell (headings, search, navigation remnants), then the people directory, university verification, savings and the assistant overlay.
 
+## Update 2026-12-13, Round 2 (Claude)
+
+**PRs (all drafts; mocked evidence unless stated):**
+- **#75, typed prices:** decimal comma or dot, exact cents, no guessed grouping.
+- **#76, deletion failures (client + server, server NOT deployed):** report exactly what is known.
+- **This branch (shell, people, verification, savings, assistant), stacked on #75.**
+
+**Translated in this branch:**
+- App shell: hero, search chips and labels, category pages and copy, the create menu, the city picker and its errors.
+- People directory and university verification (the helper's own messages now carry catalogue keys).
+- Savings overlay; amounts and dates follow the app language.
+- GISMATE Bot launcher and panel: keyword-search answers are stored as keys, so an answer already on screen follows a language switch.
+
+**Accessibility fixes found on the way (WCAG 2.5.3, label in name):**
+- **Desktop bot launcher:** shows "Ask me / SEARCH BETA" but was named "Open GISMATE Bot". The name now contains the visible words.
+- **Verification:** "Send code" (named "Send verification code") and "Send request" (named "Send university request"). The visible text now equals the name.
+- **City picker:** "Show listings from all cities" was named "Show all cities", and "Save city" was named "Save student city". Both now match.
+
+**Deliberate change (follows the accepted app-language rule):** assistant result prices follow the app language. `bot.spec.ts` is updated with the reason: the English UI shows €590.00 even on a German device.
+
+**Correction to Round 1 (group files):**
+- I wrote that group files are "on in staging builds". That was wrong.
+- `features.groupFiles` needs `EXPO_PUBLIC_STUORA_ENV=staging` **and** `EXPO_PUBLIC_STUORA_GROUP_FILES=enabled`. No EAS profile in `eas.json` sets the latter (checked at 6f0902a). Photo and PDF uploads need further flags that are also unset.
+- On the server, `group-file-intake` has `GROUP_FILE_UPLOADS_COMPILED_IN = false`. Download and cleanup need the `STUORA_GROUP_FILES_ACTIVATION` secret, whose value is not visible to me.
+- Web preview builds take their variables from the hosting dashboards, which I cannot see: **unverified**, not assumed.
+- **Conclusion:** no reviewed build exposes group-file texts. They stay a lower priority.
+
+**Cross-stack dependency found:**
+- German category words in the assistant (for example the German suggestion "Wohnungen in Berlin") need the German search parser from **PR #66**, which is in the other stack (#66 → #70 → #72 → #74).
+- On this stack alone, German suggestions get the general guidance answer. The two stacks must ship together.
+- Tested in the combined-stack check: see `GISMATE_STACK_CHECK_20261213.md`.
+
+**Tests:**
+- `tests/web/i18n-shell.spec.ts` 30/30: German home, search labels, people error and retry, verification, savings error, assistant answer and keyboard send, and city-picker validation.
+- axe WCAG 2.2 AA in German on 6 views; a language switch; 320px reflow in DE and EN for home, people, profile and the bot panel.
+
+**Still English (heuristic count 215 → 107 strings in 16 files):**
+- Staff: `AdminPanel` (27), `ModerationQueue` (20), `EmployerPanel` (10).
+- Students: `ArrivalGuide` (11), community feed components (23), `StudentFunding` (5), `ErrorBoundary` (3), `Root` (2), `LegalPage` (long texts, lawyer review).
+- Server text: answers from the AI assistant, Edge Function errors, and the institution-email function's messages.
+- The 13 auth emails.
+
 ## Phase 3 (unchanged)
 
 The multi-user tests and in-app account deletion on staging remain **UNTESTED** (see `GISMATE_PHASE3_RESULTS_p3a1213.md`). The deletion tests here use a mocked backend; they show the German screen's behaviour and the request it sends, not the real deletion path.

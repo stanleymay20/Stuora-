@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import AnimatedStuoraMascot from './AnimatedStuoraMascot';
+import { useLanguage } from '../i18n/LanguageProvider';
 
 /**
  * The floating Bot is a character, not a cropped illustration in a round icon.
@@ -23,6 +24,7 @@ export default function FloatingStuoraBot({
   visible?: boolean;
 }) {
   // Safe default: no motion until the device's preference can be read.
+  const { t } = useLanguage();
   const [reduceMotion, setReduceMotion] = useState(true);
   useEffect(() => {
     let mounted = true;
@@ -45,8 +47,8 @@ export default function FloatingStuoraBot({
         <Pressable
           testID="floating-stuora-bot"
           accessibilityRole="button"
-          accessibilityLabel="Open GISMATE Bot"
-          accessibilityHint="Open the beta assistant for read-only searches of GISMATE"
+          accessibilityLabel={t('bot.open')}
+          accessibilityHint={t('bot.openHint')}
           onPress={onPress}
           style={({ pressed }) => [styles.fab, pressed && styles.pressed]}
         >
@@ -61,16 +63,17 @@ export default function FloatingStuoraBot({
       <Pressable
         testID="floating-stuora-bot"
         accessibilityRole="button"
-        accessibilityLabel="Open GISMATE Bot"
-        accessibilityHint="Open the beta assistant for read-only searches of GISMATE"
+        // The name contains the visible words (WCAG 2.5.3 label in name).
+        accessibilityLabel={t('bot.openDesktop')}
+        accessibilityHint={t('bot.openHint')}
         onPress={onPress}
         style={({ pressed }) => [styles.launcher, pressed && styles.pressed]}
       >
         <View pointerEvents="none" style={styles.mascotFrame}>
           <View style={styles.mascotScaled}><AnimatedStuoraMascot reducedMotion={reduceMotion} active={visible} /></View>
         </View>
-        <View style={styles.caption}><Text style={styles.captionText}>Ask me</Text></View>
-        <Text style={styles.beta}>SEARCH BETA</Text>
+        <View style={styles.caption}><Text style={styles.captionText}>{t('bot.askMe')}</Text></View>
+        <Text style={styles.beta}>{t('bot.searchBeta')}</Text>
       </Pressable>
     </View>
   );
