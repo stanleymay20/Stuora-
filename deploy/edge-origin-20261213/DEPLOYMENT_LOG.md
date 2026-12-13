@@ -23,19 +23,19 @@ Independent pre-check (Codex, 2026-12-13): all 37 live files are byte-identical 
 
 **Rollback (if needed):** deploy `baseline/external-data` the same way, then read back and confirm it is byte-identical to `baseline/` (version 30 content).
 
-## Tier 2: stuora-assistant. Deployed; byte-level read-back and functional checks pending
+## Tier 2: stuora-assistant. Deployed; integrity and origins verified; end-to-end AI not yet verified
 
 | Step | Time (UTC) | Evidence | Result |
 |---|---|---|---|
-| Backend state (condition 5) | before deploy | No `assistant_config` log entry between 2026-12-11 09:10 and 2026-12-13 09:10. The deployed v22 had not started in 48 h, so its server configuration was **not observed**. No 503 is assumed; the first startup log of v23 will show `flag`, `providers` and `origins` | ⏳ |
+| Backend state (condition 5) | before deploy | No `assistant_config` log entry between 2026-12-11 09:10 and 2026-12-13 09:10; v22's configuration was not observed, so no 503 was assumed | — |
 | Fresh live revalidation | 09:10 | `get_edge_function`: version **22**, ezbr `d96b99d15c3ef1926d9720ee34a12c19d978595863bf3d07620ba0ed26c07a1c`, `verify_jwt=true`, entry `stuora-assistant/index.ts`, map `deno.json`. Version and bundle hash are identical to the copy Codex byte-verified; any redeploy changes both | ✅ no drift |
 | Deploy `patched/stuora-assistant` (6 files, payload generated from the package as ASCII-escaped JSON) | 09:12:53 | **version 23**, ezbr `bbee57b66d229b0bdf7914aba5a123cce9d20a0bf9830e59b111b761f4bf370d`, `verify_jwt=true`, same entrypoint and import map | ✅ |
-| Read-back | after deploy | Same 6 file names; `_shared/http.ts` contains the single added `origins.add("https://qa-employer-e04.gismate-staging.pages.dev")`; the `core.ts` combining-mark range is intact. **Inline output, so not hashed by Claude.** Codex to confirm SHA-256 of all 6 files = `MANIFEST.tsv` `patched` | ⏳ byte check |
-| First startup `assistant_config` | — | Record `flag`, `providers` and `origins` (expected `origins` = previous + 1) | ⏳ |
-| OPTIONS from QA / MAIN / unapproved preview | — | Expected 204 + ACAO QA / 204 + ACAO MAIN / 403 `ORIGIN`. The preflight runs before the enabled check | ⏳ |
-| POST (signed-in QA member) | — | Depends on the observed backend state: `FEATURE_DISABLED` 503 if `flag=false` or no providers; otherwise a normal reply with `source` | ⏳ |
+| Read-back | after deploy | Claude: same 6 file names; the added origin line is present; the `core.ts` combining-mark range is intact. **Codex: all 6 files' SHA-256 = `MANIFEST.tsv` `patched`**; JWT, entrypoint and import map preserved | ✅ |
+| First startup `assistant_config` | Codex | `flag=true`, `providers=["groq"]`, `origins=5`. The previous count could not be retrieved | ✅ recorded |
+| OPTIONS from QA / MAIN / unapproved preview | Codex | 204 with exact origin / 204 with exact origin / 403 | ✅ |
+| POST (signed-in QA member) | Codex | **No POST reached v23**: the web build's `EXPO_PUBLIC_STUORA_AI_ASSISTANT` is off, so the Bot answered with keyword search ("Room in Berlin under 600 euros" → no matching listings). End-to-end AI is unverified; the QA-only activation proposal is in `docs/GISMATE_AI_ASSISTANT_QA_ACTIVATION.md` | 🟡 outstanding |
 
-**delete-account and institution-email have not been deployed.** They wait until stuora-assistant v23 is verified.
+**delete-account and institution-email remain paused** (Stanley, 10:16) until the authenticated assistant request is verified. No rollback is indicated.
 
 **Rollback for stuora-assistant:** deploy `baseline/stuora-assistant` (v22 content).
 

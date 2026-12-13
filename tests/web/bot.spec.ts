@@ -44,7 +44,11 @@ test('GISMATE Bot never fabricates jobs or implies a real generative model is ac
   await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
   await page.getByRole('button', { name: 'Working-student jobs' }).click();
   await expect(page.getByText(/No matching jobs were returned/)).toBeVisible();
-  await expect(page.getByText(/It does not use generative AI,/)).toBeVisible();
+  // The disclaimer must match the build: no AI claim without the switch, and an
+  // accurate AI disclosure when the assistant is switched on (QA preview builds).
+  await expect(page.getByText(process.env.EXPO_PUBLIC_STUORA_AI_ASSISTANT === 'enabled'
+    ? /Your question \(never your name, email or messages\) is sent to an AI service/
+    : /It does not use generative AI,/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Explore Jobs' })).toBeVisible();
   await page.getByRole('button', { name: 'Close GISMATE Bot' }).click();
   await expect(page.getByRole('button', { name: 'Open GISMATE Bot' })).toBeVisible();
