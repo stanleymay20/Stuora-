@@ -28,7 +28,23 @@
 | DATA-1a | Export, member A | **PASS** | Exactly A's 2 listings and group membership; no identifier of any other QA account |
 | — | Session hygiene | **PASS** | A signed out with global revocation (204); browser tabs closed |
 
-## Blocked: needs a decision
+## Run closed (2026-12-13, ~19:35): approved UUID-scoped cleanup executed
+
+Stanley approved Option 2 at 19:29. The run is closed. Everything that needed a second account was **NOT TESTED** and moves to the next run (new accounts need new approval):
+
+| ID | Test | Result |
+|---|---|---|
+| AUTH-3 | Sign-in of accounts B, C, moderator, both employer accounts | **UNTESTED** |
+| ISO-1 | B/C cannot read A's pending job (direct read), with positive control on A's marketplace item | **UNTESTED** |
+| AI-1 | Assistant never returns A's pending job to B | **UNTESTED** |
+| MSG-1–3 | Messaging; third party cannot read; block refuses, unblock restores | **UNTESTED** |
+| GROUP-1 | Membership and non-member privacy | **UNTESTED** |
+| DATA-2 | Export of B (no other account's data) | **UNTESTED** |
+| DATA-3 | Deletion through the app's `delete-account` (real Supabase Auth path) and sign-in refused afterwards, all six accounts | **UNTESTED** (accounts were removed by the fallback SQL instead) |
+
+Cleanup evidence: `GISMATE_PHASE3_CLEANUP_p3a1213.md`, section *Executed*.
+
+### History: why the multi-user steps were blocked
 
 Everything requiring a second account:
 - isolation of A's pending job from B, by direct read and by the assistant (ISO-1);
@@ -59,9 +75,8 @@ Everything requiring a second account:
 
 Moderation reports, suspensions, activity review by the moderator, employer flow, administrator actions, fallback SQL.
 
-## Current staging state
+## Current staging state (after cleanup)
 
-- 6 QA accounts active (no privileges beyond member/moderator).
-- QA records: 2 listings and 1 group with its owner membership, as listed in the ledger (`.local/p3a1213-ledger.json`).
-- No QA sessions open.
-- Employer window closed.
+- 0 QA accounts; 3 original accounts, 1 original student group, moderators and the single administrator byte-identical to the pre-cleanup snapshot.
+- Ledger records `761b533d…`, `2c473379…`, `89bd9d53…` absent.
+- Employer window closed; 63 migrations; no production change.
