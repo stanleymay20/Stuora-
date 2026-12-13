@@ -2,7 +2,6 @@
 // is publicly readable, and the listing-media cutover remains untouched.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
-import { singleSecretOrigins } from "../_shared/http.ts";
 import { decodeAndEncode } from "../listing-photo-intake/processor.ts";
 import { STAGING_API_URL } from "../listing-photo-intake/releaseGate.ts";
 import { safeOriginalName, downloadableName, plausiblePdfHeader } from "./preflight.ts";
@@ -17,9 +16,9 @@ const url = Deno.env.get("SUPABASE_URL");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const webOrigin = Deno.env.get("STUORA_ALLOWED_WEB_ORIGIN") ?? "";
-// Matching set: the configured origin plus, on the staging project only, the exact
-// shared staging Pages origins. The single secret still drives the release gates.
-const webOrigins = singleSecretOrigins(webOrigin, url ?? undefined);
+// Exact browser origins: the configured one plus, on the staging project only, the
+// employer QA preview alias. No wildcard. The single secret still drives the gates.
+const webOrigins = new Set([webOrigin, ...(url === STAGING_API_URL ? ["https://qa-employer-e04.gismate-staging.pages.dev"] : [])].filter(o => o !== ""));
 const admin = url === STAGING_API_URL && serviceKey
   ? createClient(url, serviceKey, {auth:{persistSession:false,autoRefreshToken:false}})
   : null;
@@ -34,7 +33,7 @@ function reply(status: number, data: object, origin: string|null) {
     "X-Content-Type-Options":"nosniff",
     "Vary":"Origin",
   };
-  if (origin !== null && webOrigins.has(origin)) {
+  if (origin && webOrigins.has(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Access-Control-Allow-Headers"] = "authorization, apikey, content-type, x-client-info";
     headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";

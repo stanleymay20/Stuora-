@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { allowedOrigins, appOrigins, preflight, singleSecretOrigins, STAGING_PAGES_ORIGINS } from "./http.ts";
+import { allowedOrigins, appOrigins, preflight } from "./http.ts";
 
 Deno.test("allowed origins tolerate trailing slash, quotes and case but never paths", () => {
   const host = "https://stuora-preview-git-fix-stuora-gen-ac6adc-stanleymay20s-projects.vercel.app";
@@ -37,20 +37,8 @@ Deno.test("Pages preflights are scoped to one site and one staging project", () 
   }
 });
 
-Deno.test("staging Pages origins are exact, frozen and contain no wildcard", () => {
-  assert.deepEqual([...STAGING_PAGES_ORIGINS], ["https://gismate-staging.pages.dev", "https://qa-employer-e04.gismate-staging.pages.dev"]);
-  assert.ok(Object.isFrozen(STAGING_PAGES_ORIGINS));
-  for (const o of STAGING_PAGES_ORIGINS) assert.match(o, /^https:\/\/[a-z0-9.-]+$/);
-});
-
-Deno.test("single-secret functions keep their configured origin and gain staging Pages origins on staging only", () => {
-  const configured = "https://gismate-staging.pages.dev";
-  const staging = singleSecretOrigins(configured, "https://uptjcspizukpjcoayhtn.supabase.co");
-  assert.deepEqual([...staging].sort(), [...STAGING_PAGES_ORIGINS].sort());
-  const custom = singleSecretOrigins("https://custom.example", "https://uptjcspizukpjcoayhtn.supabase.co");
-  assert.ok(custom.has("https://custom.example") && custom.has("https://qa-employer-e04.gismate-staging.pages.dev"));
-  const prod = singleSecretOrigins("https://gismate.example", "https://mljmifovcthvtuquvyzf.supabase.co");
-  assert.deepEqual([...prod], ["https://gismate.example"]);
-  assert.equal(singleSecretOrigins(undefined, undefined).size, 0);
-  assert.equal(singleSecretOrigins("*", "https://mljmifovcthvtuquvyzf.supabase.co").size, 0);
+Deno.test("staging origin set is exactly the stable site plus the QA preview alias", () => {
+  assert.deepEqual([...appOrigins(undefined, "https://uptjcspizukpjcoayhtn.supabase.co")].sort(),
+    ["https://gismate-staging.pages.dev", "https://qa-employer-e04.gismate-staging.pages.dev"]);
+  assert.equal(appOrigins(undefined, "https://mljmifovcthvtuquvyzf.supabase.co").size, 0);
 });

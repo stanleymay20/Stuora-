@@ -259,3 +259,34 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
       - name: Restore drill
         run: PGBIN=/usr/lib/postgresql/16/bin scripts/backup/restore-drill.sh
+
+  edge-origin-package:
+    # Origin-only Edge Function package built from the LIVE staging sources
+    # (deploy/edge-origin-20261213). Proves: reproducible from recorded live blobs;
+    # only origin lines differ; behaviour; baseline and patched both type-check.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+      - name: Guard (reproducible, origin lines only, no repository-only changes)
+        run: node --test deploy/edge-origin-20261213/package-guard.test.mjs
+      - name: Behaviour
+        run: deno test --allow-read --no-lock deploy/edge-origin-20261213/package.test.ts
+      - name: Type-check every packaged entry point (baseline and patched)
+        run: |
+          set -euo pipefail
+          for kind in baseline patched; do
+            d=deploy/edge-origin-20261213/$kind
+            for fn in external-data stuora-assistant delete-account institution-email group-file-intake; do
+              deno check --no-lock --config "$d/$fn/deno.json" "$d/$fn/$fn/index.ts"
+            done
+            deno check --no-lock --config "$d/group-file-download/deno.json" "$d/group-file-download/index.ts"
+            deno check --no-lock --config "$d/listing-photo-intake/listing-photo-intake/deno.json" "$d/listing-photo-intake/listing-photo-intake/index.ts"
+          done

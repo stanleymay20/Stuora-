@@ -3,7 +3,6 @@
 // Real student images are never sent to an external LLM or third-party URL.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
-import { singleSecretOrigins } from "../_shared/http.ts";
 import { decodeAndEncode } from "./processor.ts";
 import { STAGING_API_URL, trustedMediaWriteGate } from "./releaseGate.ts";
 import {
@@ -15,9 +14,9 @@ const url = Deno.env.get("SUPABASE_URL");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const allowedOrigin = Deno.env.get("STUORA_ALLOWED_WEB_ORIGIN") ?? "";
-// Matching set: the configured origin plus, on the staging project only, the exact
-// shared staging Pages origins. The single secret still drives the release gates.
-const allowedOrigins = singleSecretOrigins(allowedOrigin, url ?? undefined);
+// Exact browser origins: the configured one plus, on the staging project only, the
+// employer QA preview alias. No wildcard. The single secret still drives the gates.
+const allowedOrigins = new Set([allowedOrigin, ...(url === STAGING_API_URL ? ["https://qa-employer-e04.gismate-staging.pages.dev"] : [])].filter(o => o !== ""));
 // Missing custom browser-origin configuration is acceptable for DISABLED
 // staging startup; never let it silently authorize mutations.
 if (url !== STAGING_API_URL || !anonKey || !serviceKey)
