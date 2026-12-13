@@ -117,6 +117,22 @@ The heuristic count finds about **322** visible strings still hard-coded in 24 f
 - Server text: answers from the AI assistant, Edge Function errors, and the institution-email function's messages.
 - The 13 auth emails.
 
+## Update 2026-12-13, Round 2 continued: community, error screen, link notice (branch `review/claude-i18n-community-20261213`, on #77)
+
+**Translated (DE/EN, rendered from catalogue keys so they follow a language switch):**
+- `CommunityCatalog`: jobs, events and trips lists and details; loading, error and retry; empty states; filters; workplace mode (Vor Ort / Hybrid / Remote); review notices. Dates now use the app language (German: "14.05.2027, 18:30", always Berlin time) instead of a fixed en-GB format.
+- `ActivityActions`: the post form, validation and server errors (stored as keys, so a language switch re-renders them), apply / join / RSVP / leave / close.
+- `ErrorBoundary`: it sits outside the language provider because it also catches the provider's failures, so it reads the remembered or device language directly (`initialLanguage()` is now exported).
+- `Root`: the email-link notice. The "OK" button is now named "OK, dismiss link message" / "OK, Hinweis zum Link schließen" (WCAG 2.5.3: the visible text is part of the name).
+
+**Bug fixed:** the "verified students only" badge on community entries read `audience` from the stylesheet, so it never appeared. It now uses the entry's own `audience`, and tests assert it shows for `verified_students` entries and not for `members` entries.
+
+**Also fixed on #77 (`e07c582`):** in German, three search fields had the same name as the category browse buttons ("Veranstaltungen durchsuchen"), so two controls shared one name. All five listing search fields are now "In … suchen". A test asserts that no text field shares a browse button's name. This also fixed #77's CI failure in `external-feed.spec.ts`.
+
+**Tests:** `tests/web/i18n-community.spec.ts` covers German jobs, events and trips (labels, date format, badge, error and retry, composer validation, axe WCAG 2.2 AA), the English badge, and 320px reflow on all three pages. It passed 42/42 over three repeats. `external-feed.spec.ts` was updated for German community copy and passes with feeds enabled.
+
+**Still English:** staff screens (`AdminPanel`, `ModerationQueue`, `EmployerPanel`); `ArrivalGuide` and `StudentFunding` (these hold official programme facts, so they need a source-checked translation, not a literal one); `LegalPage` (needs a lawyer); server-side texts; the 13 auth emails. A native-speaker review of all German copy is still recommended before GA.
+
 ## Phase 3 (unchanged)
 
 The multi-user tests and in-app account deletion on staging remain **UNTESTED** (see `GISMATE_PHASE3_RESULTS_p3a1213.md`). The deletion tests here use a mocked backend; they show the German screen's behaviour and the request it sends, not the real deletion path.

@@ -93,7 +93,8 @@ test('external jobs: vacancies are attributed, link out, flag partial outages an
   await label.click();
   expect(new URL((await toAdzuna).url()).hostname).toBe('www.adzuna.de');
   const before = bodies.length;
-  await page.getByRole('button', { name: 'Refresh listings' }).click();
+  // The app is in German at this point; the community refresh button is translated.
+  await page.getByRole('button', { name: 'Einträge aktualisieren' }).click();
   await expect.poll(() => bodies.length).toBeGreaterThan(before);
 });
 
@@ -178,7 +179,8 @@ test('event search and city filters are visible and real external results remain
   await page.getByRole('button', { name: /‹ Zurück/ }).click();
   await page.getByText('Alle anzeigen (0)').click();
   await expect.poll(async () => Math.abs((await card.boundingBox())!.y - top)).toBeLessThan(5);
-  await expect(page.getByText('No student-posted events found.', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Clear city filter', exact: true }).click();
+  // Community copy is translated, and the app is in German here.
+  await expect(page.getByText('Keine Veranstaltungen von Studierenden gefunden.', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Stadtfilter entfernen', exact: true }).click();
   await expect(page.getByText('Choose a city using the filter above to see external events.')).toBeVisible();
 });
