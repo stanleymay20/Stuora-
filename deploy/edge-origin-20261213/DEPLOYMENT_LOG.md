@@ -61,8 +61,8 @@ Independent pre-checks (Codex, before merge):
 
 | Step | Time (UTC) | Evidence | Result |
 |---|---|---|---|
-| PR #65 head unchanged | 10:2x | Head `57170462bb3d…` = verified commit; base `qa/employer-e04` = `3af1aa0`; mergeable, clean | ✅ |
-| Merge (merge commit, pinned to the head SHA) | 10:2x | `qa/employer-e04` → **`728a98b793e387cd8659cb203427dbbeef5208dd`** (parents `3af1aa0`, `5717046`). The merge tree is identical to the verified `5717046` tree | ✅ |
+| PR #65 head unchanged | 10:19 | Head `57170462bb3d…` = verified commit; base `qa/employer-e04` = `3af1aa0`; mergeable, clean | ✅ |
+| Merge (merge commit, pinned to the head SHA) | 10:19 | `qa/employer-e04` → **`728a98b793e387cd8659cb203427dbbeef5208dd`** (parents `3af1aa0`, `5717046`). The merge tree is identical to the verified `5717046` tree | ✅ |
 | Cloudflare Pages build | after merge | Check run "Cloudflare Pages": success. Deployment `99690b31` (`https://99690b31.gismate-staging.pages.dev`); branch alias `https://qa-employer-e04.gismate-staging.pages.dev` | ✅ built |
 | Build log shows `GISMATE AI assistant UI: ENABLED (QA preview qa/employer-e04)` | — | The log is in the Cloudflare dashboard (sign-in required; Claude cannot read it) | ⏳ Codex |
 | Main staging and production unaffected | — | No rebuild of main staging was triggered by this merge; production is paused and untouched. The code gate strips the switch on every other Cloudflare build | ⏳ confirm on next main-staging build log |
