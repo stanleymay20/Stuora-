@@ -1,54 +1,107 @@
 // Prepares clearly labelled, isolated QA accounts for staging acceptance testing.
-// Passwords are generated here and written ONLY to .local/qa-accounts-<run>.json
-// (git-ignored, mode 0600). The SQL contains bcrypt hashes, never passwords.
-// No account is verified as a university student and none is an administrator.
 //
-//   node scripts/qa-accounts.mjs create <run>   -> .local/qa-accounts-<run>.sql
-//   node scripts/qa-accounts.mjs cleanup <run>  -> .local/qa-cleanup-<run>.sql
+// Secrets: passwords are generated here and written ONLY to the run manifest
+// .local/qa-accounts-<run>.json. The SQL files carry bcrypt hashes, never
+// passwords, but are treated as sensitive too. Every file is created
+// exclusively (it never overwrites) with mode 0600, inside .local/ forced to
+// mode 0700. .local/ is ignored by the repository's .gitignore.
 //
-// Requires bcryptjs (NODE_PATH or a local install); staging only, by approval.
+// No account is a university-verified student and none is an administrator.
+//
+//   node scripts/qa-accounts.mjs create <run>   -> manifest + .local/qa-accounts-<run>.sql
+//   node scripts/qa-accounts.mjs cleanup <run>  -> .local/qa-cleanup-<run>.sql (fallback)
+//
+// Preferred cleanup is the delete-account Edge Function, signed in as each
+// account. The fallback SQL deletes only the exact UUIDs in the manifest and
+// aborts unless every remaining one still carries this run's QA metadata and
+// none is a platform administrator. Accounts already deleted are skipped, and
+// a changed email address does not matter because nothing is matched by email.
 import { randomBytes, randomUUID } from 'node:crypto';
-import { writeFileSync, readFileSync, existsSync, chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
-const [mode, run] = process.argv.slice(2);
-if (!['create', 'cleanup'].includes(mode) || !/^[a-z0-9]{4,12}$/.test(run ?? ''))
-  throw new Error('usage: qa-accounts.mjs create|cleanup <run: 4-12 lowercase letters/digits>');
-mkdirSync('.local', { recursive: true });
-const secrets = `.local/qa-accounts-${run}.json`;
+export const RUN_PATTERN = /^[a-z0-9]{4,12}$/;
+
+export function assertRun(run) {
+  if (!RUN_PATTERN.test(run ?? '')) throw new Error('Run id must be 4-12 lowercase letters or digits.');
+  return run;
+}
 
 // Roles approved on 2026-12-13: two independent members, an ordinary member, a
 // moderator, an employer applicant and an employer to be approved by Stanley.
-export const roles = run => [
-  { key: 'member_a', email: `qa-member-a-${run}@qa.gismate.invalid`, name: 'QA Member A (test account)' },
-  { key: 'member_b', email: `qa-member-b-${run}@qa.gismate.invalid`, name: 'QA Member B (test account)' },
-  { key: 'member_c', email: `qa-member-c-${run}@qa.gismate.invalid`, name: 'QA Ordinary Member (test account)' },
-  { key: 'moderator', email: `qa-moderator-${run}@qa.gismate.invalid`, name: 'QA Moderator (test account)', moderator: true },
-  { key: 'employer_applicant', email: `hr@qa-applicant-${run}.example`, name: 'QA Employer Applicant (test account)' },
-  { key: 'employer_approved', email: `hr@qa-employer-${run}.example`, name: 'QA Employer (test account)' },
-];
+export function roles(run) {
+  assertRun(run);
+  return [
+    { key: 'member_a', email: `qa-member-a-${run}@qa.gismate.invalid`, name: 'QA Member A (test account)' },
+    { key: 'member_b', email: `qa-member-b-${run}@qa.gismate.invalid`, name: 'QA Member B (test account)' },
+    { key: 'member_c', email: `qa-member-c-${run}@qa.gismate.invalid`, name: 'QA Ordinary Member (test account)' },
+    { key: 'moderator', email: `qa-moderator-${run}@qa.gismate.invalid`, name: 'QA Moderator (test account)', moderator: true },
+    { key: 'employer_applicant', email: `hr@qa-applicant-${run}.example`, name: 'QA Employer Applicant (test account)' },
+    { key: 'employer_approved', email: `hr@qa-employer-${run}.example`, name: 'QA Employer (test account)' },
+  ];
+}
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const q = s => `'${String(s).replace(/'/g, "''")}'`;
 
-if (mode === 'create') {
-  if (existsSync(secrets)) throw new Error(`${secrets} exists; choose a new run id`);
-  const bcrypt = createRequire(import.meta.url)('bcryptjs');
+/** Forces .local (or the given directory) to exist with mode 0700 and refuses symlinks. */
+export function secureDir(dir) {
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = lstatSync(dir);
+  if (!st.isDirectory() || st.isSymbolicLink()) throw new Error(`${dir} must be a real directory.`);
+  chmodSync(dir, 0o700);
+  return dir;
+}
+
+/** Creates a new file exclusively with mode 0600; never overwrites. */
+export function writeSecretFile(path, content) {
+  const fd = openSync(path, 'wx', 0o600);
+  try { writeSync(fd, content); } finally { closeSync(fd); }
+  chmodSync(path, 0o600);
+}
+
+/** The manifest is the only source of identities for cleanup. */
+export function newManifest(run, now = new Date()) {
   const accounts = roles(run).map(r => ({ ...r, id: randomUUID(), password: randomBytes(24).toString('base64url') }));
-  writeFileSync(secrets, JSON.stringify({ run, created: new Date().toISOString(), accounts }, null, 2), { mode: 0o600 });
-  chmodSync(secrets, 0o600);
-  const rows = accounts.map(a => ({ ...a, hash: bcrypt.hashSync(a.password, 10) }));
-  const sql = `-- QA accounts for staging run ${run}. Labelled test accounts; not verified students; no administrator.
+  return { run, created: now.toISOString(), accounts };
+}
+
+export function validateManifest(m) {
+  assertRun(m?.run);
+  const expected = roles(m.run).map(r => r.key);
+  if (!Array.isArray(m.accounts) || m.accounts.length !== expected.length) throw new Error('Manifest has an unexpected number of accounts.');
+  const seen = new Set();
+  const emailFor = Object.fromEntries(roles(m.run).map(r => [r.key, r.email]));
+  for (const a of m.accounts) {
+    if (!UUID.test(a.id ?? '') || seen.has(a.id)) throw new Error('Manifest contains an invalid or duplicate account id.');
+    if (!expected.includes(a.key)) throw new Error(`Manifest contains an unknown role ${a.key}.`);
+    // The manifest records the ORIGINAL address; the account may have changed it since.
+    if (a.email !== emailFor[a.key]) throw new Error(`Manifest email for ${a.key} does not match run ${m.run}.`);
+    seen.add(a.id);
+  }
+  if (new Set(m.accounts.map(a => a.key)).size !== expected.length) throw new Error('Manifest roles are incomplete or duplicated.');
+  return m;
+}
+
+export function buildCreateSql(manifest, hash) {
+  const m = validateManifest(manifest);
+  const rows = m.accounts.map(a => ({ ...a, hash: hash(a.password) }));
+  const meta = a => JSON.stringify({ qa_run: m.run, qa_role: a.key });
+  return `-- QA accounts for staging run ${m.run}. Labelled test accounts; not verified students; no administrator.
 begin;
 do $$ begin
-  if exists (select 1 from auth.users where email like '%-${run}@qa.gismate.invalid' or email like 'hr@qa-%-${run}.example')
-    then raise exception 'QA run ${run} already exists'; end if;
+  if exists (select 1 from auth.users where id in (${rows.map(a => q(a.id)).join(', ')}))
+     or exists (select 1 from auth.users where raw_user_meta_data->>'qa_run' = ${q(m.run)})
+    then raise exception 'QA run ${m.run} already exists'; end if;
 end $$;
 insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
   raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
   confirmation_token, recovery_token, email_change_token_new, email_change, email_change_token_current, reauthentication_token, phone_change, phone_change_token)
 values
 ${rows.map(a => `  ('00000000-0000-0000-0000-000000000000', ${q(a.id)}, 'authenticated', 'authenticated', ${q(a.email)}, ${q(a.hash)}, now(),
-   '{"provider":"email","providers":["email"]}', ${q(JSON.stringify({ qa_run: run, qa_role: a.key }))}, now(), now(), '', '', '', '', '', '', '', '')`).join(',\n')};
+   '{"provider":"email","providers":["email"]}', ${q(meta(a))}, now(), now(), '', '', '', '', '', '', '', '')`).join(',\n')};
 insert into auth.identities (id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
 values
 ${rows.map(a => `  (gen_random_uuid(), ${q(a.id)}, ${q(a.id)}, 'email', ${q(JSON.stringify({ sub: a.id, email: a.email, email_verified: true }))}, null, now(), now())`).join(',\n')};
@@ -56,27 +109,65 @@ ${rows.map(a => `select set_config('request.jwt.claim.sub', ${q(a.id)}, true); s
 insert into public.profiles (id, display_name, city) values (${q(a.id)}, ${q(a.name)}, 'Berlin');
 reset role;`).join('\n')}
 ${rows.filter(a => a.moderator).map(a => `insert into public.moderators (user_id) values (${q(a.id)});`).join('\n')}
-select count(*) as qa_accounts_created from auth.users where email like '%-${run}@qa.gismate.invalid' or email like 'hr@qa-%-${run}.example';
-commit;
-`;
-  writeFileSync(`.local/qa-accounts-${run}.sql`, sql);
-  console.log(`Wrote .local/qa-accounts-${run}.sql (hashes only) and ${secrets} (passwords, 0600).`);
-} else {
-  const sql = `-- Cleanup for QA run ${run}: removes ONLY that run's QA accounts and the rows they own.
--- Preferred path is the delete-account Edge Function per account (also tests deletion);
--- this is the fallback. Security audit and moderation records are retained by their own FKs.
-begin;
-create temporary table _qa on commit drop as
-  select id from auth.users where email like '%-${run}@qa.gismate.invalid' or email like 'hr@qa-%-${run}.example';
 do $$ begin
-  if (select count(*) from _qa) > ${roles(run).length} then raise exception 'Unexpected number of QA accounts; aborting'; end if;
+  if exists (select 1 from private.platform_admins where user_id in (${rows.map(a => q(a.id)).join(', ')}))
+    then raise exception 'A QA account is an administrator; aborting'; end if;
+  if exists (select 1 from auth.users u where u.id in (${rows.map(a => q(a.id)).join(', ')}) and private.is_verified_student(u.id))
+    then raise exception 'A QA account is a verified student; aborting'; end if;
 end $$;
-delete from public.moderators where user_id in (select id from _qa);
-delete from auth.users where id in (select id from _qa);
-select (select count(*) from _qa) as qa_accounts_removed,
-       (select count(*) from auth.users where email like '%-${run}@qa.gismate.invalid' or email like 'hr@qa-%-${run}.example') as remaining;
+select count(*) as qa_accounts_created from auth.users where id in (${rows.map(a => q(a.id)).join(', ')});
 commit;
 `;
-  writeFileSync(`.local/qa-cleanup-${run}.sql`, sql);
-  console.log(`Wrote .local/qa-cleanup-${run}.sql`);
 }
+
+export function buildCleanupSql(manifest) {
+  const m = validateManifest(manifest);
+  const values = m.accounts.map(a => `(${q(a.id)}::uuid, ${q(a.key)})`).join(', ');
+  return `-- Fallback cleanup for QA run ${m.run}: exact manifest UUIDs only, never email patterns.
+-- Preferred: the delete-account Edge Function signed in as each account.
+begin;
+create temporary table _qa_manifest (id uuid primary key, role text not null) on commit drop;
+insert into _qa_manifest values ${values};
+do $$
+declare v_bad text;
+begin
+  -- Lock the accounts first so nothing can change between validation and deletion.
+  perform 1 from auth.users u join _qa_manifest m on m.id = u.id for update of u;
+  -- Every account still present must carry this run's QA metadata for its exact role.
+  select string_agg(u.id::text || ' (' || coalesce(u.raw_user_meta_data->>'qa_run','-') || '/' || coalesce(u.raw_user_meta_data->>'qa_role','-') || ')', ', ')
+    into v_bad
+    from auth.users u join _qa_manifest m on m.id = u.id
+   where u.raw_user_meta_data->>'qa_run' is distinct from ${q(m.run)}
+      or u.raw_user_meta_data->>'qa_role' is distinct from m.role;
+  if v_bad is not null then raise exception 'QA identity mismatch, nothing deleted: %', v_bad; end if;
+  if exists (select 1 from private.platform_admins p join _qa_manifest m on m.id = p.user_id)
+    then raise exception 'A manifest account is a platform administrator, nothing deleted'; end if;
+end $$;
+delete from public.moderators where user_id in (select id from _qa_manifest);
+with gone as (delete from auth.users where id in (select id from _qa_manifest) returning id)
+select (select count(*) from gone) as qa_accounts_removed,
+       (select count(*) from _qa_manifest) - (select count(*) from gone) as already_absent,
+       (select count(*) from auth.users where id in (select id from _qa_manifest)) as remaining;
+commit;
+`;
+}
+
+function main([mode, run]) {
+  if (!['create', 'cleanup'].includes(mode)) throw new Error('usage: qa-accounts.mjs create|cleanup <run>');
+  assertRun(run);
+  const dir = secureDir('.local');
+  const manifestPath = `${dir}/qa-accounts-${run}.json`;
+  if (mode === 'create') {
+    const bcrypt = createRequire(import.meta.url)('bcryptjs');
+    const manifest = newManifest(run);
+    writeSecretFile(manifestPath, JSON.stringify(manifest, null, 2));
+    writeSecretFile(`${dir}/qa-accounts-${run}.sql`, buildCreateSql(manifest, p => bcrypt.hashSync(p, 10)));
+    console.log(`Wrote ${manifestPath} (passwords, 0600) and ${dir}/qa-accounts-${run}.sql (hashes only, 0600).`);
+  } else {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    writeSecretFile(`${dir}/qa-cleanup-${run}.sql`, buildCleanupSql(manifest));
+    console.log(`Wrote ${dir}/qa-cleanup-${run}.sql (0600).`);
+  }
+}
+
+if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) main(process.argv.slice(2));
