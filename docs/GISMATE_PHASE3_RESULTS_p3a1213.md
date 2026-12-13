@@ -61,7 +61,7 @@ Everything requiring a second account:
 
 ## Ready to resume (prepared 2026-12-13, 19:xx)
 
-- **Runner:** `tests/staging/phase3-p3a1213.spec.ts` with `playwright.staging.config.ts`. Seven serial tests: AUTH-3, ISO-1, AI-1, MSG-1–3, GROUP-1, DATA-1/2, DATA-3.
+- **Runner:** prepared as `tests/staging/phase3-p3a1213.spec.ts`; superseded by the run-independent `tests/staging/phase3-acceptance.spec.ts` (see `GISMATE_ACCEPTANCE_ENVIRONMENT.md`). Seven serial tests: AUTH-3, ISO-1, AI-1, MSG-1–3, GROUP-1, DATA-1/2, DATA-3.
 - **How it runs:**
   - It uses only the existing manifest and ledger; it creates no accounts.
   - One isolated browser context per account; sign-in and deletion go through the app's own forms.

@@ -201,6 +201,8 @@ jobs:
 
       - name: Test database authorization
         run: npm run test:database
+      - name: Acceptance runner evidence rules
+        run: npm run test:staging-evidence
 
       - name: Typecheck
         run: npm run typecheck
