@@ -20,6 +20,7 @@ This audit is separate from ChatGPT/Codex's own evidence. It covers the source c
 | R-02 | High (recovery) | Reinstall after rollback fails with 42723 (reported by Codex) | Fixed on this branch |
 | R-03 | High (recovery) | Reinstall guard rejects the genuine trigger on Supabase (found by the Phase A staging rehearsal) | Fixed on this branch |
 | R-04 | Medium | Retained trigger in a disabled, replica or always mode survives reinstall (reported by Codex) | Fixed on this branch |
+| E-04 | High (operational safety) | Closing the employer window leaves employer vacancies visible and open to applications (reported by Codex) | Fixed on this branch; migration awaits approval |
 | S-01 | — | SMTP reply buffer | **Withdrawn: not a defect** (see below) |
 | — | — | SMTP envelope / AUTH capability / native callback | Reviewed, no defect |
 
@@ -113,6 +114,20 @@ Reported by Codex. Codex's patch was not available; this is an independent fix.
 - **Root cause:** reinstall accepted a retained `employer_address_changed` in `tgenabled = 'D'` (disabled). That would silently stop revocation on email change. Replica (`R`) and always (`A`) modes were also accepted.
 - **Fix (`7c551c1`):** reinstall refuses unless `tgenabled = 'O'`, naming the mode. Enabling the trigger requires the `auth.users` owner, so the migration cannot repair it; it fails atomically instead.
 - **Tests:** `Audit R-04` covers all three modes, confirms nothing is half-installed after the refusal, and confirms reinstall works once the trigger is enabled. The test fails without the fix.
+
+### E-04: emergency shutdown does not hide employer vacancies
+
+Reported by Codex after Phase B. The fix is independent; Codex's patch was not available.
+
+- **Root cause:** the window gates the employer RPCs and the badge. Listing visibility (`listings_read_member_catalogue_or_owned`) and the application and conversation guards (`student_activity_response`, `b_require_published_activity`, `start_listing_conversation_impl`) check only status and moderation. Closing the window therefore left approved employer vacancies readable, and new applications could still be submitted by anyone holding the ID.
+- **Fix:** migration `20261213010000_employer_shutdown`, not yet applied:
+  - a SECURITY DEFINER helper `private.employer_listing_hidden(id)`, true when the listing has an `employer_jobs` row and no window is open;
+  - a **restrictive** SELECT policy `a_employer_shutdown` on `public.listings` that hides such rows from everyone but their owner. `job_details`, `listing_media` and storage photos follow, because their policies depend on parent visibility;
+  - `before insert` triggers `c_employer_shutdown` on `job_applications` and `conversations` that refuse with 42501.
+- **What it does not do:** no row is deleted or rewritten. Status, moderation state and existing applications are untouched, and applicants still see their own application. Reopening a window restores visibility. Member-posted jobs (no `employer_jobs` row) are unaffected.
+- **Note:** messages inside an existing conversation are not blocked. An emergency against a specific employer should also use suspension, which already blocks contact.
+- **Tests:** `Audit E-04 …` ×2. The first fails without the migration. The full chain rollback, R-01 static check and reinstall tests include the new rollback.
+- **Rollback:** drops the policy, the triggers and the two functions. No data is read or changed.
 
 ### S-01: withdrawn
 
