@@ -6,6 +6,7 @@ import { catalogueAccess } from '../account/studentAccess';
 import { features } from '../backend/features';
 import { invokeFunction, ServiceError } from '../backend/externalData';
 import { botGuidance, botWelcome, euroFromCents, parseBotIntent, safeLike, type BotDomain } from './botCore';
+import { modalAnimation } from '../ui/modalAnimation';
 
 type BotResult = { id: string; title: string; description: string; domain: BotDomain };
 type BotReply = { prompt: string; answer: string; results: BotResult[]; domain: BotDomain | null; sourceLabel: string };
@@ -150,7 +151,7 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
     preferredCity ? `Working-student jobs in ${preferredCity}` : 'Working-student jobs',
     preferredCity ? `Study groups in ${preferredCity}` : 'Study groups',
   ];
-  return <Modal visible={open} animationType={desktop ? 'fade' : 'slide'} transparent={desktop} onRequestClose={onClose}>
+  return <Modal visible={open} animationType={modalAnimation(desktop ? 'fade' : 'slide')} transparent={desktop} onRequestClose={onClose}>
     <View style={[styles.modalHost, desktop && styles.desktopModalHost]}>
       {desktop ? <Pressable
         accessibilityRole="button"

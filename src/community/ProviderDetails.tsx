@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { features } from '../backend/features';
 import { safeExternalFeedUrl, type Opportunity, type SourceStatus } from '../backend/externalFeedReply';
 import JourneyPlanner from '../transit/JourneyPlanner';
+import { modalAnimation } from '../ui/modalAnimation';
 
 export const germanDevice = () => Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('de');
 
@@ -46,7 +47,7 @@ export default function ProviderDetails({ item, source, saved, saving, onSave, c
     setMessage('');
     void Linking.openURL(href).catch(() => setMessage(de ? 'Link konnte nicht geöffnet werden.' : 'Could not open the link.'));
   }
-  return <Modal visible animationType="slide" onRequestClose={close}>
+  return <Modal visible animationType={modalAnimation('slide')} onRequestClose={close}>
     <SafeAreaView style={s.screen}>
       <View style={s.bar}>
         <Pressable accessibilityRole="button" onPress={close} style={s.action}>

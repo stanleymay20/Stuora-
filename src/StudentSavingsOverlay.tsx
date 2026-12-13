@@ -6,6 +6,7 @@ import StudentFunding from './StudentFunding';
 import { useAuth } from './account/AuthProvider';
 import { catalogueAccess } from './account/studentAccess';
 import { useStudentVerification } from './account/verification';
+import { modalAnimation } from './ui/modalAnimation';
 type Benefit = Database['public']['Tables']['student_benefits']['Row'];
 function euro(cents: number, currency: string) { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(cents / 100); }
 function date(value: string | null) { return value ? new Date(value).toLocaleDateString(undefined, { timeZone: 'Europe/Berlin' }) : 'No end date specified'; }
@@ -46,7 +47,7 @@ export default function StudentSavingsOverlay({ open, onOpenChange }: { open: bo
     void load(); return () => { clearTimeout(timeout); ac.abort(); };
   }, [open, pages, revision, filter]);
   return <>
-    <Modal visible={open} animationType="slide" onRequestClose={() => onOpenChange(false)}><SafeAreaView style={styles.safeArea}>
+    <Modal visible={open} animationType={modalAnimation('slide')} onRequestClose={() => onOpenChange(false)}><SafeAreaView style={styles.safeArea}>
       <View style={styles.header}><View><Text style={styles.eyebrow}>GISMATE SAVINGS</Text><Text style={styles.title}>{funding ? 'Scholarships and grants' : 'Student life for less.'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close Student Savings" onPress={() => onOpenChange(false)} style={styles.closeButton}><Text style={styles.closeText}>Close</Text></Pressable></View>
       <ScrollView contentContainerStyle={styles.page}>
         {funding && canBrowse && session ? <>

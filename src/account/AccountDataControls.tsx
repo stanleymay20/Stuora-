@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { invokeFunction, ServiceError } from '../backend/externalData';
+import { forgetLocalAccountData } from './localAccountData';
 
 const PHRASE = 'DELETE MY ACCOUNT';
 
@@ -39,8 +40,12 @@ export default function AccountDataControls() {
     if (!password) { setDeleteIssue('Enter your password to confirm it is you.'); return; }
     setDeleteBusy(true); setDeleteIssue('');
     try {
+      const userId = (await supabase.auth.getSession()).data.session?.user.id ?? '';
       // The server re-checks the password itself; a token alone is never enough.
       await invokeFunction('delete-account', { confirmation: PHRASE, password });
+      // Only after the server confirmed deletion: remove this account's device-local data.
+      // Best effort: a storage failure must not keep a deleted account signed in.
+      await forgetLocalAccountData(userId).catch(() => 0);
       await supabase.auth.signOut({ scope: 'local' });
     } catch (error) {
       setDeleteIssue(error instanceof ServiceError ? error.message : 'Your account could not be deleted. Please try again.');
