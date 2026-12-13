@@ -15,13 +15,13 @@ export type BotIntent = {
 // so "jobs in tech in Munich" yields "tech" and "Munich", and the LAST
 // plausible candidate wins; phrases like "near campus" or "in my city" are
 // rejected so the student's selected city is used instead.
-const cityPattern = /\b(?:in|near|around)\s+([\p{L}\p{M}][\p{L}\p{M} .'’()-]{1,77}?)(?=\s+(?:in|near|around|under|below|less than|up to|max(?:imum)?|budget|with|for|from|this|next|today|tomorrow)\b|[!?.,;]|$)/giu;
+const cityPattern = /\b(?:in der Nähe von|in|near|around)\s+([\p{L}\p{M}][\p{L}\p{M} .'’()-]{1,77}?)(?=\s+(?:in|near|around|under|below|less than|up to|max(?:imum)?|budget|with|for|from|this|next|today|tomorrow|until|unter|bis|ab|maximal|heute|morgen|für|mit|am Wochenende)\b|[!?.,;]|$)/giu;
 const NOT_A_CITY = new Set([
   'campus', 'the campus', 'uni', 'university', 'the university', 'college', 'school', 'hochschule', 'the city',
   'city', 'my city', 'my area', 'my town', 'town', 'the area', 'area', 'here', 'me', 'my uni', 'my university',
   'centre', 'center', 'the centre', 'the center', 'city centre', 'city center', 'downtown', 'the library',
   'library', 'student housing', 'a flat', 'a room', 'the station', 'station', 'it', 'tech', 'it jobs', 'marketing',
-  'finance', 'sales', 'design', 'engineering', 'retail', 'hospitality', 'germany', 'europe',
+  'finance', 'sales', 'design', 'engineering', 'retail', 'hospitality', 'germany', 'europe', 'deutschland', 'europa', 'meiner stadt', 'meiner nähe', 'der nähe', 'der uni',
 ]);
 export function isPlausibleCity(candidate: string | null | undefined): candidate is string {
   if (!candidate) return false;
@@ -39,12 +39,12 @@ export function extractCity(text: string): string | null {
 }
 
 const domains: [BotDomain, RegExp][] = [
-  ['housing', /\b(housing|rent(?:al)?|flats?|apartments?|rooms?|dorms?|wg|accommodation|landlords?)\b/i],
-  ['jobs', /\b(job|jobs|career|internship|employer|werkstudent|working.student|part.time work|vacancy)\b/i],
-  ['marketplace', /\b(marketplace|buy|sell|second.hand|furniture|bicycle|bike|used item|laptop)\b/i],
-  ['groups', /\b(group|groups|club|study circle|student communit|meet students|interest group)\b/i],
-  ['events', /\b(event|events|concert|workshop|meetup|happening)\b/i],
-  ['trips', /\b(trip|trips|travel|excursion|outing|weekend away)\b/i],
+  ['housing', /\b(zimmer|wg-zimmer|wohnung(?:en)?|wohnheim|miete|housing|rent(?:al)?|flats?|apartments?|rooms?|dorms?|wg|accommodation|landlords?)\b/i],
+  ['jobs', /\b(praktikum|praktika|nebenjobs?|minijobs?|studentenjobs?|werkstudentenjobs?|werkstudentin|teilzeit|job|jobs|career|internship|employer|werkstudent|working.student|part.time work|vacancy)\b/i],
+  ['marketplace', /\b(marktplatz|kaufen|verkaufen|fahrrad|fahrräder|möbel|marketplace|buy|sell|second.hand|furniture|bicycle|bike|used item|laptop)\b/i],
+  ['groups', /\b((?:lern|studien)?gruppen?|group|groups|club|study circle|student communit|meet students|interest group)\b/i],
+  ['events', /\b(veranstaltungen|veranstaltung|konzerte?|event|events|concert|workshop|meetup|happening)\b/i],
+  ['trips', /\b(ausflug|ausflüge|reisen?|trip|trips|travel|excursion|outing|weekend away)\b/i],
 ];
 
 /** Normalise "€1.200,50", "1,200", "650" to euros; null when ambiguous. */
@@ -67,11 +67,15 @@ export function parseBotIntent(text: string): BotIntent {
   // Apply price only to listings where price has a well-defined meaning.
   // Interpret €1,200 / €1.200 as twelve hundred, and €1.200,50 as 1200.50.
   // Do not silently turn a thousands separator into a decimal rent ceiling.
-  const budget = value.match(/(?:under|below|less than|up to|max(?:imum)?|budget(?: of)?)[\s:€]*(\d{1,3}(?:[., ]\d{3})+(?:[.,]\d{1,2})?|\d{1,7}(?:[.,]\d{1,2})?)/i);
-  const euros = budget?.[1] ? parseEuroAmount(budget[1]) : null;
+  const budget = value.match(/(?:(?:\bunter|\bbis(?: zu)?|\bmaximal)|under|below|less than|up to|max(?:imum)?|budget(?: of)?)[\s:€]*(\d{1,3}(?:[., ]\d{3})+(?:[.,]\d{1,2})?|\d{1,7}(?:[.,]\d{1,2})?)/i);
+  // A German date after "bis" ("bis 31.03." or "bis 1.4.2027") is a move-in or end
+  // date, not a price: never turn it into a rent ceiling.
+  const isDate = !!budget && /^\d{1,2}\.\d{1,2}$/.test(budget[1])
+    && value.slice((budget.index ?? 0) + budget[0].length).startsWith('.');
+  const euros = budget?.[1] && !isDate ? parseEuroAmount(budget[1]) : null;
   const maxPriceCents = domain && ['housing', 'marketplace'].includes(domain) && euros !== null
     ? Math.round(euros * 100) : null;
-  const quoted = value.match(/["“]([^"”]{2,60})["”]/);
+  const quoted = value.match(/["“„]([^"”“]{2,60})["”“]/);
   const search = quoted ? quoted[1].trim() : null;
   return { domain, city, maxPriceCents, search };
 }
