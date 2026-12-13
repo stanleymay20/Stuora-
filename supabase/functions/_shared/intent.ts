@@ -20,7 +20,7 @@ export type BotIntent = {
 // so "jobs in tech in Munich" yields "tech" and "Munich", and the LAST
 // plausible candidate wins; phrases like "near campus" or "in my city" are
 // rejected so the student's selected city is used instead.
-const cityPattern = /\b(?:in der Nähe von|in|near|around)\s+([\p{L}\p{M}][\p{L}\p{M} .'’()-]{1,77}?)(?=\s+(?:in|near|around|under|below|less than|up to|max(?:imum)?|budget|with|for|from|this|next|today|tomorrow|until|unter|bis|ab|nach|von|maximal|heute|morgen|für|mit|am Wochenende)\b|[!?.,;]|$)/giu;
+const cityPattern = /\b(?:in der Nähe von|in|near|around)\s+([\p{L}\p{M}][\p{L}\p{M} .'’()-]{1,77}?)(?=\s+(?:in|near|around|under|below|less than|up to|max(?:imum)?|budget|with|by|for|from|this|next|today|tomorrow|until|unter|bis|ab|nach|von|maximal|heute|morgen|für|mit|am Wochenende)\b|[!?.,;]|$)/giu;
 const NOT_A_CITY = new Set([
   'campus', 'the campus', 'uni', 'university', 'the university', 'college', 'school', 'hochschule', 'the city',
   'city', 'my city', 'my area', 'my town', 'town', 'the area', 'area', 'here', 'me', 'my uni', 'my university',
@@ -54,7 +54,9 @@ export function extractCity(text: string): string | null {
 // Trips only. "nach X" / "to X" names the destination; "von X" / "ab X" / "from X"
 // the departure. Only capitalised place names count, so "trips I can go to with
 // friends" or "Wohnung nach Absprache" never yield a place.
-const placeStop = '(?=\\s+(?:nach|to|by|von|ab|from|in|near|around|under|unter|bis|for|für|with|mit|am|this|next|on|at|today|tomorrow|heute|morgen)\\b|[!?.,;]|$)';
+// "am" ends a place only before a day, the weekend or a date ("nach Prag am Wochenende"),
+// so names like "Frankfurt am Main" stay whole.
+const placeStop = '(?=\\s+(?:nach|to|by|von|ab|from|in|near|around|under|unter|bis|for|für|with|mit|am\\s+(?:Wochenende|Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag|\\d{1,2})|this|next|on|at|today|tomorrow|heute|morgen)\\b|[!?.,;]|$)';
 const destinationPattern = new RegExp('\\b(?:nach|to)\\s+(\\p{Lu}[\\p{L}\\p{M} .\'’()-]{1,77}?)' + placeStop, 'gu');
 const departurePattern = new RegExp('\\b(?:von|ab|from)\\s+(\\p{Lu}[\\p{L}\\p{M} .\'’()-]{1,77}?)' + placeStop, 'gu');
 function lastPlace(text: string, pattern: RegExp): string | null {
@@ -80,7 +82,8 @@ const domains: [BotDomain, RegExp][] = [
   ['marketplace', /\b(marktplatz|kaufen|verkaufen|fahrrad|fahrräder|möbel|marketplace|buy|sell|second.hand|furniture|bicycle|bike|used item|laptop)\b/i],
   ['groups', /\b((?:lern|studien)?gruppen?|group|groups|club|study circle|student communit|meet students|interest group)\b/i],
   ['events', /\b(veranstaltungen|veranstaltung|konzerte?|event|events|concert|workshop|meetup|happening)\b/i],
-  ['trips', /\b(ausflug|ausflüge|reisen?|trip|trips|travel|excursion|outing|weekend away)\b/i],
+  // Cycling tours are trips; "Fahrrad" alone stays marketplace (whole word only).
+  ['trips', /\b(ausflug|ausflüge|reisen?|(?:fahr)?radtour(?:en)?|(?:fahr)?radreisen?|trip|trips|travel|excursion|outing|weekend away|(?:bike|bicycle|cycling) tours?)\b/i],
 ];
 
 /** Normalise "€1.200,50", "1,200", "650" to euros; null when ambiguous. */
@@ -100,10 +103,14 @@ export function parseBotIntent(text: string): BotIntent {
   const value = text.trim().slice(0, 280);
   // A bike can describe transport. Remove only those phrases when an explicit
   // trip is present. Shopping verbs and other category cues still take precedence.
-  const route = value.replace(
-    /\b(?:mit (?:dem |meinem )?fahrrad|(?:by|with) (?:a |my )?(?:bike|bicycle)|(?:bike|bicycle) (?=trips?\b))\b/gi,
-    ' ',
-  );
+  // A "bike/bicycle/cycling tour" counts as a trip for the category only; the places are
+  // still read from the original words.
+  const route = value
+    .replace(/\b(?:bike|bicycle|cycling) tours?\b/gi, ' trip ')
+    .replace(
+      /\b(?:mit (?:dem |meinem )?fahrrad|(?:by|with) (?:a |my )?(?:bike|bicycle)|(?:bike|bicycle) (?=trips?\b))\b/gi,
+      ' ',
+    );
   const travel = route !== value && domains.some(([name, pattern]) => name === 'trips' && pattern.test(route));
   const domain = domains.find(([, expression]) => expression.test(travel ? route : value))?.[0] ?? null;
   const trip = domain === 'trips' ? tripPlaces(value) : null;

@@ -70,3 +70,42 @@ Deno.test("trips: 'nach' / 'to' is the destination, 'von' / 'ab' / 'from' the de
   assert.equal(parseBotIntent("Zimmer in der Uni").city, null);
   assert.equal(parseBotIntent("Zimmer in Den Haag").city, "Den Haag");
 });
+
+Deno.test("place words end at 'by'; cycling tours are trips; real names and bike shopping are kept", () => {
+  // "by" ends a city ("by the river", "by night", "by the station").
+  for (const [query, domain, city] of [
+    ["Events in Berlin by the river", "events", "Berlin"],
+    ["Events in Hamburg by night", "events", "Hamburg"],
+    ["Room in Berlin by the station", "housing", "Berlin"],
+  ] as const) {
+    const r = parseBotIntent(query);
+    assert.deepEqual([r.domain, r.city], [domain, city], query);
+  }
+  // Cycling tours are trips, with departure and destination kept.
+  for (const [query, city, destination] of [
+    ["Radtour nach Potsdam", null, "Potsdam"],
+    ["Fahrradtour nach Potsdam", null, "Potsdam"],
+    ["Radtouren ab Berlin", "Berlin", null],
+    ["Fahrradtour von Berlin nach Potsdam am Wochenende", "Berlin", "Potsdam"],
+    ["Bike tour to Potsdam", null, "Potsdam"],
+    ["Cycling tour from Leipzig to Dresden", "Leipzig", "Dresden"],
+  ] as const) {
+    const r = parseBotIntent(query);
+    assert.deepEqual([r.domain, r.city, r.destination], ["trips", city, destination], query);
+  }
+  // Real place names stay whole: "am" ends a place only before a day, the weekend or a date.
+  for (const [query, destination] of [
+    ["Reise nach Frankfurt am Main", "Frankfurt am Main"],
+    ["Reise nach Frankfurt am Main am Wochenende", "Frankfurt am Main"],
+    ["Ausflug nach Prag am 13.", "Prag"],
+    ["Ausflug nach Prag am Samstag", "Prag"],
+  ] as const) assert.equal(parseBotIntent(query).destination, destination, query);
+  assert.equal(parseBotIntent("Wohnung in Frankfurt am Main").city, "Frankfurt am Main");
+  assert.equal(parseBotIntent("Jobs in Halle (Saale)").city, "Halle (Saale)");
+  assert.equal(parseBotIntent("Events in Freiburg im Breisgau").city, "Freiburg im Breisgau");
+  // Bike shopping stays marketplace, even next to a trip.
+  for (const query of ["Fahrrad kaufen", "Fahrrad in Berlin", "Rennrad verkaufen in Potsdam", "Bike in Berlin",
+    "Buy a bike for a trip to Prague", "Fahrrad kaufen für die Reise nach Prag", "Sell my bike tour bag"]) {
+    assert.equal(parseBotIntent(query).domain, "marketplace", query);
+  }
+});
