@@ -19,13 +19,28 @@ export function allowedOrigins(raw: string | undefined): Set<string> {
     .filter(v => /^https:\/\/[a-z0-9.-]+(?::[0-9]{2,5})?$/.test(v) || /^http:\/\/(localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(v)));
 }
 
-// Only the GISMATE staging project serves the stable Cloudflare Pages site.
-// Keep preview subdomains and unrelated projects outside this exception.
+// Only the GISMATE staging project serves these Cloudflare Pages origins: the
+// stable staging site and the stable alias of the branch-scoped employer QA
+// preview (branch qa/employer-e04). Exact strings only: per-deployment hash
+// subdomains, other branch aliases and unrelated projects stay rejected.
+export const STAGING_PROJECT_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
+export const STAGING_PAGES_ORIGINS: readonly string[] = Object.freeze([
+  "https://gismate-staging.pages.dev",
+  "https://qa-employer-e04.gismate-staging.pages.dev",
+]);
+
 export function appOrigins(raw: string | undefined, projectUrl: string | undefined): Set<string> {
   const origins = allowedOrigins(raw);
-  if (projectUrl === "https://uptjcspizukpjcoayhtn.supabase.co") {
-    origins.add("https://gismate-staging.pages.dev");
+  if (projectUrl === STAGING_PROJECT_URL) {
+    for (const origin of STAGING_PAGES_ORIGINS) origins.add(origin);
   }
+  return origins;
+}
+
+/** For functions configured with the single-origin STUORA_ALLOWED_WEB_ORIGIN secret. */
+export function singleSecretOrigins(single: string | undefined, projectUrl: string | undefined): Set<string> {
+  const origins = appOrigins(undefined, projectUrl);
+  for (const origin of allowedOrigins(single)) origins.add(origin);
   return origins;
 }
 

@@ -1,6 +1,7 @@
 // Disabled-by-default staging-only read gateway. No public URLs or signed links.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.117.3";
+import { singleSecretOrigins } from "../_shared/http.ts";
 import { authorizedGroupDownload, DownloadDenied, type DownloadDeps, type FileRecord } from "./core.ts";
 
 const STAGING_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
@@ -10,6 +11,9 @@ const url = Deno.env.get("SUPABASE_URL");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const allowedOrigin = Deno.env.get("STUORA_ALLOWED_WEB_ORIGIN") ?? "";
+// Matching set: the configured origin plus, on the staging project only, the exact
+// shared staging Pages origins. The single secret still drives the release gates.
+const allowedOrigins = singleSecretOrigins(allowedOrigin, url ?? undefined);
 const admin = url === STAGING_URL && secret
   ? createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } })
   : null;
@@ -21,7 +25,7 @@ function headers(origin: string | null): Record<string,string> {
     "X-Content-Type-Options": "nosniff",
     "Vary": "Origin",
   };
-  if (origin && origin === allowedOrigin) {
+  if (origin !== null && allowedOrigins.has(origin)) {
     result["Access-Control-Allow-Origin"] = origin;
     result["Access-Control-Allow-Methods"] = "GET, OPTIONS";
     result["Access-Control-Allow-Headers"] = "authorization, apikey, x-client-info";
@@ -76,7 +80,7 @@ Deno.serve(async (request) => {
       url !== STAGING_URL || !anonKey || !admin ||
       Deno.env.get("STUORA_GROUP_FILES_ACTIVATION") !== "STAGING_APPROVED")
     return errorResponse(503, "File downloads are not enabled", origin);
-  if (origin && origin !== allowedOrigin)
+  if (origin && !allowedOrigins.has(origin))
     return errorResponse(403,"Unapproved origin",null);
   if (request.method === "OPTIONS") return new Response(null, {status: 204,headers:headers(origin)});
   if (request.method !== "GET") return errorResponse(405,"Method not allowed",origin);

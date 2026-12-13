@@ -3,6 +3,7 @@
 // Real student images are never sent to an external LLM or third-party URL.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
+import { singleSecretOrigins } from "../_shared/http.ts";
 import { decodeAndEncode } from "./processor.ts";
 import { STAGING_API_URL, trustedMediaWriteGate } from "./releaseGate.ts";
 import {
@@ -14,6 +15,9 @@ const url = Deno.env.get("SUPABASE_URL");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const allowedOrigin = Deno.env.get("STUORA_ALLOWED_WEB_ORIGIN") ?? "";
+// Matching set: the configured origin plus, on the staging project only, the exact
+// shared staging Pages origins. The single secret still drives the release gates.
+const allowedOrigins = singleSecretOrigins(allowedOrigin, url ?? undefined);
 // Missing custom browser-origin configuration is acceptable for DISABLED
 // staging startup; never let it silently authorize mutations.
 if (url !== STAGING_API_URL || !anonKey || !serviceKey)
@@ -25,7 +29,7 @@ function response(status: number, body: object, origin: string | null) {
     "Content-Type": "application/json", "Cache-Control": "no-store",
     "Vary": "Origin",
   };
-  if (origin === allowedOrigin) {
+  if (origin !== null && allowedOrigins.has(origin)) {
     headers["Access-Control-Allow-Origin"] = origin;
     headers["Access-Control-Allow-Headers"] = "authorization, apikey, content-type, x-client-info";
     headers["Access-Control-Allow-Methods"] = "POST, DELETE, OPTIONS";
@@ -115,7 +119,7 @@ Deno.serve(async req => {
   // and the coordinated client/Storage migration have been approved.
   if (!trustedMediaWriteGate(Deno.env.get("STUORA_TRUSTED_MEDIA_ACTIVATION"), url, allowedOrigin))
     return response(503, { code: "FEATURE_DISABLED", error: "Trusted uploads are not enabled" }, origin);
-  if (origin && origin !== allowedOrigin) return response(403, { error: "Unapproved origin" }, null);
+  if (origin && !allowedOrigins.has(origin)) return response(403, { error: "Unapproved origin" }, null);
   if (req.method === "OPTIONS") return response(200, { ok: true }, origin);
   if (req.method !== "POST" && req.method !== "DELETE") return response(405, { error: "Unsupported method" }, origin);
   let processingLease: { studentId: string; requestId: string } | null = null;
