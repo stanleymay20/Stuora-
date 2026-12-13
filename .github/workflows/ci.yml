@@ -245,3 +245,17 @@ jobs:
       # Keep this a mandatory failing gate; evaluate it after all independent checks.
       - name: Check Expo dependency compatibility
         run: npx expo install --check
+
+  backup-restore-drill:
+    # Proves backup -> age encryption -> restore keeps data, RLS, policies, triggers and
+    # every REVOKE, against an isolated throwaway cluster with synthetic rows only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install age
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+      - name: Restore drill
+        run: PGBIN=/usr/lib/postgresql/16/bin scripts/backup/restore-drill.sh

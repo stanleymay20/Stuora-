@@ -65,6 +65,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Dump, encrypt and store for 30 days
         env:
           DB_URL: ${{ secrets.GISMATE_BACKUP_DB_URL }}
@@ -75,17 +78,20 @@ jobs:
             echo "::notice::Backup is not configured (needs GISMATE_BACKUP_DB_URL and GISMATE_BACKUP_AGE_RECIPIENT); skipped."
             exit 0
           fi
-          sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+          # PostgreSQL 17 client to match the server (official PGDG apt repository), plus age.
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-17 age >/dev/null
           mkdir -p out && stamp=$(date -u +%Y%m%dT%H%MZ)
-          # Postgres 17 client to match the server. Data, schema, roles of the app schemas only.
-          docker run --rm -e DB_URL postgres:17 sh -c \
-            'pg_dump "$DB_URL" --format=custom --no-owner --no-privileges --schema=public --schema=private --schema=auth --schema=storage' \
-            | age -r "$RECIPIENT" > "out/gismate-$stamp.dump.age"
-          size=$(stat -c %s "out/gismate-$stamp.dump.age")
+          # Privileges are KEPT (a restore must keep every REVOKE); auth/storage are data-only;
+          # GISMATE triggers/policies on platform tables are captured separately. Proven by
+          # scripts/backup/restore-drill.sh in CI (see docs/GISMATE_BACKUP_RESTORE.md).
+          PG_DUMP=/usr/lib/postgresql/17/bin/pg_dump PSQL=/usr/lib/postgresql/17/bin/psql \
+            scripts/backup/gismate-backup.sh "out/gismate-$stamp.tar.age"
+          size=$(stat -c %s "out/gismate-$stamp.tar.age")
           if [ "$size" -lt 10000 ]; then echo "::error::Backup is suspiciously small ($size bytes)"; exit 1; fi
-          sha256sum "out/gismate-$stamp.dump.age" | tee "out/gismate-$stamp.sha256"
+          sha256sum "out/gismate-$stamp.tar.age" | tee "out/gismate-$stamp.sha256"
       - uses: actions/upload-artifact@v4
-        if: hashFiles('out/*.age') != ''
+        if: hashFiles('out/*.tar.age') != ''
         with:
           name: gismate-backup
           path: out/
