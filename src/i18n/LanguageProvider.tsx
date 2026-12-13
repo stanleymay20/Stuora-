@@ -17,7 +17,7 @@ export function deviceLanguage(): Language {
 const isLanguage = (value: unknown): value is Language => value === 'de' || value === 'en';
 
 /** On the web the stored choice is read synchronously, so the first frame is already in the right language. */
-function initialLanguage(): Language {
+export function initialLanguage(): Language {
   if (Platform.OS === 'web') {
     try { const stored = globalThis.localStorage?.getItem(LANGUAGE_KEY); if (isLanguage(stored)) return stored; } catch { /* private mode */ }
   }
