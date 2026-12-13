@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import ProviderDetails, { germanDevice, providerDate } from './ProviderDetails';
+import ProviderDetails, { providerDate } from './ProviderDetails';
+import { useLanguage } from '../i18n/LanguageProvider';
 import { useAuth } from '../account/AuthProvider';
 import { isPlausibleCity } from '../ai/botCore';
 import { loadExternalFeed, ServiceError, type FeedReply } from '../backend/externalData';
@@ -28,7 +29,7 @@ export default function ExternalFeed({ kind, city, search, refreshKey = 0 }: { k
 function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind; city: string; query: string; refreshKey: number }) {
   const { session } = useAuth();
   const storageKey = 'gismate:provider-saved:' + session?.user.id + ':' + kind;
-  const [de, setDe] = useState(germanDevice);
+  const de = useLanguage().language === 'de';
   const [selected, setSelected] = useState('');
   const [saved, setSaved] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -100,7 +101,7 @@ function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind
       {linkError ? <Text accessibilityRole="alert" style={styles.error}>The provider’s website couldn’t be opened.</Text> : null}
       {storageFailed && <Text accessibilityRole="alert" style={styles.error}>Saved items are unavailable on this device.</Text>}
       {current && provider && <ProviderDetails key={current.id} item={current} source={provider} close={() => setSelected('')}
-        saved={!!saved?.includes(current.id)} saving={!saved || saving} onSave={toggleSave} de={de} switchLanguage={() => setDe(!de)} />}
+        saved={!!saved?.includes(current.id)} saving={!saved || saving} onSave={toggleSave} />}
       {reply && reply.items.length > 0 && !storageFailed && <Pressable accessibilityRole="button" disabled={!savedCount && !onlySaved} accessibilityState={{ selected: onlySaved, disabled: !savedCount && !onlySaved }}
         style={styles.retry} onPress={() => setOnlySaved(!onlySaved)}>
         <Text style={styles.itemTitle}>{onlySaved ? (de ? 'Alle anzeigen' : 'Show all') : (de ? 'Gemerkt in dieser Suche' : 'Saved in these results')} ({savedCount})</Text>

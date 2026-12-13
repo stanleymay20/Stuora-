@@ -65,6 +65,7 @@ test('external jobs: vacancies are attributed, link out, flag partial outages an
     return route.fulfill({ json: { items: [vacancy], sources: [adzuna, { ...ba, status: 'error' }] } });
   });
   await openJobs(page);
+  await page.getByRole('radio', { name: 'Deutsch', exact: true }).click();   // provider details asserted in German
   const link = page.getByRole('button', { name: /Werkstudent Data Science.*adzuna.*Details anzeigen/ });
   await expect(link).toBeVisible();
   await expect(page.getByText('Muster GmbH · Berlin')).toBeVisible();
@@ -124,6 +125,7 @@ test('event search and city filters are visible and real external results remain
   await page.getByLabel('Filter listings by city').fill('Halle');
   await page.getByLabel('Search events listings', { exact: true }).fill('concert');
   await expect.poll(() => requests.some(r => r.kind === 'events' && r.city === 'Halle' && r.query === 'concert')).toBe(true);
+  await page.getByRole('radio', { name: 'Deutsch', exact: true }).click();   // provider details asserted in German
   const card = page.getByRole('button', { name: /Student concert fixture/ });
   await expect(card).toBeVisible();
   await card.scrollIntoViewIfNeeded();
@@ -149,7 +151,7 @@ test('event search and city filters are visible and real external results remain
   await expect(card).toContainText('Gemerkt');
   await page.getByText('Gemerkt in dieser Suche (1)').click();
   await card.click();
-  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await page.getByRole('dialog').getByRole('radio', { name: 'English', exact: true }).click();
   await expect(details.getByText('Remove from saved')).toBeVisible();
   await page.route('**/functions/v1/external-data', route => {
     const body = route.request().postDataJSON();
@@ -168,8 +170,11 @@ test('event search and city filters are visible and real external results remain
   await expect(details.getByTestId('journey-test-system')).toBeVisible();
   await details.getByText('Remove from saved').click();
   await expect(details.getByText('Save', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: /‹ Back/ }).click();
-  await page.getByText('Show all (0)').click();
+  // The language switch is app-wide and text above the card reflows with it, so switch
+  // back to German (the language the reference position was taken in) before closing.
+  await page.getByRole('dialog').getByRole('radio', { name: 'Deutsch', exact: true }).click();
+  await page.getByRole('button', { name: /‹ Zurück/ }).click();
+  await page.getByText('Alle anzeigen (0)').click();
   await expect.poll(async () => Math.abs((await card.boundingBox())!.y - top)).toBeLessThan(5);
   await expect(page.getByText('No student-posted events found.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear city filter', exact: true }).click();

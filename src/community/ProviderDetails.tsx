@@ -5,8 +5,9 @@ import { features } from '../backend/features';
 import { safeExternalFeedUrl, type Opportunity, type SourceStatus } from '../backend/externalFeedReply';
 import JourneyPlanner from '../transit/JourneyPlanner';
 import { modalAnimation } from '../ui/modalAnimation';
+import { useLanguage } from '../i18n/LanguageProvider';
+import { LanguageSwitch } from '../i18n/LanguageSwitch';
 
-export const germanDevice = () => Intl.DateTimeFormat().resolvedOptions().locale.toLowerCase().startsWith('de');
 
 export function providerDate(iso: string, de: boolean) {
   return new Intl.DateTimeFormat(de ? 'de-DE' : 'en-GB', {
@@ -16,10 +17,12 @@ export function providerDate(iso: string, de: boolean) {
 
 type Props = {
   item: Opportunity; source: SourceStatus; saved: boolean; saving: boolean;
-  onSave: () => Promise<void>; close: () => void; de: boolean; switchLanguage: () => void;
+  onSave: () => Promise<void>; close: () => void;
 };
 
-export default function ProviderDetails({ item, source, saved, saving, onSave, close, de, switchLanguage }: Props) {
+export default function ProviderDetails({ item, source, saved, saving, onSave, close }: Props) {
+  // One app-wide language (src/i18n); this view has the same Deutsch | English switch as the header.
+  const de = useLanguage().language === 'de';
   const [planner, setPlanner] = useState(false);
   const [message, setMessage] = useState('');
   const [copyManually, setCopyManually] = useState(false);
@@ -53,9 +56,7 @@ export default function ProviderDetails({ item, source, saved, saving, onSave, c
         <Pressable accessibilityRole="button" onPress={close} style={s.action}>
           <Text style={s.link}>{de ? '‹ Zurück' : '‹ Back'}</Text>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={switchLanguage} style={s.action}>
-          <Text style={s.link}>{de ? 'English' : 'Deutsch'}</Text>
-        </Pressable>
+        <LanguageSwitch />
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.body} testID="provider-details">
         <View style={s.card}>

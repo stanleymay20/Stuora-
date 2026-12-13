@@ -3,17 +3,24 @@ import { Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'r
 import { supabase } from '../backend/supabase';
 import { invokeFunction, ServiceError } from '../backend/externalData';
 import { forgetLocalAccountData } from './localAccountData';
+import { useLanguage } from '../i18n/LanguageProvider';
+import type { MessageKey } from '../i18n/messages';
 
+// The server requires this exact phrase (and re-checks the password). The screen asks for
+// the phrase in the user's language and, once that matches, sends the server's phrase.
 const PHRASE = 'DELETE MY ACCOUNT';
 
 /** GDPR Art. 15/20 export and Art. 17 erasure, both self-service. */
 export default function AccountDataControls() {
+  const { t } = useLanguage();
+  const localPhrase = t('data.phrase');
   const [exportState, setExportState] = useState<'idle' | 'busy' | 'done' | 'error' | 'limited'>('idle');
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [password, setPassword] = useState('');
   const [phrase, setPhrase] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
-  const [deleteIssue, setDeleteIssue] = useState('');
+  // A message key, or the server's own (already user-safe) text from ServiceError.
+  const [deleteIssue, setDeleteIssue] = useState<{ key: MessageKey } | { text: string } | null>(null);
 
   async function exportData() {
     setExportState('busy');
@@ -36,9 +43,9 @@ export default function AccountDataControls() {
   }
 
   async function deleteAccount() {
-    if (phrase.trim() !== PHRASE) { setDeleteIssue(`Type ${PHRASE} to confirm.`); return; }
-    if (!password) { setDeleteIssue('Enter your password to confirm it is you.'); return; }
-    setDeleteBusy(true); setDeleteIssue('');
+    if (phrase.trim() !== localPhrase) { setDeleteIssue({ key: 'data.phraseRequired' }); return; }
+    if (!password) { setDeleteIssue({ key: 'data.passwordRequired' }); return; }
+    setDeleteBusy(true); setDeleteIssue(null);
     try {
       const userId = (await supabase.auth.getSession()).data.session?.user.id ?? '';
       // The server re-checks the password itself; a token alone is never enough.
@@ -48,37 +55,37 @@ export default function AccountDataControls() {
       await forgetLocalAccountData(userId).catch(() => 0);
       await supabase.auth.signOut({ scope: 'local' });
     } catch (error) {
-      setDeleteIssue(error instanceof ServiceError ? error.message : 'Your account could not be deleted. Please try again.');
+      setDeleteIssue(error instanceof ServiceError ? { text: error.message } : { key: 'data.deleteFailed' });
     } finally { setDeleteBusy(false); setPassword(''); }
   }
 
   return (
     <View style={styles.wrap}>
-      <Text accessibilityRole="header" style={styles.heading}>Your data</Text>
+      <Text accessibilityRole="header" style={styles.heading}>{t('data.heading')}</Text>
       <Pressable accessibilityRole="button" disabled={exportState === 'busy'} onPress={() => void exportData()} style={styles.secondary}>
-        <Text style={styles.secondaryText}>{exportState === 'busy' ? 'Preparing…' : 'Download my data'}</Text>
+        <Text style={styles.secondaryText}>{t(exportState === 'busy' ? 'data.preparing' : 'data.download')}</Text>
       </Pressable>
-      {exportState === 'done' ? <Text accessibilityLiveRegion="polite" style={styles.ok}>Your data file is ready.</Text> : null}
-      {exportState === 'limited' ? <Text accessibilityRole="alert" style={styles.error}>You can download your data up to 5 times a day.</Text> : null}
-      {exportState === 'error' ? <Text accessibilityRole="alert" style={styles.error}>Your data could not be prepared. Please try again.</Text> : null}
+      {exportState === 'done' ? <Text accessibilityLiveRegion="polite" style={styles.ok}>{t('data.ready')}</Text> : null}
+      {exportState === 'limited' ? <Text accessibilityRole="alert" style={styles.error}>{t('data.limited')}</Text> : null}
+      {exportState === 'error' ? <Text accessibilityRole="alert" style={styles.error}>{t('data.failed')}</Text> : null}
       {!deleteOpen ? (
         <Pressable accessibilityRole="button" onPress={() => setDeleteOpen(true)} style={styles.dangerOutline}>
-          <Text style={styles.dangerText}>Delete account</Text>
+          <Text style={styles.dangerText}>{t('data.delete')}</Text>
         </Pressable>
       ) : (
         <View style={styles.deleteBox} testID="delete-account-form">
-          <Text style={styles.body}>This permanently deletes your profile, listings, photos, saved items, messages you sent, group posts and reports you filed. It cannot be undone.</Text>
-          <Text style={styles.label}>Password</Text>
-          <TextInput accessibilityLabel="Password to confirm deletion" secureTextEntry autoComplete="current-password" value={password} onChangeText={setPassword} editable={!deleteBusy} style={styles.input} />
-          <Text style={styles.label}>Type {PHRASE}</Text>
-          <TextInput accessibilityLabel="Confirmation phrase" autoCapitalize="characters" autoCorrect={false} value={phrase} onChangeText={setPhrase} editable={!deleteBusy} style={styles.input} />
-          {deleteIssue ? <Text accessibilityRole="alert" style={styles.error}>{deleteIssue}</Text> : null}
+          <Text style={styles.body}>{t('data.deleteWarning')}</Text>
+          <Text style={styles.label}>{t('account.password')}</Text>
+          <TextInput accessibilityLabel={t('data.passwordLabel')} secureTextEntry autoComplete="current-password" value={password} onChangeText={setPassword} editable={!deleteBusy} style={styles.input} />
+          <Text style={styles.label}>{t('data.typePhrase', { phrase: localPhrase })}</Text>
+          <TextInput accessibilityLabel={t('data.phraseLabel')} autoCapitalize="characters" autoCorrect={false} value={phrase} onChangeText={setPhrase} editable={!deleteBusy} style={styles.input} />
+          {deleteIssue ? <Text accessibilityRole="alert" style={styles.error}>{'key' in deleteIssue ? t(deleteIssue.key, { phrase: localPhrase }) : deleteIssue.text}</Text> : null}
           <View style={styles.row}>
-            <Pressable accessibilityRole="button" disabled={deleteBusy} onPress={() => { setDeleteOpen(false); setPhrase(''); setPassword(''); setDeleteIssue(''); }} style={styles.secondary}>
-              <Text style={styles.secondaryText}>Cancel</Text>
+            <Pressable accessibilityRole="button" disabled={deleteBusy} onPress={() => { setDeleteOpen(false); setPhrase(''); setPassword(''); setDeleteIssue(null); }} style={styles.secondary}>
+              <Text style={styles.secondaryText}>{t('data.cancel')}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={deleteBusy} onPress={() => void deleteAccount()} style={styles.danger}>
-              <Text style={styles.dangerSolidText}>{deleteBusy ? 'Deleting…' : 'Permanently delete'}</Text>
+              <Text style={styles.dangerSolidText}>{t(deleteBusy ? 'data.deleting' : 'data.confirmDelete')}</Text>
             </Pressable>
           </View>
         </View>

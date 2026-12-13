@@ -214,6 +214,9 @@ jobs:
       - name: Reject stale signed-photo URLs after auth-session changes
         run: node --experimental-strip-types --test tests/photo-session-cache.test.mjs
 
+      - name: German and English catalogues match (keys, placeholders, nothing untranslated)
+        run: node --experimental-strip-types --test tests/i18n-catalogue.test.mjs
+
       - name: Install browser for account regression tests
         run: npx playwright install --with-deps chromium
 

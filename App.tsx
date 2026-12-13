@@ -11,6 +11,8 @@ import GroupWorkspace from './src/groups/GroupWorkspace';
 import StuoraBotOverlay from './src/ai/StuoraBotOverlay';
 import FloatingStuoraBot from './src/ai/FloatingStuoraBot';
 import { useAuth } from './src/account/AuthProvider';
+import { useLanguage } from './src/i18n/LanguageProvider';
+import { LanguageSwitch } from './src/i18n/LanguageSwitch';
 import StudentCatalogueGate from './src/account/StudentCatalogueGate';
 import { catalogueAccess } from './src/account/studentAccess';
 import { Icon, StuoraMark } from './src/ui/Brand';
@@ -129,29 +131,32 @@ function Pill({ children, active = false }: { children: React.ReactNode; active?
 
 function CategoryTile({ item, onPress, grouped = false }: { item: (typeof categories)[number]; onPress: () => void; grouped?: boolean }) {
   const { width } = useWindowDimensions();
+  const { t } = useLanguage();
+  const name = t(`category.${item.name}`);
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`Browse ${item.name}`}
+      accessibilityLabel={t('category.browse', { name })}
       onPress={onPress}
       style={({ pressed }) => [styles.categoryTile, width < 360 && styles.categoryTileNarrow, width >= 960 && styles.categoryTileDesktop, grouped && styles.categoryTileGrouped, pressed && styles.pressed]}
     >
       <View style={styles.categoryArtWrap}>
-        <EditorialImage kind={item.name === 'Groups' ? 'Community' : item.name} style={styles.categoryPhoto} label={`GISMATE editorial image for ${item.name}`} />
+        <EditorialImage kind={item.name === 'Groups' ? 'Community' : item.name} style={styles.categoryPhoto} label={t('category.image', { name })} />
       </View>
-      <Text style={styles.categoryName}>{item.name}</Text>
+      <Text style={styles.categoryName}>{name}</Text>
     </Pressable>
   );
 }
 
 function DiscoverySectionPanel({ section, onOpen, desktop }: { section: DiscoverySection; onOpen: (category: Category) => void; desktop: boolean }) {
+  const { t } = useLanguage();
   return (
     <View testID={`section-${section.id}`} style={[styles.discoverySectionPanel, desktop && styles.discoverySectionPanelDesktop]}>
       <View style={styles.discoverySectionHeader}>
         <View style={styles.discoverySectionIcon}><Icon name={section.id} size={22} color={BRAND.purpleText} /></View>
         <View style={styles.discoverySectionHeading}>
-          <Text style={styles.discoverySectionTitle}>{section.title}</Text>
-          <Text style={styles.discoverySectionSummary}>{section.summary}</Text>
+          <Text style={styles.discoverySectionTitle}>{t(`section.${section.id}`)}</Text>
+          <Text style={styles.discoverySectionSummary}>{t(`section.${section.id}.summary`)}</Text>
         </View>
       </View>
       <View style={styles.discoverySectionCategories}>
@@ -193,6 +198,7 @@ function SearchField({ value, onChangeText, placeholder, onSubmit, onClear, clea
 }
 
 export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
+  const { t } = useLanguage();
   const { session, profile } = useAuth();
   // Member-posted listings, photos and groups are for signed-in, confirmed members.
   const access = catalogueAccess(session);
@@ -373,24 +379,26 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   };
 
   const bottomNav: { key: Tab; label: string; icon: string }[] = [
-    { key: 'home', label: 'Home', icon: '⌂' },
-    { key: 'explore', label: 'Explore', icon: '⌕' },
-    { key: 'create', label: 'Create', icon: '+' },
-    { key: 'messages', label: 'Messages', icon: '◫' },
-    { key: 'profile', label: 'You', icon: '○' },
+    { key: 'home', label: t('nav.home'), icon: '⌂' },
+    { key: 'explore', label: t('nav.explore'), icon: '⌕' },
+    { key: 'create', label: t('nav.create'), icon: '+' },
+    { key: 'messages', label: t('nav.messages'), icon: '◫' },
+    { key: 'profile', label: t('nav.you'), icon: '○' },
   ];
 
   const desktopNav: { key: Tab; label: string; icon: string }[] = [
-    { key: 'home', label: 'Home', icon: 'home' },
-    { key: 'explore', label: 'Explore', icon: 'search' },
-    { key: 'messages', label: 'Messages', icon: 'messages' },
-    { key: 'profile', label: 'You', icon: 'profile' },
+    { key: 'home', label: t('nav.home'), icon: 'home' },
+    { key: 'explore', label: t('nav.explore'), icon: 'search' },
+    { key: 'messages', label: t('nav.messages'), icon: 'messages' },
+    { key: 'profile', label: t('nav.you'), icon: 'profile' },
   ];
 
   const content = (
     <KeyboardAvoidingView style={styles.contentFrame} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
       {tab === 'home' && (
         <ScrollView testID="home-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
+          {/* Phones: the top bar has no room, so the language switch leads each page (Home, Explore, You). */}
+          {!isDesktop && <View style={styles.mobileLanguageRow}><LanguageSwitch /></View>}
           <View style={[styles.hero, isDesktop ? styles.heroDesktop : styles.heroMobile, width < 360 && styles.heroNarrow]}>
             {/* Global student platform: never imply a particular city when none was selected. */}
             <View pointerEvents="none" style={styles.heroOrbOne} />
@@ -427,8 +435,8 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           </> : null}
           <ArrivalGuide key={access === 'member' ? `student-${session?.user.id}` : 'guest'} studentId={access === 'member' ? session?.user.id : undefined} onSignIn={() => setTab('profile')} />
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Browse by category</Text>
-            <Text style={styles.sectionHint}>Three spaces: Uni, Life and Business</Text>
+            <Text style={styles.sectionTitle}>{t('home.browseByCategory')}</Text>
+            <Text style={styles.sectionHint}>{t('home.threeSpaces')}</Text>
           </View>
           <View testID="three-discovery-sections" style={styles.discoverySections}>
             {discoverySections.map(section => <DiscoverySectionPanel key={section.id} section={section} desktop={isDesktop} onOpen={goToCategory} />)}
@@ -440,6 +448,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
 
       {tab === 'explore' && (
         <ScrollView ref={exploreScrollRef} testID="explore-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
+          {!isDesktop && <View style={styles.mobileLanguageRow}><LanguageSwitch /></View>}
           <View style={[styles.categorySpotlight, !isDesktop && styles.categorySpotlightMobile]}>
             <View style={styles.categorySpotlightText}>
               <Text style={styles.spotlightEyebrow}>GISMATE / {category.toUpperCase()}</Text>
@@ -453,12 +462,12 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           </View>
           <View testID="discovery-section-switcher" style={styles.discoverySectionSwitcher}>
             {discoverySections.map(section => (
-              <Pressable key={section.id} accessibilityRole="button" accessibilityLabel={`Open ${section.title} section`}
+              <Pressable key={section.id} accessibilityRole="button" accessibilityLabel={t('section.open', { name: t(`section.${section.id}`) })}
                 accessibilityState={{ selected: discoverySectionFor(category).id === section.id }}
                 onPress={() => goToCategory(section.categories[0])}
                 style={[styles.discoverySectionSwitch, discoverySectionFor(category).id === section.id && styles.discoverySectionSwitchActive]}>
                 <Icon name={section.id} size={18} color={discoverySectionFor(category).id === section.id ? BRAND.purpleText : BRAND.muted} />
-                <Text style={[styles.discoverySectionSwitchLabel, discoverySectionFor(category).id === section.id && styles.discoverySectionSwitchLabelActive]}>{section.title}</Text>
+                <Text style={[styles.discoverySectionSwitchLabel, discoverySectionFor(category).id === section.id && styles.discoverySectionSwitchLabelActive]}>{t(`section.${section.id}`)}</Text>
               </Pressable>
             ))}
           </View>
@@ -466,8 +475,8 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           {discoverySectionFor(category).categories.length > 1 ? (
             <View style={styles.wrapRow}>
               {discoverySectionFor(category).categories.map((name) => (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Browse ${name}`} accessibilityState={{ selected: category === name }} key={name} onPress={() => { setCategory(name); setSearch(''); }} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}>
-                  <Pill active={category === name}>{name}</Pill>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('category.browse', { name: t(`category.${name}`) })} accessibilityState={{ selected: category === name }} key={name} onPress={() => { setCategory(name); setSearch(''); }} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}>
+                  <Pill active={category === name}>{t(`category.${name}`)}</Pill>
                 </Pressable>
               ))}
             </View>
@@ -519,6 +528,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
 
       {tab === 'profile' && (
         <ScrollView testID="profile-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, styles.profilePage]} showsVerticalScrollIndicator={true} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+          {!isDesktop && <View style={styles.mobileLanguageRow}><LanguageSwitch /></View>}
           <AccountPanel onLegal={openLegal} />
         </ScrollView>
       )}
@@ -544,7 +554,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                   <Pressable
                     key={item.key}
                     accessibilityRole="button"
-                    accessibilityLabel={item.label === 'You' ? 'Open your profile' : `Open ${item.label}`}
+                    accessibilityLabel={item.key === 'profile' ? t('nav.openProfile') : t('nav.open', { name: item.label })}
                     accessibilityState={{ selected: tab === item.key }}
                     onPress={() => setTab(item.key)}
                     style={({ pressed }) => [styles.desktopNavItem, isTablet && styles.desktopNavItemTablet, tab === item.key && styles.desktopNavItemActive, pressed && styles.pressed]}
@@ -555,17 +565,18 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                 ))}
               </View>
               <View style={styles.desktopTopActions}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Choose student city" onPress={showCityPicker}
+                <LanguageSwitch compact={isTablet} />
+                <Pressable accessibilityRole="button" accessibilityLabel={t('nav.chooseCity')} onPress={showCityPicker}
                   style={({ pressed }) => [styles.locationChip, pressed && styles.pressed]}>
-                  <Text style={styles.locationChipText} numberOfLines={1}>{preferredCity || 'All cities'}</Text>
+                  <Text style={styles.locationChipText} numberOfLines={1}>{preferredCity || t('nav.allCities')}</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel="Open Student Savings" onPress={onOpenSavings} style={({ pressed }) => [styles.savingsNav, pressed && styles.pressed]}>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('nav.openSavings')} onPress={onOpenSavings} style={({ pressed }) => [styles.savingsNav, pressed && styles.pressed]}>
                   <Text style={styles.savingsNavIcon}>€</Text>
-                  <Text style={styles.savingsNavText}>{isTablet ? 'Savings' : 'Student Savings'}</Text>
+                  <Text style={styles.savingsNavText}>{isTablet ? t('nav.savings') : t('nav.studentSavings')}</Text>
                 </Pressable>
-                <Pressable accessibilityRole="button" accessibilityLabel="Create listing" onPress={() => setTab('create')} style={[styles.desktopCreate, tab === 'create' && styles.desktopCreateActive]}>
+                <Pressable accessibilityRole="button" accessibilityLabel={t('nav.createListing')} onPress={() => setTab('create')} style={[styles.desktopCreate, tab === 'create' && styles.desktopCreateActive]}>
                   <Icon name="plus" size={18} color={BRAND.white} />
-                  {isTablet ? null : <Text style={styles.desktopCreateText}>Create</Text>}
+                  {isTablet ? null : <Text style={styles.desktopCreateText}>{t('nav.create')}</Text>}
                 </Pressable>
               </View>
             </View>
@@ -574,16 +585,16 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
         ) : (
           <>
             <View style={styles.mobileTopBar}><BrandMark compact={width < 390} small={width < 430} /><View style={styles.mobileTopActions}>
-              <Pressable accessibilityRole="button" accessibilityLabel="Choose student city" onPress={showCityPicker}
+              <Pressable accessibilityRole="button" accessibilityLabel={t('nav.chooseCity')} onPress={showCityPicker}
                 style={({ pressed }) => [styles.locationChipMobile, pressed && styles.pressed]}>
-                <Text style={styles.locationChipText} numberOfLines={1}>{preferredCity || 'All cities'}</Text>
-              </Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open Student Savings" onPress={onOpenSavings} style={({ pressed }) => [styles.mobileSavings, pressed && styles.pressed]}><Text style={styles.mobileSavingsText}>€ Savings</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Open your account" onPress={() => setTab('profile')} style={styles.miniAvatar}><Icon name="profile" color="#FFFFFF" size={22} /></Pressable></View></View>
+                <Text style={styles.locationChipText} numberOfLines={1}>{preferredCity || t('nav.allCities')}</Text>
+              </Pressable><Pressable accessibilityRole="button" accessibilityLabel={t('nav.openSavings')} onPress={onOpenSavings} style={({ pressed }) => [styles.mobileSavings, pressed && styles.pressed]}><Text style={styles.mobileSavingsText}>€ {t('nav.savings')}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={t('nav.openAccount')} onPress={() => setTab('profile')} style={styles.miniAvatar}><Icon name="profile" color="#FFFFFF" size={22} /></Pressable></View></View>
             {content}
             <View style={styles.bottomNav}>
               {bottomNav.map((item) => {
                 const isCreate = item.key === 'create';
                 return (
-                  <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={isCreate ? 'Create listing' : item.label} accessibilityState={{ selected: tab === item.key }} onPress={() => setTab(item.key)} style={styles.navButton}>
+                  <Pressable key={item.key} accessibilityRole="button" accessibilityLabel={isCreate ? t('nav.createListing') : item.label} accessibilityState={{ selected: tab === item.key }} onPress={() => setTab(item.key)} style={styles.navButton}>
                     <View style={[styles.navIconWrap, isCreate && styles.navIconCreate, tab === item.key && !isCreate && styles.navIconActive]}><Icon name={isCreate ? 'plus' : item.key === 'explore' ? 'search' : item.key} size={isCreate ? 25 : 21} color={isCreate ? BRAND.white : tab === item.key ? BRAND.purple : BRAND.muted} /></View>
                     {!isCreate ? <Text style={[styles.navLabel, tab === item.key && styles.navLabelActive]}>{item.label}</Text> : null}
                   </Pressable>
@@ -770,6 +781,7 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, alignSelf: 'stretch', minHeight: 48, color: BRAND.ink, fontSize: 15 },
   sectionHeader: { gap: 2 },
   sectionHeaderInline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  mobileLanguageRow: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: -8 },
   seeAllHitArea: { minWidth: 48, minHeight: 44, alignItems: 'flex-end', justifyContent: 'center' },
   sectionTitle: { color: BRAND.ink, fontSize: 19, fontWeight: '900', letterSpacing: -0.35 },
   sectionHint: { color: BRAND.subtle, fontSize: 13, marginTop: 2 },

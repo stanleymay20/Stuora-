@@ -6,7 +6,7 @@ import { EmployerPanel, EmployerBadge } from './EmployerPanel';
 import { ActivityComposer, ActivityResponse } from './ActivityActions';
 import { useAuth } from '../account/AuthProvider';
 import JourneyPlanner from '../transit/JourneyPlanner';
-import { germanDevice } from './ProviderDetails';
+import { useLanguage } from '../i18n/LanguageProvider';
 import ExternalFeed from './ExternalFeed';
 import { features } from '../backend/features';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -87,6 +87,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
 }) {
   const { session } = useAuth();
   const [showTransit, setShowTransit] = useState(false);
+  const { language } = useLanguage();
   const [plannerError, setPlannerError] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(true);
@@ -174,12 +175,12 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
       {features.transitPlanner && session && <>
         <Pressable accessibilityRole="button" accessibilityState={{ expanded: showTransit }}
           onPress={() => setShowTransit(v => !v)} style={styles.action}>
-          <Text style={styles.actionText}>{germanDevice()
+          <Text style={styles.actionText}>{language === 'de'
             ? showTransit ? 'VBB-Suche schließen' : 'Mit dem VBB planen · Berlin und Brandenburg'
             : showTransit ? 'Hide VBB planner' : 'Plan with VBB · Berlin and Brandenburg'}</Text>
         </Pressable>
         {showTransit && <JourneyPlanner key={session.user.id} destination="" editableDestination
-          plannerUrl="https://www.vbb.de/fahrinfo/" de={germanDevice()} />}
+          plannerUrl="https://www.vbb.de/fahrinfo/" de={language === 'de'} />}
       </>}
       <Pressable accessibilityRole="link" onPress={async () => {
         setPlannerError(false);
