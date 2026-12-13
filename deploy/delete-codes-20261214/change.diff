@@ -1,0 +1,106 @@
+diff -ru baseline/delete-account/core.ts patched/delete-account/core.ts
+--- baseline/delete-account/core.ts	2026-12-14 00:37:18.791943304 +0100
++++ patched/delete-account/core.ts	2026-12-14 00:37:18.793774566 +0100
+@@ -21,6 +21,22 @@
+   verifyPassword(email: string, password: string): Promise<boolean>;
+ }
+ 
++/** What is KNOWN about a failed deletion, so the app never claims more than happened. */
++export type DeletionState = {
++  /** Files confirmed removed (whole batches that Storage acknowledged). */
++  filesRemoved: number;
++  /** A remove call failed: some files of that batch may or may not be gone. */
++  filesUncertain: boolean;
++  /** Every failure response means the account still exists. */
++  accountDeleted: false;
++};
++/** An HttpError whose response carries extra, stable fields (`deletion`, `reason`). */
++export class DetailedHttpError extends HttpError {
++  constructor(status: number, code: string, message: string, readonly extra: Record<string, unknown>) {
++    super(status, code, message);
++  }
++}
++
+ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ const PAGE = 100;
+ const MAX_OBJECTS = 5000;
+@@ -55,23 +71,53 @@
+   if (!uuid.test(user.id)) throw new HttpError(400, "IDENTITY", "Invalid account");
+   if (confirmation !== CONFIRMATION_PHRASE)
+     throw new HttpError(400, "CONFIRMATION", `Type ${CONFIRMATION_PHRASE} to confirm`);
++  // Both password failures keep the legacy code and text; `reason` tells them apart.
+   if (typeof password !== "string" || password.length < 1 || password.length > 200 || !user.email)
+-    throw new HttpError(401, "REAUTH_REQUIRED", "Enter your password to confirm");
++    throw new DetailedHttpError(401, "REAUTH_REQUIRED", "Enter your password to confirm", { reason: "missing" });
+   if (!(await deps.admitAttempt(user.id)))
+     throw new HttpError(429, "RATE_LIMIT", "Too many attempts. Try again in an hour.");
+   if (!(await deps.verifyPassword(user.email, password)))
+-    throw new HttpError(401, "REAUTH_REQUIRED", "That password did not work");
++    throw new DetailedHttpError(401, "REAUTH_REQUIRED", "That password did not work", { reason: "wrong" });
++  // From here on, every failure reports exactly what is known to have happened. Legacy codes
++  // and texts are kept where they are true, so deployed clients keep working.
+   let removed = 0;
++  const failed = (status: number, code: string, message: string, uncertain: boolean) =>
++    new DetailedHttpError(status, code, message, {
++      deletion: { filesRemoved: removed, filesUncertain: uncertain, accountDeleted: false } satisfies DeletionState,
++    });
+   for (const bucket of BUCKETS) {
+-    const paths = await collectUserObjects(deps, bucket, user.id);
++    let paths: string[];
++    try {
++      paths = await collectUserObjects(deps, bucket, user.id);
++    } catch (err) {
++      // Listing removes nothing. Before any removal the legacy text ("nothing was deleted")
++      // is true; after one it is not.
++      if (removed === 0 && err instanceof HttpError) throw failed(err.status, err.code, err.message, false);
++      if (err instanceof HttpError && err.code === "STORAGE_LIMIT") throw failed(err.status, err.code, err.message, false);
++      throw failed(503, "STORAGE", "Some files were removed, but the rest could not be listed; your account was not deleted; retry", false);
++    }
+     for (let i = 0; i < paths.length; i += PAGE) {
+       const batch = paths.slice(i, i + PAGE);
+       // Defence in depth: never remove anything outside the caller's prefix.
+-      if (!batch.every(p => p.startsWith(`${user.id}/`))) throw new HttpError(500, "PATH", "Unexpected storage path");
+-      await deps.remove(bucket, batch);
++      if (!batch.every(p => p.startsWith(`${user.id}/`))) throw failed(500, "PATH", "Unexpected storage path", false);
++      try {
++        await deps.remove(bucket, batch);
++      } catch {
++        // A failed remove call may have removed part of its batch: uncertain.
++        throw failed(503, "STORAGE", removed === 0
++          ? "Could not remove stored files; your account was not deleted"
++          : "Some files were removed, but not all; your account was not deleted; retry", true);
++      }
+       removed += batch.length;
+     }
+   }
+-  await deps.deleteUser(user.id);
++  try {
++    await deps.deleteUser(user.id);
++  } catch {
++    // Only claim removed files when there were some (legacy text, kept for deployed clients).
++    throw removed > 0
++      ? failed(503, "AUTH", "Files were removed but the account could not be deleted; retry", false)
++      : failed(503, "ACCOUNT_DELETE_FAILED", "The account could not be deleted and no files were removed; retry", false);
++  }
+   return { removedObjects: removed };
+ }
+diff -ru baseline/delete-account/index.ts patched/delete-account/index.ts
+--- baseline/delete-account/index.ts	2026-12-14 00:37:18.791957237 +0100
++++ patched/delete-account/index.ts	2026-12-14 00:37:18.797005602 +0100
+@@ -2,7 +2,7 @@
+ // Requires a valid user JWT AND the account password, verified here (rate-limited).
+ import { createClient } from "npm:@supabase/supabase-js@2.117.3";
+ import { appOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
+-import { deleteAccount, type DeleteAccountDeps } from "./core.ts";
++import { deleteAccount, DetailedHttpError, type DeleteAccountDeps } from "./core.ts";
+ 
+ const url = Deno.env.get("SUPABASE_URL");
+ const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+@@ -52,6 +52,7 @@
+     const result = await deleteAccount(deps, user, body.confirmation, body.password);
+     return json(200, { ok: true, removedObjects: result.removedObjects }, cors);
+   } catch (err) {
++    if (err instanceof DetailedHttpError) return json(err.status, { code: err.code, error: err.message, ...err.extra }, cors);
+     if (err instanceof HttpError) return json(err.status, { code: err.code, error: err.message }, cors);
+     console.error("delete-account internal failure", err instanceof Error ? err.name : "unknown");
+     return json(503, { code: "UNAVAILABLE", error: "Account deletion is temporarily unavailable" }, cors);
