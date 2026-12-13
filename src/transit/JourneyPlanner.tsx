@@ -108,7 +108,7 @@ export default function JourneyPlanner({ destination, plannerUrl }: { destinatio
 
   return <View style={s.box} testID="journey-planner">
     <Text style={s.label}>Find a connection</Text>
-    {availability === 'test' && !reply && <Text style={s.notice}>VBB test system. Confirm times in the official planner before travelling.</Text>}
+    {availability === 'test' && !reply && <Text style={s.notice} testID="journey-test-notice">GISMATE uses VBB’s test system; access to the live timetable has not been granted yet. Confirm times in the official VBB planner before travelling.</Text>}
     {availability === 'unknown' && <Text style={s.hint}>We couldn’t check VBB availability. You can still try a search or open the planner above.</Text>}
     <View style={s.row}>
       <TextInput accessibilityLabel="Starting point" placeholder="Stop, station or address" maxLength={120} style={s.input}
@@ -120,7 +120,7 @@ export default function JourneyPlanner({ destination, plannerUrl }: { destinatio
     {!!problem && <Text accessibilityRole="alert" testID="journey-problem">{problem}</Text>}
     {reply && <>
       {reply.environment === 'test' && <Text style={s.notice} testID="journey-test-system">
-        VBB test system: connections may differ from the live timetable. Check them in the VBB planner before you travel.
+        From VBB’s test system, not the live timetable: connections may differ. Check them in the VBB planner before you travel.
       </Text>}
       {reply.status === 'unknown_place' && <Text accessibilityRole="alert" testID="journey-empty">
         VBB could not find {reply.from ? 'the destination' : 'that starting point'}. Try a station name, such as “Alexanderplatz”.

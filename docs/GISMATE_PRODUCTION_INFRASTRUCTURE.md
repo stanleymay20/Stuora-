@@ -68,7 +68,7 @@ Earlier migrations are forward-only.
 
 | Layer | What | Where | Status |
 |---|---|---|---|
-| Weekly logical dump | `pg_dump` (custom format) of `public`, `private`, `auth`, `storage` schemas, encrypted with `age` to your public key | GitHub Actions artefact, kept 30 days | Workflow `.github/workflows/ops-monitor.yml` written; **inactive until you add** `GISMATE_BACKUP_DB_URL` and `GISMATE_BACKUP_AGE_RECIPIENT` |
+| Weekly logical dump | `scripts/backup/gismate-backup.sh`: `public` + `private` with privileges, auth/storage data only, GISMATE triggers/policies on platform tables, manifest; encrypted with `age` to your public key | GitHub Actions artefact, kept 30 days | Restore **verified locally** by `scripts/backup/restore-drill.sh` (CI job); workflow **inactive until you add** `GISMATE_BACKUP_DB_URL` and `GISMATE_BACKUP_AGE_RECIPIENT` and approve the merge. See `GISMATE_BACKUP_RESTORE.md` |
 | Pre-change dump | Same command, run manually before every production migration or rollback | Your computer, encrypted | Procedure |
 | Pro daily backups | Supabase-managed, 7 days | Supabase | Only with option B |
 | Storage objects | Listing photos and group files | Not covered by `pg_dump` | Photos are off; before enabling, add a storage sync (open item) |
