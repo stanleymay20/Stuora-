@@ -18,13 +18,15 @@ export function cityAttribution(value: unknown): Attribution {
 }
 
 export class ServiceError extends Error {
-  constructor(readonly code: string, message: string) { super(message); }
+  /** Extra stable fields a function returned with its error (e.g. delete-account's `deletion`). */
+  constructor(readonly code: string, message: string, readonly details: Record<string, unknown> = {}) { super(message); }
 }
 
 export async function invokeFunction<T>(fn: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   const { data, error } = await supabase.functions.invoke(fn, { body, signal, timeout: 14000 });
   if (error) {
     let code = 'UNAVAILABLE', message = 'This service is temporarily unavailable.';
+    const details: Record<string, unknown> = {};
     const ctx = (error as { context?: unknown }).context;
     // No HTTP response at all: network failure or the browser blocked it (CORS / origin).
     if (!(ctx instanceof Response)) code = 'NO_RESPONSE';
@@ -33,9 +35,11 @@ export async function invokeFunction<T>(fn: string, body: Record<string, unknown
         const payload = await ctx.json();
         if (typeof payload?.code === 'string') code = payload.code;
         if (typeof payload?.error === 'string' && payload.error.length < 160) message = payload.error;
+        if (payload?.deletion && typeof payload.deletion === 'object') details.deletion = payload.deletion;
+        if (typeof payload?.reason === 'string') details.reason = payload.reason;
       } catch { /* keep the generic message */ }
     }
-    throw new ServiceError(code, message);
+    throw new ServiceError(code, message, details);
   }
   return data as T;
 }
