@@ -37,6 +37,32 @@ Before starting, confirm isolation from real users and public feeds. Use only ap
 
 A read-only staging scan with fresh unused identifiers covered 416 columns with zero unchecked on 13 December. This validates query execution only. Repeat against the actual manifest after any authorised run.
 
+## 0. Cleanup review, 2026-12-13 (before any QA account exists)
+
+**Codex patch `b4ab617`, reviewed.** Accepted, with these findings:
+- Corrections confirmed against the code:
+  - only jobs, trips and events go through review, so ISO-1 needs a job;
+  - `decide_employer` refuses everything while the window is closed, so revocation (EMP-11) needs an open window.
+- Residue check improvements confirmed:
+  - bounded `varchar(n)` and `varchar[]` columns are now scanned;
+  - a read filtered by RLS is reported as unchecked instead of as zero.
+- Note: `cells_with_references` now sums matching **rows**, not cells. The pass criterion (`= 0`) is unaffected.
+
+**Quota retention: resolved in code; applying it needs A6.** See the root cause above.
+- Staging today, read-only count: **0 orphan rows** from earlier deletions, so no backfill is needed. 12 per-account rows belong to 3 live accounts.
+
+**Retention versus residue:** see the classification table above. One item is legitimate security retention: a suspended identity's fingerprint. It arises only if an account is deleted while suspended, which the normal path avoids, so DATA-4 stays excluded. The Auth audit log is platform retention and is reported as qualified. Everything else must be zero.
+
+**Run-specific cleanup order:**
+1. Close the window.
+2. Run `delete-account` per account (fallback A5).
+3. Rate-limit windows: removed automatically if A6 is applied; otherwise run `forget-windows`.
+4. Check every ledger resource individually.
+5. Run the residue check; it passes only if `unchecked_columns = 0` and `cells_with_references = 0`, apart from named qualified retention.
+6. Compare the final state with the starting state.
+
+**CI evidence** for branch `review/claude-a11y-20261213`: see the commit message of the evidence commit and PR #64's checks.
+
 ## 1. Approvals this run needs (none granted yet)
 
 | # | Action | Why it needs approval | When |
