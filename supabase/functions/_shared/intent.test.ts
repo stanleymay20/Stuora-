@@ -93,13 +93,36 @@ Deno.test("place words end at 'by'; cycling tours are trips; real names and bike
     const r = parseBotIntent(query);
     assert.deepEqual([r.domain, r.city, r.destination], ["trips", city, destination], query);
   }
-  // Real place names stay whole: "am" ends a place only before a day, the weekend or a date.
-  for (const [query, destination] of [
-    ["Reise nach Frankfurt am Main", "Frankfurt am Main"],
-    ["Reise nach Frankfurt am Main am Wochenende", "Frankfurt am Main"],
-    ["Ausflug nach Prag am 13.", "Prag"],
-    ["Ausflug nach Prag am Samstag", "Prag"],
-  ] as const) assert.equal(parseBotIntent(query).destination, destination, query);
+  // "am" ends a place (time of day, next day, weekday, weekend, date) except in names built
+  // from a river, lake or region. Codex regression cases (Round 2): am Abend / Morgen /
+  // nächsten Tag, for destinations and departures alike.
+  for (const [query, city, destination] of [
+    ["Reise nach Prag am Abend", null, "Prag"],
+    ["Reise nach Berlin am Morgen", null, "Berlin"],
+    ["Reise nach Berlin am nächsten Tag", null, "Berlin"],
+    ["Reise nach Prag am Wochenende", null, "Prag"],
+    ["Ausflug nach Prag am 13.", null, "Prag"],
+    ["Ausflug nach Prag am Samstag", null, "Prag"],
+    ["Reise von Prag am Abend nach Wien", "Prag", "Wien"],
+    ["Ausflüge ab Berlin am Morgen", "Berlin", null],
+    ["Reise von Berlin am nächsten Tag nach Hamburg", "Berlin", "Hamburg"],
+    ["Reise nach Frankfurt am Main", null, "Frankfurt am Main"],
+    ["Reise nach Frankfurt am Main am Wochenende", null, "Frankfurt am Main"],
+    ["Reise nach Frankfurt am Main am Abend", null, "Frankfurt am Main"],
+    ["Ausflug ab Frankfurt am Main", "Frankfurt am Main", null],
+    ["Ausflug nach Halle am See", null, "Halle am See"],
+    ["Reise nach Weil am Rhein", null, "Weil am Rhein"],
+  ] as const) {
+    const r = parseBotIntent(query);
+    assert.deepEqual([r.domain, r.city, r.destination], ["trips", city, destination], query);
+  }
+  assert.equal(parseBotIntent("Events in Berlin am Abend").city, "Berlin");
+  assert.equal(parseBotIntent("Zimmer in Köln am Wochenende").city, "Köln");
+  // Plurals are events too.
+  for (const [query, city] of [["Concerts in Köln", "Köln"], ["Workshops in Berlin", "Berlin"], ["Meetups in Hamburg", "Hamburg"]] as const) {
+    const r = parseBotIntent(query);
+    assert.deepEqual([r.domain, r.city], ["events", city], query);
+  }
   assert.equal(parseBotIntent("Wohnung in Frankfurt am Main").city, "Frankfurt am Main");
   assert.equal(parseBotIntent("Jobs in Halle (Saale)").city, "Halle (Saale)");
   assert.equal(parseBotIntent("Events in Freiburg im Breisgau").city, "Freiburg im Breisgau");
