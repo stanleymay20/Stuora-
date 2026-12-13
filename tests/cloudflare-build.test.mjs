@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { branchAlias, deriveCloudflareOrigins, PRODUCTION_URL, STAGING_URL } from '../scripts/build-cloudflare-web.mjs';
+import { spawnSync } from 'node:child_process';
+import { branchAlias, deriveCloudflareOrigins, employerPreviewEnabled, EMPLOYER_QA_BRANCH, PRODUCTION_URL, STAGING_URL } from '../scripts/build-cloudflare-web.mjs';
 
 const preview = {
   CF_PAGES: '1', CF_PAGES_URL: 'https://1a2b3c4d.gismate.pages.dev', CF_PAGES_BRANCH: 'release/gismate-ga',
@@ -44,4 +45,60 @@ test('only the staging release branch receives the stable staging hostname', () 
   assert.equal(deriveCloudflareOrigins({ ...env, CF_PAGES_BRANCH: 'feature/example' }).alias,
     'https://feature-example.gismate-staging.pages.dev');
   assert.throws(() => deriveCloudflareOrigins({ ...env, EXPO_PUBLIC_SUPABASE_URL: PRODUCTION_URL }));
+});
+
+const qa = { CF_PAGES: '1', CF_PAGES_BRANCH: 'qa/employer-e04', GISMATE_PAGES_PROJECT: 'gismate-staging',
+  CF_PAGES_URL: 'https://1a2b3c4d.gismate-staging.pages.dev', EXPO_PUBLIC_STUORA_ENV: 'staging', EXPO_PUBLIC_SUPABASE_URL: STAGING_URL };
+
+test('employer UI: enabled only for the approved QA branch, project, environment and backend', () => {
+  assert.equal(EMPLOYER_QA_BRANCH, 'qa/employer-e04');
+  assert.equal(employerPreviewEnabled(qa), true);
+  assert.deepEqual(deriveCloudflareOrigins(qa), { origin: qa.CF_PAGES_URL, alias: 'https://qa-employer-e04.gismate-staging.pages.dev' });
+});
+
+test('employer UI: other branches, including the staging release and production branches, are disabled', () => {
+  for (const branch of ['release/gismate-ga', 'main', 'production', 'qa/employer-e04-x', 'QA/employer-e04', 'qa/employer', ''])
+    assert.equal(employerPreviewEnabled({ ...qa, CF_PAGES_BRANCH: branch }), false, branch);
+  const prod = { ...qa, CF_PAGES_BRANCH: 'production', EXPO_PUBLIC_STUORA_ENV: 'production', EXPO_PUBLIC_SUPABASE_URL: PRODUCTION_URL };
+  assert.equal(employerPreviewEnabled(prod), false);
+});
+
+test('employer UI: wrong project, environment or backend, or outside Cloudflare, are disabled', () => {
+  for (const project of [undefined, 'gismate', 'gismate-staging-2', 'Gismate-Staging'])
+    assert.equal(employerPreviewEnabled({ ...qa, GISMATE_PAGES_PROJECT: project }), false, String(project));
+  for (const envName of ['production', 'test', 'development', undefined])
+    assert.equal(employerPreviewEnabled({ ...qa, EXPO_PUBLIC_STUORA_ENV: envName }), false, String(envName));
+  for (const url of [PRODUCTION_URL, STAGING_URL + '/', 'https://uptjcspizukpjcoayhtn.supabase.co.evil.example', 'https://stuora-test.invalid', undefined])
+    assert.equal(employerPreviewEnabled({ ...qa, EXPO_PUBLIC_SUPABASE_URL: url }), false, String(url));
+  for (const cf of [undefined, '0', 'true'])
+    assert.equal(employerPreviewEnabled({ ...qa, CF_PAGES: cf }), false, String(cf));
+});
+
+// Runs the real build entry point with the export step stubbed out, and reports the
+// employer flag that the export would have received.
+function effectiveFlag(env) {
+  const res = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import { readFileSync } from 'node:fs';
+    import childProcess from 'node:child_process';
+    import { syncBuiltinESMExports } from 'node:module';
+    childProcess.spawnSync = (cmd, args, opts) => { process.stdout.write('FLAG=' + (opts.env.EXPO_PUBLIC_GISMATE_EMPLOYERS ?? '<unset>') + '\\n'); return { status: 0 }; };
+    syncBuiltinESMExports();
+    process.argv[1] = new URL('./scripts/build-cloudflare-web.mjs', 'file://' + process.cwd() + '/').pathname;
+    await import(new URL('./scripts/build-cloudflare-web.mjs', 'file://' + process.cwd() + '/').href);
+  `], { env: { PATH: process.env.PATH, ...env }, encoding: 'utf8' });
+  const m = /FLAG=(.*)/.exec(res.stdout);
+  return { flag: m ? m[1] : null, out: res.stdout + res.stderr };
+}
+
+test('employer UI: an inherited EXPO_PUBLIC_GISMATE_EMPLOYERS=enabled is stripped outside the QA preview', () => {
+  const inherited = { EXPO_PUBLIC_GISMATE_EMPLOYERS: 'enabled' };
+  assert.equal(effectiveFlag({ ...qa, ...inherited }).flag, 'enabled');
+  const other = effectiveFlag({ ...qa, ...inherited, CF_PAGES_BRANCH: 'release/gismate-ga', CF_PAGES_URL: 'https://1a2b3c4d.gismate-staging.pages.dev' });
+  assert.equal(other.flag, '<unset>', other.out);
+  assert.match(other.out, /employer review UI: disabled/);
+  const wrongProject = effectiveFlag({ ...qa, ...inherited, GISMATE_PAGES_PROJECT: 'gismate', CF_PAGES_URL: 'https://1a2b3c4d.gismate.pages.dev' });
+  assert.equal(wrongProject.flag, '<unset>', wrongProject.out);
+  const prod = effectiveFlag({ ...inherited, CF_PAGES: '1', CF_PAGES_BRANCH: 'production', CF_PAGES_URL: 'https://1a2b3c4d.gismate.pages.dev',
+    EXPO_PUBLIC_STUORA_ENV: 'production', EXPO_PUBLIC_SUPABASE_URL: PRODUCTION_URL, EXPO_PUBLIC_STUORA_WEB_ORIGIN: 'https://gismate.com' });
+  assert.equal(prod.flag, '<unset>', prod.out);
 });
