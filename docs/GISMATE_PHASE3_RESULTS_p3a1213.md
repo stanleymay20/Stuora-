@@ -43,6 +43,18 @@ Everything requiring a second account:
 1. Typing each password via Claude-in-Chrome was blocked by auto mode (writing all six passwords to a file and displaying them).
 2. Stanley's Option D (a local Playwright runner reading the protected manifest) cannot reach staging: this sandbox's network allowlist rejects `uptjcspizukpjcoayhtn.supabase.co` and `qa-employer-e04.gismate-staging.pages.dev`.
 
+## Ready to resume (prepared 2026-12-13, 19:xx)
+
+- **Runner:** `tests/staging/phase3-p3a1213.spec.ts` with `playwright.staging.config.ts`. Seven serial tests: AUTH-3, ISO-1, AI-1, MSG-1–3, GROUP-1, DATA-1/2, DATA-3.
+- **How it runs:**
+  - It uses only the existing manifest and ledger; it creates no accounts.
+  - One isolated browser context per account; sign-in and deletion go through the app's own forms.
+  - Tokens stay inside each page; `page.evaluate` returns only ids, counts and statuses.
+  - No trace, screenshot or video; failures rethrow sanitised messages.
+- **Leak check:** the runner was run on its failure path (staging unreachable here). Its full output and every artefact were scanned: **0** password occurrences, **0** access tokens.
+- **Start it with:** `PW_CHROME=/usr/bin/google-chrome npx playwright test -c playwright.staging.config.ts`, once the two hosts are allowed.
+- **If access is not granted:** the UUID-scoped cleanup `GISMATE_PHASE3_CLEANUP_p3a1213.md` (approval needed).
+
 ## Not tested (by decision)
 
 Moderation reports, suspensions, activity review by the moderator, employer flow, administrator actions, fallback SQL.
