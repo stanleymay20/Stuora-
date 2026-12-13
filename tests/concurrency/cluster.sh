@@ -38,6 +38,7 @@ alter function storage.foldername(text) owner to postgres; alter function storag
 SQL
   local f
   for f in "$repo"/supabase/migrations/*.sql; do
+    [ -n "${SKIP_MIGRATION:-}" ] && [ "$(basename "$f")" = "$SKIP_MIGRATION" ] && continue   # model a project without it
     case "$(basename "$f")" in *_enable_pg_net.sql) sql_as supabase_admin -f "$f" >/dev/null;;   # extension: platform role
       *) sql_as postgres -f "$f" >/dev/null || { echo "MIGRATION FAILED as postgres: $(basename "$f")" >&2; return 1; };; esac
   done
