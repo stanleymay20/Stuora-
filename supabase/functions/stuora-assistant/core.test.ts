@@ -115,3 +115,19 @@ Deno.test("groq retries once in json_object mode when the strict schema is rejec
   const auth = (async () => new Response("{}", { status: 401 })) as typeof fetch;
   await assert.rejects(groqProvider({ GROQ_API_KEY: "k" })!.extract("x y", auth), /provider status 401/);
 });
+
+Deno.test("trips: a destination is never searched as the departure, even if the model says so", async () => {
+  // The model sees "Prag" in the request and returns it as the city.
+  const model = provider("groq", '{"domain":"trips","city":"Prag","max_price_eur":null,"keywords":null}');
+  const one = deps([model], [{ id: "t1", title: "Wochenende in Prag" }]);
+  const reply = await runAssistant(one.d, "Reise nach Prag", "Berlin");
+  assert.deepEqual([one.searches[0].city, one.searches[0].destination], [null, "Prag"], "neither the model's city nor the selected city becomes the departure");
+  assert.match(reply.answer, / to Prag/);
+  const two = deps([model]);
+  await runAssistant(two.d, "Reise von Berlin nach Prag", "Köln");
+  assert.deepEqual([two.searches[0].city, two.searches[0].destination], ["Berlin", "Prag"]);
+  // Without a destination nothing changes: the selected city still applies.
+  const three = deps([provider("groq", '{"domain":"trips","city":null,"max_price_eur":null,"keywords":null}')]);
+  await runAssistant(three.d, "Ausflüge am Wochenende", "Potsdam");
+  assert.deepEqual([three.searches[0].city, three.searches[0].destination], ["Potsdam", null]);
+});

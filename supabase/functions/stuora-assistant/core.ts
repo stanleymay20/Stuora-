@@ -9,7 +9,7 @@ import {
 } from "../_shared/intent.ts";
 import { INTENT_DOMAINS, type LlmProvider } from "./providers.ts";
 
-export type ResolvedIntent = { domain: BotDomain; city: string | null; maxPriceCents: number | null; search: string | null };
+export type ResolvedIntent = { domain: BotDomain; city: string | null; destination: string | null; maxPriceCents: number | null; search: string | null };
 export type AssistantResult = { id: string; title: string; description: string; domain: BotDomain };
 export type AssistantReply = {
   source: "groq" | "cloudflare" | "rules";
@@ -61,7 +61,9 @@ const CATEGORY: Record<BotDomain, string> = {
 };
 
 export function deterministicAnswer(intent: ResolvedIntent, count: number): string {
-  const area = intent.city ? " in " + intent.city : "";
+  const area = intent.destination
+    ? (intent.city ? " from " + intent.city : "") + " to " + intent.destination
+    : intent.city ? " in " + intent.city : "";
   const budget = intent.maxPriceCents !== null ? " within " + euroFromCents(intent.maxPriceCents, "EUR") : "";
   const plural = CATEGORY[intent.domain];
   return count
@@ -95,9 +97,14 @@ export async function runAssistant(deps: AssistantDeps, rawQuery: unknown, rawSe
   }
   const domain = grounded?.domain ?? rules.domain;
   if (!domain) return { source, sourceLabel, intent: null, results: [], answer: botGuidance() };
+  // Trips: the destination comes only from the deterministic parser ("nach Prag", "to
+  // Prague"). The model's city is then not trusted as the departure (it would read
+  // "Reise nach Prag" as trips leaving Prague), and the selected city is not imposed.
+  const destination = domain === "trips" ? rules.destination : null;
   const intent: ResolvedIntent = {
     domain,
-    city: grounded?.city ?? rules.city ?? selectedCity,
+    city: destination ? rules.city : grounded?.city ?? rules.city ?? selectedCity,
+    destination,
     maxPriceCents: grounded?.maxPriceCents ?? rules.maxPriceCents,
     // Quoted text wins; model keywords only narrow marketplace item searches.
     search: rules.search ?? (domain === "marketplace" ? grounded?.keywords ?? null : null),

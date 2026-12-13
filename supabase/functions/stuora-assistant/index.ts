@@ -41,15 +41,19 @@ function searchAs(token: string) {
       return (data ?? []).map(g => ({ id: g.id, title: g.name, domain: "groups",
         description: `${g.topic} · ${g.city}${g.description ? " · " + String(g.description).slice(0, 100) : ""}` }));
     }
-    let q = db.from("listings").select("id,title,city,price_cents,currency")
+    // A trip destination filters on trip_details.destination (inner join: trips without details never match).
+    const columns: string = intent.destination ? "id,title,city,price_cents,currency,trip_details!inner(destination)" : "id,title,city,price_cents,currency";
+    let q = db.from("listings").select(columns)
       .eq("kind", KIND[intent.domain]).eq("status", "active")
       .order("created_at", { ascending: false }).order("id").limit(6);
     if (intent.city) q = q.ilike("city", `%${safeLike(intent.city)}%`);
+    if (intent.destination) q = q.ilike("trip_details.destination", `%${safeLike(intent.destination)}%`);
     if (intent.maxPriceCents !== null) q = q.lte("price_cents", intent.maxPriceCents);
     if (intent.search) q = q.ilike("title", `%${safeLike(intent.search)}%`);
     const { data, error } = await q;
     if (error) throw new HttpError(503, "SEARCH", "Search is temporarily unavailable");
-    return (data ?? []).map(l => ({ id: l.id, title: l.title, domain: intent.domain,
+    type Row = { id: string; title: string; city: string; price_cents: number | null; currency: string | null };
+    return ((data ?? []) as unknown as Row[]).map(l => ({ id: l.id, title: l.title, domain: intent.domain,
       description: l.city + (intent.domain === "housing" || intent.domain === "marketplace"
         ? ` · ${new Intl.NumberFormat("en-GB", { style: "currency", currency: l.currency || "EUR" }).format((l.price_cents ?? 0) / 100)}` : "") }));
   };

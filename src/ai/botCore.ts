@@ -5,7 +5,10 @@
 export type BotDomain = 'housing' | 'marketplace' | 'jobs' | 'events' | 'trips' | 'groups';
 export type BotIntent = {
   domain: BotDomain | null;
+  /** Departure or location (trips: where it starts). */
   city: string | null;
+  /** Trips only: where it goes ("Reise nach Prag", "trip to Prague"). */
+  destination: string | null;
   maxPriceCents: number | null;
   search: string | null;
 };
@@ -15,13 +18,19 @@ export type BotIntent = {
 // so "jobs in tech in Munich" yields "tech" and "Munich", and the LAST
 // plausible candidate wins; phrases like "near campus" or "in my city" are
 // rejected so the student's selected city is used instead.
-const cityPattern = /\b(?:in der Nähe von|in|near|around)\s+([\p{L}\p{M}][\p{L}\p{M} .'’()-]{1,77}?)(?=\s+(?:in|near|around|under|below|less than|up to|max(?:imum)?|budget|with|for|from|this|next|today|tomorrow|until|unter|bis|ab|maximal|heute|morgen|für|mit|am Wochenende)\b|[!?.,;]|$)/giu;
+const cityPattern = /\b(?:in der Nähe von|in|near|around)\s+([\p{L}\p{M}][\p{L}\p{M} .'’()-]{1,77}?)(?=\s+(?:in|near|around|under|below|less than|up to|max(?:imum)?|budget|with|for|from|this|next|today|tomorrow|until|unter|bis|ab|nach|von|maximal|heute|morgen|für|mit|am Wochenende)\b|[!?.,;]|$)/giu;
 const NOT_A_CITY = new Set([
   'campus', 'the campus', 'uni', 'university', 'the university', 'college', 'school', 'hochschule', 'the city',
   'city', 'my city', 'my area', 'my town', 'town', 'the area', 'area', 'here', 'me', 'my uni', 'my university',
   'centre', 'center', 'the centre', 'the center', 'city centre', 'city center', 'downtown', 'the library',
   'library', 'student housing', 'a flat', 'a room', 'the station', 'station', 'it', 'tech', 'it jobs', 'marketing',
   'finance', 'sales', 'design', 'engineering', 'retail', 'hospitality', 'germany', 'europe', 'deutschland', 'europa', 'meiner stadt', 'meiner nähe', 'der nähe', 'der uni',
+  // Dates are not places ("trips from June", "Ausflüge ab Montag").
+  'january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december',
+  'januar', 'februar', 'märz', 'mai', 'juni', 'juli', 'oktober', 'dezember',
+  'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday', 'weekend', 'the weekend',
+  'montag', 'dienstag', 'mittwoch', 'donnerstag', 'freitag', 'samstag', 'sonntag', 'wochenende', 'dem wochenende',
+  'hause', 'home',
 ]);
 export function isPlausibleCity(candidate: string | null | undefined): candidate is string {
   if (!candidate) return false;
@@ -30,10 +39,24 @@ export function isPlausibleCity(candidate: string | null | undefined): candidate
   const lower = value.toLowerCase();
   if (NOT_A_CITY.has(lower)) return false;
   if (/^(my|the|a|an|our|your|this|that|near|in|around|at)\s/i.test(value) && !/^the hague$/i.test(value)) return false;
+  // German articles and possessives ("in den Ferien", "in der Uni", "in meiner Stadt").
+  if (/^(den|der|die|das|dem|des|ein|eine|einem|einer|mein|meine|meinem|meiner|unser|unsere|unserer|dieser|diesem)\s/i.test(value) && !/^den haag$/i.test(value)) return false;
   return /^[\p{L}\p{M}][\p{L}\p{M} .,'’()-]*$/u.test(value);
 }
 export function extractCity(text: string): string | null {
   const candidates = [...text.matchAll(cityPattern)].map(m => m[1].trim());
+  for (let i = candidates.length - 1; i >= 0; i--) if (isPlausibleCity(candidates[i])) return candidates[i];
+  return null;
+}
+
+// Trips only. "nach X" / "to X" names the destination; "von X" / "ab X" / "from X"
+// the departure. Only capitalised place names count, so "trips I can go to with
+// friends" or "Wohnung nach Absprache" never yield a place.
+const placeStop = '(?=\\s+(?:nach|to|von|ab|from|in|near|around|under|unter|bis|for|für|with|mit|am|this|next|on|at|today|tomorrow|heute|morgen)\\b|[!?.,;]|$)';
+const destinationPattern = new RegExp('\\b(?:nach|to)\\s+(\\p{Lu}[\\p{L}\\p{M} .\'’()-]{1,77}?)' + placeStop, 'gu');
+const departurePattern = new RegExp('\\b(?:von|ab|from)\\s+(\\p{Lu}[\\p{L}\\p{M} .\'’()-]{1,77}?)' + placeStop, 'gu');
+function lastPlace(text: string, pattern: RegExp): string | null {
+  const candidates = [...text.matchAll(pattern)].map(m => m[1].trim());
   for (let i = candidates.length - 1; i >= 0; i--) if (isPlausibleCity(candidates[i])) return candidates[i];
   return null;
 }
@@ -63,7 +86,10 @@ export function parseEuroAmount(amount: string): number | null {
 export function parseBotIntent(text: string): BotIntent {
   const value = text.trim().slice(0, 280);
   const domain = domains.find(([, expression]) => expression.test(value))?.[0] ?? null;
-  const city = extractCity(value);
+  const destination = domain === 'trips' ? lastPlace(value, destinationPattern) : null;
+  const departure = domain === 'trips' ? lastPlace(value, departurePattern) : null;
+  const located = extractCity(value);
+  const city = departure ?? (located && located !== destination ? located : null);
   // Apply price only to listings where price has a well-defined meaning.
   // Interpret €1,200 / €1.200 as twelve hundred, and €1.200,50 as 1200.50.
   // Do not silently turn a thousands separator into a decimal rent ceiling.
@@ -77,7 +103,7 @@ export function parseBotIntent(text: string): BotIntent {
     ? Math.round(euros * 100) : null;
   const quoted = value.match(/["“„]([^"”“]{2,60})["”“]/);
   const search = quoted ? quoted[1].trim() : null;
-  return { domain, city, maxPriceCents, search };
+  return { domain, city, destination, maxPriceCents, search };
 }
 
 export function botWelcome(): string {
