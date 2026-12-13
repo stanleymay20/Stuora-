@@ -278,7 +278,7 @@ jobs:
       - name: Guard (reproducible, origin lines only, no repository-only changes)
         run: node --test deploy/edge-origin-20261213/package-guard.test.mjs
       - name: Behaviour
-        run: deno test --allow-read --no-lock deploy/edge-origin-20261213/package.test.ts
+        run: deno test --allow-read --no-lock --node-modules-dir=none deploy/edge-origin-20261213/package.test.ts
       - name: Type-check every packaged entry point (baseline and patched)
         run: |
           set -euo pipefail
