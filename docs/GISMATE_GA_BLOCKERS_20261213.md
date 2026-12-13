@@ -37,6 +37,8 @@ Compiled from existing evidence only. Nothing was run against staging, Apple, Go
 
 ## 3. Native release (iOS and Android)
 
+> **Correction (14 Dec, from Codex's console checks on 13 Dec):** this section is out of date. TestFlight **0.1.7 (2)** exists with internal installs (so an iOS signed build and an active membership exist: Free Apps Agreement to 22 Nov 2027, auto-renewal unverified, EU trader declaration pending). Play internal testing runs **0.1.7 (8)** since 4 Dec (setup 0/12, 0 closed testers; 12 are needed for 14 days). Both listings are still named Stuora, and neither build contains the 13 Dec review stacks. Current state and checklist: `docs/store/GISMATE_MOBILE_STORE_20261214.md` (release-readiness branch).
+
 **Sources:** `ANDROID_INTERNAL_CHECKPOINT_2026_11_19.md`, `PLAY_INTERNAL_0_1_5.md`, `IOS_TESTFLIGHT_0.1.6_CHECKPOINT_2026-11-22.md`.
 
 - **Android:**

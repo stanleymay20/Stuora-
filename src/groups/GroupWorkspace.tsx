@@ -11,7 +11,7 @@ import { selectAndSubmitGroupPdf } from './groupDocumentPick';
 import { groupUploadRequest, MAX_FILE_BYTES, type DownloadableGroupFile } from './groupFileTransfer';
 import { AudienceChoice, StudentOnlyBadge, type Audience } from '../account/AudienceChoice';
 import { useStudentVerification } from '../account/verification';
-import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
 import type { MessageKey } from '../i18n/messages';
 
 // A message key, or text a file module produced itself ({ text }), translated at render.
@@ -63,7 +63,7 @@ function Field({ label, value, onChange, placeholder, maxLength, multiline = fal
 export default function GroupWorkspace({ onAccount }: { onAccount: () => void }) {
   const { session, profile } = useAuth();
   const { t, language } = useLanguage();
-  const msg = (m: Msg) => (typeof m === 'object' ? m.text : m ? t(m) : '');
+  const msg = (m: Msg) => (typeof m === 'object' ? translateKnown(language, m.text) : m ? t(m) : '');
   const topicLabel = (topic: string) => (TOPICS as readonly string[]).includes(topic) ? t(`group.topic.${topic}` as MessageKey) : topic;
   const userId = session?.user.id;
   const [groups, setGroups] = useState<Group[]>([]);
