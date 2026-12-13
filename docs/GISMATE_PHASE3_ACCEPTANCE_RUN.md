@@ -6,7 +6,32 @@ Prepared 2026-12-13. Project `uptjcspizukpjcoayhtn` only.
 
 **Starting state** (Codex, 2026-12-13): 0 employer windows, 0 labelled QA accounts, 0 listings.
 
-**Hold A1 and A2 pending cleanup review.** On 13 December a local account cleanup after one AI request left two rows in `private.service_request_windows` keyed by the account UUID in `scope_key`. Agree on retention or review a separately authorised run-specific remedy before creating accounts. Preserve abuse controls and all unrelated counters. No blanket resets. Record retention as a qualified result, never as zero residue.
+**Hold A1 and A2 pending cleanup review.** On 13 December a local account cleanup after one AI request left two rows in `private.service_request_windows` keyed by the account UUID in `scope_key` (Codex).
+
+**Root cause (Claude, 2026-12-13):** this is not specific to QA. Every account deletion leaves rows keyed by that account's UUID, which have no purpose and never expire:
+- up to 6 per-account rate-limit windows in `service_request_windows`: AI, external data, delete attempts, export;
+- 2 per-account windows in `listing_photo_attempt_windows`;
+- 1 per-listing window for each deleted listing.
+
+Auth never reuses a UUID, so these rows throttle nothing once the account is gone. They are pseudonymous usage records kept after deletion.
+
+**Fix:** migration `20261213150000_forget_deleted_rate_windows`, which deletes exactly those rows when the account or listing is deleted.
+- An allowlist of 8 per-account scopes plus `listing_hour`, keyed only by the deleted id.
+- Platform-wide windows (`'all'`) and other accounts are never touched.
+- Nothing runs for a live account, so limits cannot be reset.
+- A guard test fails if a future migration adds a per-account scope without covering it.
+- The migration is **not applied** to staging; that needs approval (A6).
+- **Until then:** the run uses `qa-accounts.mjs forget-windows <run>` after `delete-account`. It removes the same scopes for the manifest UUIDs only, and refuses while any manifest account still exists.
+
+**Retention classification** (applies to every run):
+
+| Record | Class | Handling |
+|---|---|---|
+| Per-account and per-listing rate-limit windows of a deleted id | **Unintended residue** | Removed by A6 or `forget-windows`; must be 0 |
+| Platform-wide windows (`scope_key = 'all'`) | Not personal data | Kept; counts unchanged |
+| `private.suspended_identities` email fingerprint | **Legitimate security retention** (blocks re-registration after suspension) | Only if an account is deleted while suspended. Normal path lifts suspensions first, so 0 expected. Never erased to make cleanup look clean |
+| `auth.audit_log_entries` | **Platform retention** (Supabase Auth audit trail) | Reported with counts as qualified retention, never as zero residue |
+| Anything else that references a manifest UUID or fingerprint | Residue | Fails the run |
 
 Before starting, confirm isolation from real users and public feeds. Use only approved labelled staging fixtures. Keep a private ledger of every created resource ID, including listings, group, applications, conversations, messages and reports. Check each separately after cleanup because records may lose their account references. Use supported removal paths and stop if a resource has no agreed cleanup route.
 
@@ -20,7 +45,8 @@ A read-only staging scan with fresh unused identifiers covered 416 columns with 
 | A2 | Create QA-labelled test content on staging, signed in as the QA accounts: about 6 listings and 1 group, every title prefixed `QA test –`, deleted at the end | Test data on a staging database, never on a public site. You asked for no fabricated public content; please confirm that labelled staging fixtures are acceptable | Start |
 | A3 | Your admin session: you sign in yourself in your own Chrome (see §2) | Only your account may approve employers or revoke them | EMP block |
 | A4 | Open the employer window for at most 4 hours. This is one `insert into private.employer_window`, run as the database owner; the table caps a window at 24 h | The window is the employer activation control | EMP block; asked separately at that moment |
-| A5 | Fallback cleanup SQL, only if `delete-account` fails for an account | Destructive (exact manifest UUIDs only) | End |
+| A5 | Fallback cleanup SQL, only if `delete-account` fails for an account. It also removes those accounts' rate-limit windows | Destructive (exact manifest UUIDs only) | End |
+| A6 | **Either** apply migration `20261213150000_forget_deleted_rate_windows` to staging (preferred: it fixes every deletion, not only QA) **or** run `.local/qa-forget-windows-<run>.sql` after all accounts are deleted | Remote migration, or a destructive statement (allowlisted scopes, manifest UUIDs, refuses while any account exists) | Before A1 (migration) or at the end (run-specific) |
 
 **Not needed and not done:** migrations, Edge Function deployments, secret changes, Cloudflare changes, merges, production access, purchases, external communications.
 
@@ -128,6 +154,7 @@ Requires separate approval covering additional fixtures, domain changes, exact r
 
 1. **Close the window:** confirm 0 rows in `private.employer_window`.
 2. **Delete the accounts:** delete every remaining QA account through `delete-account`. Use the fallback cleanup SQL (A5) only for accounts where that fails.
+2a. **Rate-limit windows:** if migration A6 is live, deletion already removed them. Otherwise run `node scripts/qa-accounts.mjs forget-windows <run>` and execute it (approved under A6). Record `rate_windows_removed`. If a QA listing had a photo attempt, check its `listing_hour` row by ledger id.
 3. **Run the residue check** with `node scripts/qa-accounts.mjs residue <run>` and execute the generated read-only SELECT on staging. It checks UUIDs and original address fingerprints across UUID, text, varchar, their arrays and JSON/JSONB in public, private, auth and storage. Check changed identities separately without logging addresses.
 4. **Pass criterion** requires `columns_checked > 0`, `unchecked_columns = 0`, `cells_with_references = 0` and no remaining resources in the ledger. Reconcile column coverage against preflight. Errors, nulls or filtered reads block sign-off. Document any authorised retention separately.
 5. **Final state:** compare against the starting state. That means 0 QA accounts, 0 listings (unless real ones were added meanwhile, which would be reported), and administrator and moderator membership unchanged.

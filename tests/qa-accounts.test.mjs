@@ -5,7 +5,7 @@ import { mkdtempSync, mkdirSync, chmodSync, statSync, symlinkSync, readFileSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
-import { assertRun, buildCleanupSql, buildCreateSql, newManifest, secureDir, validateManifest, writeSecretFile } from '../scripts/qa-accounts.mjs';
+import { assertRun, buildCleanupSql, buildCreateSql, buildForgetWindowsSql, newManifest, secureDir, validateManifest, writeSecretFile } from '../scripts/qa-accounts.mjs';
 
 const fakeHash = p => '$2a$10$' + Buffer.from(p).toString('base64').padEnd(53, 'x').slice(0, 53);
 const mode = p => statSync(p).mode & 0o777;
@@ -129,10 +129,10 @@ test('QA cleanup: a changed email address is still cleaned up; partial cleanup i
   await db.exec(`delete from public.moderators where user_id = '${m.accounts[3].id}'; delete from auth.users where id in ('${m.accounts[3].id}','${m.accounts[4].id}')`);
   const cleanup = await db.exec(buildCleanupSql(m));
   const result = cleanup.flatMap(step => step.rows).find(row => 'remaining' in row);
-  assert.deepEqual({ ...result }, { qa_accounts_removed: 4, already_absent: 2, remaining: 0 });
+  assert.deepEqual({ ...result }, { qa_accounts_removed: 4, already_absent: 2, remaining: 0, rate_windows_removed: 0 });
   assert.equal(await present(db, m), 0);
   const again = (await db.exec(buildCleanupSql(m))).flatMap(step => step.rows).find(row => 'remaining' in row);
-  assert.deepEqual({ ...again }, { qa_accounts_removed: 0, already_absent: 6, remaining: 0 }); // idempotent
+  assert.deepEqual({ ...again }, { qa_accounts_removed: 0, already_absent: 6, remaining: 0, rate_windows_removed: 0 }); // idempotent
   assert.equal(await present(db, m), 0);
 });
 
@@ -167,4 +167,121 @@ test('post-deletion scan reports surviving per-member quota references', async t
   const remaining = await n(db, 'select count(*)::int n from private.service_request_windows where scope_key=$1', [m.accounts[0].id]);
   assert.equal(r.references.find(x => x.table === 'service_request_windows' && x.column === 'scope_key')?.rows ?? 0, remaining);
   t.diagnostic('Remaining per-member quota rows after account cleanup: ' + remaining);
+  assert.equal(remaining, 0, 'deletion removes the account\'s own quota windows (migration 20261213150000)');
+  assert.equal(r.cells_with_references, 0);
+  assert.equal(r.unchecked_columns, 0);
+});
+
+// --- Rate-limit windows of deleted accounts (migration 20261213150000) -------------
+const MIG = '20261213150000_forget_deleted_rate_windows';
+const UPSQL = readFileSync(new URL(`../supabase/migrations/${MIG}.sql`, import.meta.url), 'utf8');
+const DOWNSQL = readFileSync(new URL(`../supabase/rollback/${MIG}.down.sql`, import.meta.url), 'utf8');
+const windows = (db, table, key) => n(db, `select count(*)::int n from private.${table} where scope_key = $1`, [key]);
+async function spend(db, id, listing) {
+  assert.equal(await n(db, 'select public.consume_ai_request($1::uuid) n', [id]), true);
+  assert.equal(await n(db, 'select public.consume_external_data_request($1::uuid) n', [id]), true);
+  assert.equal(await n(db, 'select public.consume_account_deletion_attempt($1::uuid) n', [id]), true);
+  assert.equal(await n(db, 'select public.consume_listing_photo_attempt($1::uuid, $2::uuid) n', [id, listing]), true);
+}
+async function insertListing(db, owner) {
+  await db.exec("set session_replication_role = replica"); // insert a bare row without the publishing guards
+  const id = (await db.query(`insert into public.listings (owner_id, kind, title, city, status, price_cents) values ($1, 'marketplace', 'QA test', 'Berlin', 'active', 100) returning id`, [owner])).rows[0].id;
+  await db.exec("set session_replication_role = origin");
+  return id;
+}
+
+test('rate windows: deleting an account removes exactly its own windows; other accounts and platform windows are untouched', async t => {
+  const db = await stagingLike(); t.after(() => db.close());
+  const m = newManifest('rwin1'); await db.exec(buildCreateSql(m, fakeHash));
+  const [a, b] = m.accounts.map(x => x.id);
+  const la = await insertListing(db, a), lb = await insertListing(db, b);
+  await spend(db, a, la); await spend(db, b, lb);
+  const globalsBefore = (await db.query(`select scope, used from private.service_request_windows where scope_key = 'all'
+    union all select scope, used from private.listing_photo_attempt_windows where scope_key = 'all' order by 1`)).rows;
+  assert.equal(await windows(db, 'service_request_windows', a), 5);
+  assert.equal(await windows(db, 'listing_photo_attempt_windows', a), 2);
+  await db.exec(`delete from auth.users where id = '${a}'`);   // what delete-account's admin.deleteUser does
+  assert.equal(await windows(db, 'service_request_windows', a), 0);
+  assert.equal(await windows(db, 'listing_photo_attempt_windows', a), 0);
+  assert.equal(await windows(db, 'service_request_windows', b), 5, 'another account keeps its windows');
+  assert.equal(await windows(db, 'listing_photo_attempt_windows', b), 2);
+  const globalsAfter = (await db.query(`select scope, used from private.service_request_windows where scope_key = 'all'
+    union all select scope, used from private.listing_photo_attempt_windows where scope_key = 'all' order by 1`)).rows;
+  assert.deepEqual(globalsAfter, globalsBefore, 'platform-wide budgets are unchanged');
+  // a's listing went with the account (cascade) and so did its per-listing window; b's listing keeps its own
+  assert.equal(await windows(db, 'listing_photo_attempt_windows', la), 0);
+  assert.equal(await windows(db, 'listing_photo_attempt_windows', lb), 1);
+  await db.exec(`delete from public.listings where id = '${lb}'`);
+  assert.equal(await windows(db, 'listing_photo_attempt_windows', lb), 0, 'deleting a listing removes its per-listing window');
+});
+
+test('rate windows: a live account cannot reset its limits, and limits still bite', async t => {
+  const db = await stagingLike(); t.after(() => db.close());
+  const m = newManifest('rwin2'); await db.exec(buildCreateSql(m, fakeHash));
+  const a = m.accounts[0].id;
+  for (let i = 0; i < 5; i++) assert.equal(await n(db, 'select public.consume_ai_request($1::uuid) n', [a]), true);
+  assert.equal(await n(db, 'select public.consume_ai_request($1::uuid) n', [a]), false, '6th request in a minute refused');
+  const exec = (await db.query(`select r.rolname, p.proname from pg_proc p cross join (values ('anon'), ('authenticated'), ('service_role')) r(rolname)
+    where p.proname in ('forget_account_rate_windows', 'forget_listing_rate_windows') and has_function_privilege(r.rolname, p.oid, 'execute')`)).rows;
+  assert.deepEqual(exec.filter(x => x.rolname !== 'service_role'), [], 'no client role can call the cleanup functions');
+  await db.exec(`update auth.users set email = 'changed-' || email where id = '${a}'`);  // any non-delete change
+  assert.equal(await n(db, 'select public.consume_ai_request($1::uuid) n', [a]), false, 'still limited: only deletion removes windows');
+});
+
+test('rate windows: every per-account scope in the migrations is covered, and the QA allowlist matches the migration', async () => {
+  const dir = new URL('../supabase/migrations/', import.meta.url);
+  const all = readdirSync(dir).filter(f => f.endsWith('.sql')).map(f => readFileSync(new URL(f, dir), 'utf8')).join('\n');
+  const used = (fn) => [...new Set([...all.matchAll(new RegExp(fn + "\\('([a-z_]+)',\\s*([^,]+),", 'g'))]
+    .filter(x => !/^'all'$/.test(x[2].trim()) && !/p_listing/.test(x[2])).map(x => x[1]))].sort();
+  const { ACCOUNT_RATE_SCOPES } = await import('../scripts/qa-accounts.mjs');
+  assert.deepEqual(used('bump_service_window'), [...ACCOUNT_RATE_SCOPES.service_request_windows].sort());
+  assert.deepEqual(used('bump_listing_photo_attempt'), [...ACCOUNT_RATE_SCOPES.listing_photo_attempt_windows].sort());
+  for (const [table, scopes] of Object.entries(ACCOUNT_RATE_SCOPES)) {
+    const clause = UPSQL.slice(UPSQL.indexOf(`delete from private.${table}`)).split(';')[0];
+    assert.deepEqual([...clause.matchAll(/'([a-z_]+)'/g)].map(x => x[1]).sort(), [...scopes].sort(), table);
+  }
+});
+
+test('rate windows: rollback keeps the auth trigger as a no-op; reinstall restores it; QA cleanup paths remove only the run\'s windows', async t => {
+  const db = await stagingLike(); t.after(() => db.close());
+  await db.exec(DOWNSQL);
+  const m = newManifest('rwin3'); await db.exec(buildCreateSql(m, fakeHash));
+  const other = newManifest('rwin4'); await db.exec(buildCreateSql(other, fakeHash));
+  const ids = m.accounts.map(a => a.id);
+  for (const id of [ids[0], ids[1], other.accounts[0].id]) await spend(db, id, await insertListing(db, id));
+  // forget-windows refuses while any manifest account exists, and removes nothing
+  await assert.rejects(db.exec(buildForgetWindowsSql(m)), /still exists/);
+  await db.exec('rollback');
+  assert.equal(await windows(db, 'service_request_windows', ids[0]), 5);
+  // preferred path (account deletion) with the trigger rolled back to a no-op: windows remain ...
+  await db.exec(`delete from auth.users where id = '${ids[0]}'`);
+  assert.equal(await windows(db, 'service_request_windows', ids[0]), 5, 'rolled back: no-op');
+  // ... fallback cleanup removes the remaining accounts AND their windows ...
+  await db.exec(buildCleanupSql(m));
+  assert.equal(await windows(db, 'service_request_windows', ids[1]), 0);
+  // ... and forget-windows clears the account deleted through the preferred path
+  await db.exec(buildForgetWindowsSql(m));
+  for (const id of ids) {
+    assert.equal(await windows(db, 'service_request_windows', id), 0);
+    assert.equal(await windows(db, 'listing_photo_attempt_windows', id), 0);
+  }
+  assert.equal(await windows(db, 'service_request_windows', other.accounts[0].id), 5, 'another run is untouched');
+  assert.ok(await n(db, "select count(*)::int n from private.service_request_windows where scope_key = 'all'") > 0, 'platform windows kept');
+  // reinstall: trigger present once, active again
+  await db.exec(UPSQL);
+  assert.equal(await n(db, "select count(*)::int n from pg_trigger where tgrelid = 'auth.users'::regclass and tgname = 'account_rate_windows_forgotten'"), 1);
+  await db.exec(`delete from auth.users where id = '${other.accounts[0].id}'`);
+  assert.equal(await windows(db, 'service_request_windows', other.accounts[0].id), 0);
+});
+
+test('rate windows: reinstall refuses a tampered or disabled trigger', async t => {
+  const db = await stagingLike(); t.after(() => db.close());
+  await db.exec('alter table auth.users disable trigger account_rate_windows_forgotten');
+  await assert.rejects(db.exec(UPSQL), /not enabled/);
+  await db.exec('rollback');
+  await db.exec(`alter table auth.users enable trigger account_rate_windows_forgotten;
+    drop trigger account_rate_windows_forgotten on auth.users;
+    create trigger account_rate_windows_forgotten after delete on auth.users for each row when (false) execute function private.forget_account_rate_windows();`);
+  await assert.rejects(db.exec(UPSQL), /unexpected definition/);
+  await db.exec('rollback');
 });

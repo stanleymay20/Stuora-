@@ -10,6 +10,7 @@
 //
 //   node scripts/qa-accounts.mjs create <run>   -> manifest + .local/qa-accounts-<run>.sql
 //   node scripts/qa-accounts.mjs cleanup <run>  -> .local/qa-cleanup-<run>.sql (fallback)
+//   node scripts/qa-accounts.mjs forget-windows <run> -> .local/qa-forget-windows-<run>.sql (after delete-account)
 //   node scripts/qa-accounts.mjs residue <run>  -> .local/qa-residue-<run>.sql (read-only zero-residue check)
 //
 // Preferred cleanup is the delete-account Edge Function, signed in as each
@@ -120,6 +121,18 @@ commit;
 `;
 }
 
+// Per-account rate-limit scopes, keyed by the account UUID. Migration
+// 20261213150000 removes exactly these when an account is deleted; until it is
+// applied, a QA run removes them for its own manifest UUIDs only (tested to stay
+// identical to the migration). Platform-wide windows (key 'all') are never touched.
+export const ACCOUNT_RATE_SCOPES = Object.freeze({
+  service_request_windows: Object.freeze(['ai_student_minute', 'ai_student_day', 'ext_student_minute', 'ext_student_day',
+    'delete_attempt_hour', 'export_student_day']),
+  listing_photo_attempt_windows: Object.freeze(['student_minute', 'student_hour']),
+});
+const rateWindowDeletes = idsSql => Object.entries(ACCOUNT_RATE_SCOPES).map(([table, scopes]) =>
+  `delete from private.${table} where scope in (${scopes.map(q).join(', ')}) and scope_key in (${idsSql}) returning 1`);
+
 export function buildCleanupSql(manifest, expectedRun = manifest?.run) {
   const m = validateManifest(manifest);
   if (m.run !== assertRun(expectedRun)) throw new Error(`QA manifest run mismatch: manifest ${m.run}, requested ${expectedRun}.`);
@@ -150,9 +163,41 @@ delete from public.moderators where user_id in (select id from _qa_manifest);
 create temporary table _qa_removed on commit drop as
   with gone as (delete from auth.users where id in (select id from _qa_manifest) returning id)
   select id from gone;
+-- Rate-limit windows of the removed accounts (allowlisted per-account scopes only;
+-- a no-op once migration 20261213150000's deletion trigger has already removed them).
+create temporary table _qa_windows on commit drop as
+  with w1 as (${rateWindowDeletes("select id::text from _qa_removed")[0]}),
+       w2 as (${rateWindowDeletes("select id::text from _qa_removed")[1]})
+  select (select count(*) from w1) + (select count(*) from w2) as n;
 select (select count(*) from _qa_removed)::int as qa_accounts_removed,
        ((select count(*) from _qa_manifest) - (select count(*) from _qa_removed))::int as already_absent,
-       (select count(*) from auth.users where id in (select id from _qa_manifest))::int as remaining;
+       (select count(*) from auth.users where id in (select id from _qa_manifest))::int as remaining,
+       (select n from _qa_windows)::int as rate_windows_removed;
+commit;
+`;
+}
+
+// After the preferred path (delete-account per account) and before migration
+// 20261213150000 is live: remove the run's own rate-limit windows. Refuses unless
+// every manifest account is already gone, so a live account's limits are never reset.
+export function buildForgetWindowsSql(manifest, expectedRun = manifest?.run) {
+  const m = validateManifest(manifest);
+  if (m.run !== assertRun(expectedRun)) throw new Error(`QA manifest run mismatch: manifest ${m.run}, requested ${expectedRun}.`);
+  const ids = m.accounts.map(a => `(${q(a.id)}::uuid)`).join(', ');
+  return `-- Rate-limit window cleanup for QA run ${m.run}: exact manifest UUIDs, allowlisted per-account scopes only.
+begin;
+create temporary table _qa_manifest (id uuid primary key) on commit drop;
+insert into _qa_manifest values ${ids};
+do $$
+begin
+  if exists (select 1 from auth.users u join _qa_manifest m on m.id = u.id)
+    then raise exception 'A manifest account still exists; delete the accounts first. Nothing removed.'; end if;
+end $$;
+create temporary table _qa_windows on commit drop as
+  with w1 as (${rateWindowDeletes("select id::text from _qa_manifest")[0]}),
+       w2 as (${rateWindowDeletes("select id::text from _qa_manifest")[1]})
+  select (select count(*) from w1) + (select count(*) from w2) as n;
+select (select n from _qa_windows)::int as rate_windows_removed;
 commit;
 `;
 }
@@ -209,7 +254,7 @@ from hits;
 }
 
 async function main([mode, run]) {
-  if (!['create', 'cleanup', 'residue'].includes(mode)) throw new Error('usage: qa-accounts.mjs create|cleanup|residue <run>');
+  if (!['create', 'cleanup', 'forget-windows', 'residue'].includes(mode)) throw new Error('usage: qa-accounts.mjs create|cleanup|forget-windows|residue <run>');
   assertRun(run);
   const dir = secureDir('.local');
   const manifestPath = `${dir}/qa-accounts-${run}.json`;
@@ -225,6 +270,10 @@ async function main([mode, run]) {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     writeSecretFile(`${dir}/qa-cleanup-${run}.sql`, buildCleanupSql(manifest, run));
     console.log(`Wrote ${dir}/qa-cleanup-${run}.sql (0600).`);
+  } else if (mode === 'forget-windows') {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    writeSecretFile(`${dir}/qa-forget-windows-${run}.sql`, buildForgetWindowsSql(manifest, run));
+    console.log(`Wrote ${dir}/qa-forget-windows-${run}.sql (0600).`);
   } else {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     writeSecretFile(`${dir}/qa-residue-${run}.sql`, buildResidueSql(manifest, run));
