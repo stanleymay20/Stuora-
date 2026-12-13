@@ -41,7 +41,10 @@ revoke all on private.employer_requests, private.employer_jobs from public, anon
 
 -- An email change invalidates existing authorisation permanently, including
 -- if the account later switches back to the original domain.
-create function private.end_employer_access() returns trigger
+-- After a rollback this function and its trigger remain (only supabase_auth_admin
+-- may drop a trigger on auth.users), so reinstalling replaces the function body
+-- and creates the trigger only when it is absent.
+create or replace function private.end_employer_access() returns trigger
 language plpgsql security definer set search_path='' as $$
 begin
   update private.employer_requests set state='revoked', decided=now(), reviewer=null
@@ -49,9 +52,36 @@ begin
   return new;
 end $$;
 revoke all on function private.end_employer_access() from public, anon, authenticated;
-create trigger employer_address_changed after update of email, email_confirmed_at on auth.users
-for each row when (old.email is distinct from new.email or new.email_confirmed_at is null)
-execute function private.end_employer_access();
+-- A retained trigger is accepted only if it is exactly this trigger. Compare its
+-- catalogue properties, not pg_get_triggerdef text: Supabase declares
+-- auth.users.email as varchar(255), so the WHEN clause deparses with ::text casts.
+do $$
+declare t record; expected_cols int2[];
+begin
+  select array_agg(attnum order by attnum) into expected_cols from pg_catalog.pg_attribute
+   where attrelid = 'auth.users'::regclass and attname in ('email', 'email_confirmed_at') and not attisdropped;
+  -- int2vector is zero-based; rebuild it as a normal array so the bounds match.
+  select tr.oid, tr.tgfoid, tr.tgtype, tr.tgnargs, tr.tgenabled, array(select a from unnest(tr.tgattr) a order by a) as cols,
+         regexp_replace(lower(substring(pg_catalog.pg_get_triggerdef(tr.oid) from ' WHEN (.*) EXECUTE ')),
+                        '::(text|character varying)|[()[:space:]]', '', 'g') as qual
+    into t from pg_catalog.pg_trigger tr
+   where tr.tgrelid = 'auth.users'::regclass and tr.tgname = 'employer_address_changed' and not tr.tgisinternal;
+  if not found then
+    create trigger employer_address_changed after update of email, email_confirmed_at on auth.users
+    for each row when (old.email is distinct from new.email or new.email_confirmed_at is null)
+    execute function private.end_employer_access();
+  elsif t.tgfoid <> 'private.end_employer_access()'::regprocedure
+     or t.tgtype <> 17          -- ROW | UPDATE, AFTER
+     or t.tgnargs <> 0
+     or t.cols is distinct from expected_cols
+     or t.qual is distinct from 'old.emailisdistinctfromnew.emailornew.email_confirmed_atisnull' then
+    raise exception 'auth.users trigger employer_address_changed exists with an unexpected definition';
+  elsif t.tgenabled <> 'O' then
+    -- Disabled ('D') or replica/always ('R'/'A') would silently stop revocation.
+    -- Re-enabling needs ownership of auth.users, so refuse and leave it to the owner.
+    raise exception 'auth.users trigger employer_address_changed is not enabled (tgenabled=%); ask supabase_auth_admin to enable it', t.tgenabled;
+  end if;
+end $$;
 
 create function public.request_employer_review(p_company text,p_domain text) returns uuid
 language plpgsql security definer set search_path='' as $$

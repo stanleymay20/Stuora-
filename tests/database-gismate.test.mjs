@@ -22,7 +22,7 @@ async function harness() {
   await db.exec(`
     create role anon; create role authenticated; create role service_role bypassrls; create role supabase_auth_admin;
     create schema auth;
-    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz default now(), is_anonymous boolean default false);
+    create table auth.users (id uuid primary key, email character varying(255), email_confirmed_at timestamptz default now(), is_anonymous boolean default false);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     create schema storage;
@@ -842,6 +842,280 @@ test('Ticketmaster budget is server-only, enforces bursts and a rolling day, and
   await db.exec("update private.ticketmaster_slots set issued_at=issued_at-interval '25 hours'");
   assert.equal((await svc(slot)).rows[0].ok,true);
   await db.exec("update private.ticketmaster_slots set issued_at=issued_at-interval '25 hours'");
-  for (const file of ['20261212121000_ticketmaster_budget','20261212120000_employer_review'])
+  for (const file of ['20261213010000_employer_shutdown','20261212130000_employer_review_hardening','20261212121000_ticketmaster_budget','20261212120000_employer_review'])
     await db.exec(readFileSync(new URL('../supabase/rollback/'+file+'.down.sql',import.meta.url),'utf8'));
+});
+
+test('Audit E-01: consumer and institution mail domains cannot become employer domains', async t => {
+  const { db, deny } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  for (const [addr, domain] of [['someone@gmail.com','gmail.com'],['someone@gisma-student.com','gisma-student.com'],['someone@web.de','web.de']]) {
+    await db.exec(`update auth.users set email='${addr}' where id='${P}'`);
+    await deny(P, `select public.request_employer_review('Test Employer','${domain}')`, '22023');
+  }
+});
+
+test('Audit E-02: revoking an employer withdraws its approved vacancies', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='member@example.test' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Test Employer','example.test') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Research assistant','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M,`select public.review_student_activity('${job}','approve','Independent decision.')`);
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,1);
+  await as(ADM,`select public.decide_employer('${rid}','revoked')`);
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0);
+  assert.equal((await rows(P,`select review_status from public.listings where id='${job}'`))[0].review_status,'pending');
+});
+
+test('Audit E-02: an email change withdraws approved employer vacancies', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='member@example.test' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Test Employer','example.test') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Research assistant','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M,`select public.review_student_activity('${job}','approve','Independent decision.')`);
+  await db.exec(`update auth.users set email='elsewhere@example.test' where id='${P}'`);
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0);
+});
+
+const upsertDomain=(d,policy='staff',sub=false)=>`select public.admin_upsert_institution_domain('Audit University','DE',null,'${d}','${policy}',${sub})`;
+
+test('Audit E-03: approval is refused once the domain is classified as an institution', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@corp.example' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Corp','corp.example') id"))[0].id;
+  await as(ADM, upsertDomain('corp.example'));
+  assert.equal((await rows(P,'select state from public.employer_requests(false)'))[0].state,'revoked');
+  await deny(ADM,`select public.decide_employer('${rid}','approved')`);
+});
+
+test('Audit E-03: a parent-domain reclassification with subdomains revokes an approved grant and withdraws its vacancy', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@jobs.corp.example' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Corp','jobs.corp.example') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Tutor','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M,`select public.review_student_activity('${job}','approve','Independent decision.')`);
+  await as(ADM, upsertDomain('xcorp.example', 'staff', true));
+  assert.equal((await rows(P,'select state from public.employer_requests(false)'))[0].state,'approved', 'suffix lookalike must not match');
+  await as(ADM, upsertDomain('corp.example', 'staff', true));
+  assert.equal((await rows(P,'select state from public.employer_requests(false)'))[0].state,'revoked');
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0);
+  await assert.rejects(as(M,`select public.review_student_activity('${job}','approve','Again.')`));
+});
+
+test('Audit E-03: registration under an institution subdomain is refused; inactive entries still count', async t => {
+  const { db, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await as(ADM,`select public.admin_upsert_institution_domain('Audit University','DE',null,'uni.example','staff',true,false)`);
+  await db.exec(`update auth.users set email='x@lab.uni.example' where id='${P}'`);
+  await deny(P,"select public.request_employer_review('Lab','lab.uni.example')",'22023');
+});
+
+test('Audit E-03: revoked grants are not reinstated by approval, and other employers are isolated', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@corp.example' where id='${P}'`);
+  await db.exec(`update auth.users set email='hr@other.example' where id='${Q}'`);
+  const a=(await rows(P,"select public.request_employer_review('Corp','corp.example') id"))[0].id;
+  const b=(await rows(Q,"select public.request_employer_review('Other','other.example') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${a}','approved')`);
+  await as(ADM,`select public.decide_employer('${b}','approved')`);
+  await as(ADM, upsertDomain('corp.example'));
+  await deny(ADM,`select public.decide_employer('${a}','approved')`);
+  await deny(P,`select public.submit_employer_job('${a}','members','Tutor','Berlin','Lab','EUR 20/hour','onsite')`);
+  await deny(P,`select public.submit_employer_job('${b}','members','Tutor','Berlin','Lab','EUR 20/hour','onsite')`);
+  assert.equal((await rows(Q,'select state from public.employer_requests(false)'))[0].state,'approved');
+  // Reapplying is blocked while the revoked row exists: reinstatement is never silent.
+  await deny(P,"select public.request_employer_review('Corp','corp.example')",'22023');
+  await db.exec(`update auth.users set email='hr@newco.example' where id='${P}'`);
+  await deny(P,"select public.request_employer_review('NewCo','newco.example')");
+});
+
+test('Audit E-03: rollback of the hardening keeps revoked grants and withdrawn vacancies', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@corp.example' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Corp','corp.example') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Tutor','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M,`select public.review_student_activity('${job}','approve','Independent decision.')`);
+  await as(ADM,`select public.decide_employer('${rid}','revoked')`);
+  await db.exec(readFileSync(new URL('../supabase/rollback/20261212130000_employer_review_hardening.down.sql',import.meta.url),'utf8'));
+  assert.equal((await db.query("select state from private.employer_requests")).rows[0].state,'revoked');
+  assert.equal((await db.query(`select review_status from public.listings where id='${job}'`)).rows[0].review_status,'pending');
+  assert.equal((await db.query("select count(*)::int n from public.job_details where listing_id=$1",[job])).rows[0].n,1);
+});
+
+test('Audit R-01: rollbacks never need ownership of Auth tables and email changes survive them', async t => {
+  const { db, as } = await world();
+  t.after(() => db.close());
+  for (const f of readdirSync(new URL('../supabase/rollback/', import.meta.url)).filter(f => f.endsWith('.sql'))) {
+    const sql = readFileSync(new URL('../supabase/rollback/' + f, import.meta.url), 'utf8').replace(/--[^\n]*/g, '');
+    assert.doesNotMatch(sql, /(drop|alter)\s+(trigger[^;]*\bon|table)\s+auth\./i, f);
+  }
+  for (const file of ['20261213010000_employer_shutdown','20261212130000_employer_review_hardening','20261212121000_ticketmaster_budget','20261212120000_employer_review'])
+    await db.exec(readFileSync(new URL('../supabase/rollback/'+file+'.down.sql',import.meta.url),'utf8'));
+  await db.exec(`update auth.users set email='after-rollback@example.test', email_confirmed_at=null where id='${P}'`);
+  assert.equal((await db.query("select to_regclass('private.employer_requests') r")).rows[0].r, null);
+});
+
+const DOWN = f => readFileSync(new URL('../supabase/rollback/'+f+'.down.sql',import.meta.url),'utf8');
+const UP = f => readFileSync(new URL('../supabase/migrations/'+f+'.sql',import.meta.url),'utf8');
+
+test('Audit R-02: employer migrations reinstall after rollback and revocation still works', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  await db.exec(DOWN('20261213010000_employer_shutdown'));
+  await db.exec(DOWN('20261212130000_employer_review_hardening'));
+  await db.exec(DOWN('20261212120000_employer_review'));
+  // Supabase grants EXECUTE on new public functions to anon by default (staging 17.11).
+  await db.exec('alter default privileges in schema public grant execute on functions to anon, authenticated, service_role');
+  await db.exec(UP('20261212120000_employer_review'));
+  await db.exec(UP('20261212130000_employer_review_hardening'));
+    await db.exec(UP('20261213010000_employer_shutdown'));
+  const trig = (await db.query("select count(*)::int n from pg_trigger where tgrelid='auth.users'::regclass and tgname='employer_address_changed'")).rows[0].n;
+  assert.equal(trig, 1);
+  const grants = (await db.query("select count(*)::int n from information_schema.role_routine_grants where routine_name in ('end_employer_access','check_employer_domain','employer_domain_allowed') and grantee in ('anon','authenticated','PUBLIC')")).rows[0].n;
+  assert.equal(grants, 0);
+  const anonExec = (await db.query(`select p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace
+    where n.nspname in ('public','private') and (p.proname like '%employer%' or p.proname in ('export_my_data','employer_requests'))
+      and has_function_privilege('anon', p.oid, 'execute')`)).rows.map(r => r.proname);
+  assert.deepEqual(anonExec, []);
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@corp.example' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Corp','corp.example') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  await db.exec(`update auth.users set email='hr2@corp.example' where id='${P}'`);
+  assert.equal((await rows(P,'select state from public.employer_requests(false)'))[0].state,'revoked');
+});
+
+test('Audit R-02: with the window closed the badge RPC returns false and protected RPCs refuse', async t => {
+  const { db, rows, deny } = await world();
+  t.after(() => db.close());
+  assert.equal((await db.query('select count(*)::int n from private.employer_window')).rows[0].n, 0);
+  assert.equal((await rows(P,"select public.is_employer_job('00000000-0000-4000-8000-000000000001') ok"))[0].ok, false);
+  await deny(P,"select public.request_employer_review('Corp','corp.example')");
+  await deny(P,'select * from public.employer_requests(false)');
+  await deny(ADM,'select * from public.employer_requests(true)');
+  await deny(ADM,"select public.decide_employer('00000000-0000-4000-8000-000000000001','approved')");
+  await deny(P,"select public.submit_employer_job('00000000-0000-4000-8000-000000000001','members','T','Berlin','D','EUR 1','onsite')");
+});
+
+test('Audit R-03: reinstall accepts the retained trigger under Supabase column types and rejects altered definitions', async t => {
+  const { db } = await world();
+  t.after(() => db.close());
+  assert.equal((await db.query("select format_type(atttypid, atttypmod) t from pg_attribute where attrelid='auth.users'::regclass and attname='email'")).rows[0].t, 'character varying(255)');
+  const reset = async () => {
+    await db.exec(DOWN('20261213010000_employer_shutdown'));
+    await db.exec(DOWN('20261212130000_employer_review_hardening'));
+    await db.exec(DOWN('20261212120000_employer_review'));
+  };
+  await reset();
+  await db.exec(UP('20261212120000_employer_review'));          // genuine retained trigger: accepted
+  await db.exec(UP('20261212130000_employer_review_hardening'));
+    await db.exec(UP('20261213010000_employer_shutdown'));
+  const altered = [
+    "create trigger employer_address_changed after update of email on auth.users for each row when (old.email is distinct from new.email or new.email_confirmed_at is null) execute function private.end_employer_access()",
+    "create trigger employer_address_changed after update of email, email_confirmed_at on auth.users for each row when (old.email is distinct from new.email) execute function private.end_employer_access()",
+    "create trigger employer_address_changed before update of email, email_confirmed_at on auth.users for each row when (old.email is distinct from new.email or new.email_confirmed_at is null) execute function private.end_employer_access()",
+    "create function private.other_trigger() returns trigger language plpgsql as $$ begin return new; end $$; create trigger employer_address_changed after update of email, email_confirmed_at on auth.users for each row when (old.email is distinct from new.email or new.email_confirmed_at is null) execute function private.other_trigger()",
+  ];
+  for (const sql of altered) {
+    await reset();
+    await db.exec('drop trigger employer_address_changed on auth.users; drop function if exists private.other_trigger();');
+    await db.exec(sql);
+    await assert.rejects(db.exec(UP('20261212120000_employer_review')), /unexpected definition/, sql.slice(0, 80));
+    await db.exec('rollback').catch(() => {});
+    await db.exec('drop trigger employer_address_changed on auth.users; drop function if exists private.other_trigger();');
+    await db.exec(UP('20261212120000_employer_review'));
+    await db.exec(UP('20261212130000_employer_review_hardening'));
+    await db.exec(UP('20261213010000_employer_shutdown'));
+  }
+  assert.equal((await db.query("select count(*)::int n from pg_trigger where tgrelid='auth.users'::regclass and not tgisinternal")).rows[0].n, 1);
+});
+
+test('Audit R-04: reinstall rejects a retained trigger that is disabled or not in origin mode', async t => {
+  const { db } = await world();
+  t.after(() => db.close());
+  for (const mode of ['DISABLE TRIGGER', 'ENABLE REPLICA TRIGGER', 'ENABLE ALWAYS TRIGGER']) {
+    await db.exec(DOWN('20261213010000_employer_shutdown'));
+    await db.exec(DOWN('20261212130000_employer_review_hardening'));
+    await db.exec(DOWN('20261212120000_employer_review'));
+    await db.exec(`alter table auth.users ${mode} employer_address_changed`);
+    await assert.rejects(db.exec(UP('20261212120000_employer_review')), /is not enabled \(tgenabled=[DRA]\)/, mode);
+    await db.exec('rollback').catch(() => {});
+    assert.equal((await db.query("select to_regclass('private.employer_requests') r")).rows[0].r, null, 'nothing half-installed');
+    await db.exec('alter table auth.users enable trigger employer_address_changed');
+    await db.exec(UP('20261212120000_employer_review'));
+    await db.exec(UP('20261212130000_employer_review_hardening'));
+    await db.exec(UP('20261213010000_employer_shutdown'));
+    assert.equal((await db.query("select tgenabled::text e from pg_trigger where tgname='employer_address_changed'")).rows[0].e, 'O');
+  }
+});
+
+async function liveEmployerJob(db, rows, as) {
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='hr@corp.example' where id='${P}'`);
+  const rid=(await rows(P,"select public.request_employer_review('Corp','corp.example') id"))[0].id;
+  await as(ADM,`select public.decide_employer('${rid}','approved')`);
+  const job=(await rows(P,`select public.submit_employer_job('${rid}','members','Tutor','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M,`select public.review_student_activity('${job}','approve','Independent decision.')`);
+  return job;
+}
+
+test('Audit E-04: closing the window hides employer vacancies and refuses new applications without deleting anything', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  const job = await liveEmployerJob(db, rows, as);
+  // A member-posted job, which must stay visible throughout.
+  const memberJob=(await rows(Q,`select public.publish_student_activity_for_audience('members','job','Barista','Berlin','',
+    '{"company_name":"Cafe","compensation_text":"EUR 14/h","workplace_mode":"onsite"}'::jsonb) id`))[0].id;
+  await as(M,`select public.review_student_activity('${memberJob}','approve','Independent decision.')`);
+  await as(Q,`select public.student_activity_response('${job}','apply','Before shutdown.')`);
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,1);
+  const before=(await db.query(`select to_jsonb(l) l, (select count(*)::int from public.job_applications where job_listing_id=l.id) apps from public.listings l where id=$1`,[job])).rows[0];
+
+  await db.exec('delete from private.employer_window');   // emergency shutdown
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0,'hidden from other members');
+  assert.equal((await rows(Q,`select listing_id from public.job_details where listing_id='${job}'`)).length,0,'details hidden');
+  assert.equal((await rows(P,`select id from public.listings where id='${job}'`)).length,1,'owner still sees it');
+  assert.equal((await rows(Q,`select public.is_employer_job('${job}') b`))[0].b,false);
+  await deny(S2,`select public.student_activity_response('${job}','apply','After shutdown.')`);
+  await assert.rejects(as(S2,`select public.start_listing_conversation('${job}')`));
+  // The conversation trigger refuses even a privileged insert (defence in depth).
+  await assert.rejects(db.query(`insert into public.conversations(creator_id,title,listing_id) values ($1,'x',$2)`,[S2,job]), /not currently available/);
+  assert.equal((await rows(S2,`select id from public.listings where id='${memberJob}'`)).length,1,'member job unaffected');
+  await as(S2,`select public.student_activity_response('${memberJob}','apply','Still open.')`);
+  const after=(await db.query(`select to_jsonb(l) l, (select count(*)::int from public.job_applications where job_listing_id=l.id) apps from public.listings l where id=$1`,[job])).rows[0];
+  assert.deepEqual(after, before, 'listing row and applications unchanged');
+  assert.equal((await rows(Q,`select count(*)::int n from public.job_applications where job_listing_id='${job}'`))[0].n,1,'applicant keeps own application');
+
+  await db.exec(openEmployerTrial);                          // reopening restores visibility
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,1);
+});
+
+test('Audit E-04: the shutdown rollback removes only its checks', async t => {
+  const { db, rows, as } = await world();
+  t.after(() => db.close());
+  const job = await liveEmployerJob(db, rows, as);
+  await db.exec('delete from private.employer_window');
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0);
+  await db.exec(DOWN('20261213010000_employer_shutdown'));
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,1,'pre-fix behaviour restored');
+  await db.exec(UP('20261213010000_employer_shutdown'));
+  assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0,'reapplies cleanly');
 });
