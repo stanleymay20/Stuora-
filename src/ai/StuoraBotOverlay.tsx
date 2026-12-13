@@ -40,7 +40,9 @@ async function askAssistant(prompt: string, preferredCity: string): Promise<BotR
 
 async function searchStuora(prompt: string, signal: AbortSignal, preferredCity = '', student = true): Promise<BotReply> {
   const intent = parseBotIntent(prompt);
-  const city = intent.city || preferredCity.trim();
+  // A trip destination ("Reise nach Prag") is searched on its own: the profile's city is
+  // not silently imposed as the departure; an explicit departure ("von Berlin") is.
+  const city = intent.city || (intent.destination ? '' : preferredCity.trim());
   const keyword: Copy = { key: 'bot.sourceKeyword' };
   if (!intent.domain) return { prompt, answer: { key: 'bot.guidance' }, results: [], domain: null, source: keyword };
   // The server returns no student content to anyone else; say why instead of "no results".
@@ -61,23 +63,25 @@ async function searchStuora(prompt: string, signal: AbortSignal, preferredCity =
     }));
   } else {
     let query = supabase.from('listings')
-      .select('id,kind,title,city,price_cents,currency')
+      .select(intent.destination ? 'id,kind,title,city,price_cents,currency,trip_details!inner(destination)' : 'id,kind,title,city,price_cents,currency')
       .eq('kind', listKinds[intent.domain]).eq('status', 'active')
       .order('created_at', { ascending: false }).order('id').limit(PAGE_SIZE)
       .abortSignal(signal);
     if (city) query = query.ilike('city', '%' + safeLike(city) + '%');
+    if (intent.destination) query = query.ilike('trip_details.destination', '%' + safeLike(intent.destination) + '%');
     if (intent.maxPriceCents !== null) query = query.lte('price_cents', intent.maxPriceCents);
     if (intent.search) query = query.ilike('title', '%' + safeLike(intent.search) + '%');
     const { data, error } = await query;
     if (error) throw error;
-    results = (data ?? []).map(listing => ({
+    results = ((data ?? []) as unknown as { id: string; title: string; city: string; price_cents: number | null; currency: string | null }[]).map(listing => ({
       id: listing.id, title: listing.title, domain: intent.domain!,
       description: intent.domain === 'housing' || intent.domain === 'marketplace'
         ? { city: listing.city, cents: listing.price_cents, currency: listing.currency } : { city: listing.city },
     }));
   }
-  // Parts are message keys too ({area}, {budget}, {what}); see renderCopy.
-  const vars = { n: results.length, city, domain: intent.domain, budget: intent.maxPriceCents !== null ? 1 : 0 };
+  // Parts are message keys too ({area}, {budget}, {what}); see renderCopy. A trip
+  // destination gives "from X to Y" / "to Y" instead of "in X".
+  const vars = { n: results.length, city, destination: intent.destination ?? '', domain: intent.domain, budget: intent.maxPriceCents !== null ? 1 : 0 };
   return {
     prompt, results, domain: intent.domain, source: keyword,
     answer: { key: results.length ? (results.length === 1 ? 'bot.matchOne' : 'bot.matchMany') : 'bot.none', vars },
@@ -93,7 +97,9 @@ function renderCopy(copy: Copy, t: T): string {
     return t(copy.key, {
       n: v.n ?? 0,
       what: t(`${copy.key === 'bot.none' ? 'bot.label' : 'bot.plural'}.${domain}` as MessageKey),
-      area: v.city ? t('bot.area', { city: String(v.city) }) : '',
+      area: v.destination
+        ? (v.city ? t('bot.areaFromTo', { city: String(v.city), destination: String(v.destination) }) : t('bot.areaTo', { destination: String(v.destination) }))
+        : v.city ? t('bot.area', { city: String(v.city) }) : '',
       budget: v.budget ? t('bot.budget') : '',
     });
   }
