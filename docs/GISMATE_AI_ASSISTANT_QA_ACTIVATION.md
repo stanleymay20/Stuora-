@@ -16,7 +16,7 @@ assistant_config: flag=true, providers=["groq"], origins=5
 - The web build gates the assistant on `EXPO_PUBLIC_STUORA_AI_ASSISTANT`. Neither staging build sets it, so the Bot uses keyword search and never calls the server.
 - Codex's signed-in search on the QA preview showed "Answered by: Keyword search", and no assistant POST was recorded.
 
-## Change prepared (branch `review/claude-a11y-20261213`)
+## Change prepared (branch `review/claude-ai-qa-20261213`, based on `qa/employer-e04` at `3af1aa0`)
 
 **Build gate.** `scripts/build-cloudflare-web.mjs` gains `aiAssistantPreviewEnabled(env)`. It is true only when **all** of these hold, identical to the employer preview gate:
 - the build runs on Cloudflare Pages;
@@ -28,11 +28,18 @@ assistant_config: flag=true, providers=["groq"], origins=5
 Only then does the build set `EXPO_PUBLIC_STUORA_AI_ASSISTANT=enabled`.
 
 **Scope limits:**
-- Every other build is left exactly as configured. Nothing is deleted, so main staging and production cannot change through this code.
+- Every other Cloudflare Pages build has `EXPO_PUBLIC_STUORA_AI_ASSISTANT` **removed**, even if the Pages dashboard or the shell supplies it. An inherited value cannot activate the assistant outside the QA preview. This is the same rule as the employer switch, and the build log prints `GISMATE AI assistant UI: disabled`.
+- A preview pointed at the production backend is refused before any export (existing rule).
 - No Cloudflare dashboard (global) setting is touched.
+- **Mobile builds are separate:** `eas.json` already enables the assistant in the staging profile `play-internal`, which `testflight`, `ios-simulator` and `device-test-android` extend, and disables it in `store-production`. An existing test enforces both. This change does not touch them, and no mobile build is being made.
 
 **Tests:**
-- `tests/cloudflare-build.test.mjs`: QA → enabled; main staging, production, wrong project, environment or backend, and builds outside Cloudflare → not switched on; an inherited value is preserved, not deleted. A mutation (gate always true) fails.
+- `tests/cloudflare-build.test.mjs`:
+  - QA → enabled;
+  - main staging, production, wrong project, environment or backend, and builds outside Cloudflare → not switched on;
+  - an **inherited** `enabled` is stripped on main staging, a wrong project and production;
+  - a production-backend preview is refused.
+  - Mutations: removing the strip fails the test, and so does a gate that is always true.
 - `tests/web/bot-ai.spec.ts` (runs in CI with the switch on):
   - a signed-in member's request reaches the server with a bearer token;
   - the body contains **only** `query` and `selectedCity`;
@@ -40,7 +47,11 @@ Only then does the build set `EXPO_PUBLIC_STUORA_AI_ASSISTANT=enabled`.
   - server refusals `FEATURE_DISABLED`, `UNAVAILABLE` and `STUDENT_REQUIRED` fall back to keyword search, and the label says why;
   - signed-out visitors never call the assistant.
 - `tests/web/bot.spec.ts`: the disclaimer must match the build. With the switch on it discloses that the question is sent to an AI service.
-- Local PR #63 adaptation, 13 December 2026. All 10 build tests and 58 mocked desktop/mobile-web tests passed across Bot, external feeds, employer and journey suites. Live Groq inference is still unverified.
+- PR #63 adaptation (Codex patch `2629589`, applied here as `8247614` with the inherited-value strip on top), 13 December 2026:
+  - all 10 build tests passed;
+  - 58 mocked desktop and mobile-web tests passed across the Bot, external-feed, employer and journey suites with the switch on;
+  - 24 Bot tests passed with it off, the 10 AI-only tests skipped.
+- Live Groq inference is still unverified.
 
 ## What stays as it is (verified in code)
 
@@ -75,16 +86,26 @@ Source: Groq's "Your Data in GroqCloud" page (console.groq.com/docs/your-data), 
   - A charge is possible only if a payment method is added (Developer tier).
   - One Bot question can use up to two Groq calls, because of the plain-JSON retry after a strict-schema 400.
 
-## Owner checks before activation (no cost; Claude cannot see these)
+## Account checks
 
-1. **Free plan:** in the Groq console, the account is on the **Free** plan with **no payment method** on file. This is the €0 guarantee.
-2. **Zero Data Retention:** turn it on under Data Controls, as the function header already instructs operators to do before enabling.
-3. **Model:** `GROQ_MODEL` is unset (default `openai/gpt-oss-20b`) or set to another free-tier model. Do not reveal the value.
-4. Confirm the applicable agreement and that the organisation has given no training permission.
+| Check | Result (Codex, Groq console, 2026-12-13) |
+|---|---|
+| Plan | ✅ Free |
+| Spend to date | ✅ $0.00 |
+| Billing requires an upgrade | ✅ Confirmed |
+| Zero Data Retention for the inference API | ✅ Enabled. This covers chat completions, which is all the assistant uses |
+| Zero Data Retention, global | ⚠️ Disabled. Not needed for inference-only use; enabling it would also cover batch and fine-tuning, which GISMATE does not use |
+| Stuora-labelled API key | ✅ Present |
+| Model seen in account usage | ✅ `openai/gpt-oss-20b` |
+| Training | ✅ The Groq Services Agreement bars training on inputs and outputs without explicit customer permission |
+| **No payment method on file** | ⏳ **Unconfirmed:** owner to check in Groq billing settings |
+| **Effective staging model** (`GROQ_MODEL` secret unset or a free-tier model) | ⏳ **Unconfirmed:** owner to check that the secret *name* is absent in Supabase → Edge Functions → Secrets, or that its value is a free-tier model. The startup log does not report the model, and Claude cannot read secrets |
 
 ## Activation step requiring approval
 
-Use the QA-specific adaptation based on PR #63 at `3af1aa0`. The original change conflicts in CI and the PR #64 deployment log. The adaptation preserves PR #63’s tests and adds both Bot suites. Check CI on the revised commit before activation.
+Merge draft PR `review/claude-ai-qa-20261213` → `qa/employer-e04` (PR #63's head branch, not main), once its CI is green and the two ⏳ checks above are confirmed. Cloudflare then rebuilds only the QA preview.
+
+The branch also adds `'qa/**'` to the CI pull-request filter, the same change as on PR #64, so CI runs for PRs into `qa/employer-e04`.
 
 ### Verification after the preview rebuild
 
@@ -97,7 +118,7 @@ Use the QA-specific adaptation based on PR #63 at `3af1aa0`. The original change
 4. **Signed-out visitor:** no assistant POST.
 5. **Fallback.** A Groq error can return a successful rules response labelled “Keyword search”. A refused assistant request can cause a client fallback that includes the reason. A rate limit has its own message.
 
-**Rollback:** revert the gate commit on `qa/employer-e04`. The preview then rebuilds with keyword search.
+**Rollback:** revert the merge on `qa/employer-e04`. The preview then rebuilds with keyword search; nothing on the server changes.
 
 ## Not covered
 
