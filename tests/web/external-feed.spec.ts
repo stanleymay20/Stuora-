@@ -147,7 +147,8 @@ test('event search and city filters are visible and real external results remain
   await expect(details.getByText('Aus Merkliste entfernen')).toBeVisible();
   await page.getByRole('button', { name: /Zurück/ }).click();
   await expect(details).toHaveCount(0);
-  await expect(page.getByLabel('Search events listings', { exact: true })).toHaveValue('concert');
+  // The language was switched to German above, so the search field now has its German name.
+  await expect(page.getByLabel('Veranstaltungen durchsuchen', { exact: true })).toHaveValue('concert');
   await expect(card).toContainText('Gemerkt');
   await page.getByText('Gemerkt in dieser Suche (1)').click();
   await card.click();
