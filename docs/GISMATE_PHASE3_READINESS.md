@@ -19,7 +19,7 @@
 Allow exactly these hostnames:
 - `uptjcspizukpjcoayhtn.supabase.co` (staging Auth, REST, Storage and Edge Functions, all on this one host);
 - `qa-employer-e04.gismate-staging.pages.dev` (QA preview);
-- `3b1eed71.gismate-staging.pages.dev` (the immutable deployment; optional if the alias is enough).
+- Optionally `*.gismate-staging.pages.dev` instead, if wildcards are accepted. Immutable deployment hostnames change with every commit (`3b1eed71` for `6806298`, `0983d80c` for `b64d39a`), so the stable alias above is the one to allow.
 
 **How:** in Claude on the web (not the mobile app), go to Settings → Capabilities and add those domains to the allowed list. On a Team or Enterprise plan this is set by an admin under Organization settings → Capabilities. Nothing else is needed. Playwright uses the installed Chrome.
 
