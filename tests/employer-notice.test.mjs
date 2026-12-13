@@ -30,3 +30,11 @@ test('transport failures and other codes stay distinct', () => {
   assert.match(n({ code: 'P0001', message: 'x' }, false, 'action'), /Request not sent/);
   assert.match(n({ code: 'PGRST301', message: 'x' }, false, 'status'), /Could not confirm the latest status/);
 });
+
+test('every fixed sentence the helper returns has a German translation (mapped in EmployerPanel)', () => {
+  const helper = readFileSync('src/community/employerNotice.ts', 'utf8');
+  const panel = readFileSync('src/community/EmployerPanel.tsx', 'utf8');
+  const fixed = [...helper.matchAll(/'([A-Z][^']*\.)'/g)].map(m => m[1]).filter(s => s.includes(' '));
+  assert.ok(fixed.length >= 6);
+  for (const sentence of fixed) assert.ok(panel.includes(JSON.stringify(sentence)), `not mapped: ${sentence}`);
+});

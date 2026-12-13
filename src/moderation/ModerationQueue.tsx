@@ -2,19 +2,26 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import type { Database } from '../backend/database.types';
+import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import type { MessageKey } from '../i18n/messages';
+
+/** A status line: a catalogue key, or short server text shown as sent. */
+type Note = { key: MessageKey } | { raw: string } | null;
 
 type Item = Database['public']['Functions']['moderation_queue']['Returns'][number];
 type Activity = Database['public']['Functions']['list_pending_student_activities']['Returns'][number];
 type Notice = Database['public']['Tables']['moderation_notices']['Row'];
 type Action = 'dismiss' | 'remove_content' | 'suspend_user';
-const actionLabels: Record<Action, string> = { dismiss: 'Dismiss', remove_content: 'Remove content', suspend_user: 'Suspend account' };
+const ACTIONS: Action[] = ['dismiss', 'remove_content', 'suspend_user'];
 
 /** Moderator-only queue. The server refuses every call from non-moderators. */
 export function ModerationQueue() {
+  const { t, language } = useLanguage();
   const [items, setItems] = useState<Item[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<Note>(null);
+  const shown = !message ? '' : 'raw' in message ? message.raw : t(message.key);
   const [saving, setSaving] = useState<string | null>(null);
   // State updates render asynchronously. This ref closes the same-tick window
   // in which two rapid presses can otherwise submit the same decision twice.
@@ -29,63 +36,64 @@ export function ModerationQueue() {
   const decide = async (item: Item, action: Action) => {
     if (decisionLock.current) return;
     const reason = (reasons[item.id] ?? '').trim();
-    if (reason.length < 10) { setMessage('Write a reason of at least 10 characters. The student will see it.'); return; }
+    if (reason.length < 10) { setMessage({ key: 'mod.reasonShort' }); return; }
     decisionLock.current = true; // synchronous, before the first await or render
     setSaving(item.id);
     try {
       const { error } = await supabase.rpc('moderate_report', { p_report: item.id, p_action: action, p_reason: reason });
-      if (error) { setMessage(error.message.length < 160 ? error.message : 'The decision could not be saved.'); return; }
-      setMessage(`${actionLabels[action]} recorded.`);
+      if (error) { setMessage(error.message.length < 160 ? { raw: error.message } : { key: 'mod.saveFailed' }); return; }
+      setMessage({ key: `mod.recorded.${action}` as MessageKey });
       setItems(current => current.filter(i => i.id !== item.id));
     } catch {
-      setMessage('The decision could not be saved. Please retry.');
+      setMessage({ key: 'mod.saveRetry' });
     } finally {
       decisionLock.current = false;
       setSaving(null);
     }
   };
+  const reasonLabel = (code: string) => ['fraud', 'harassment', 'unsafe', 'prohibited', 'spam', 'other'].includes(code) ? t(`report.reason.${code}` as MessageKey) : code;
+  const kindLabel = (kind: string) => ['listing', 'group_message', 'message', 'user'].includes(kind) ? t(`mod.kind.${kind}` as MessageKey) : kind.replace('_', ' ');
   return (
     <View style={styles.card} testID="moderation-queue">
-      <Text accessibilityRole="header" style={styles.title}>Moderation queue</Text>
-      <Text style={styles.hint}>Reporter identities are never shown. Every decision needs a reason the affected student will read.</Text>
-      {message ? <Text accessibilityRole="alert" style={styles.status}>{message}</Text> : null}
-      {state === 'loading' ? <Text style={styles.hint}>Loading reports…</Text> : null}
-      {state === 'error' ? <Text style={styles.error}>The queue could not be loaded.</Text> : null}
-      {state === 'ready' && !items.length ? <Text style={styles.hint}>No open reports.</Text> : null}
+      <Text accessibilityRole="header" style={styles.title}>{t('mod.title')}</Text>
+      <Text style={styles.hint}>{t('mod.hint')}</Text>
+      {shown ? <Text accessibilityRole="alert" style={styles.status}>{shown}</Text> : null}
+      {state === 'loading' ? <Text style={styles.hint}>{t('mod.loading')}</Text> : null}
+      {state === 'error' ? <Text style={styles.error}>{t('mod.loadFailed')}</Text> : null}
+      {state === 'ready' && !items.length ? <Text style={styles.hint}>{t('mod.none')}</Text> : null}
       {items.map(item => (
         <View key={item.id} style={styles.item}>
-          <Text style={styles.meta}>{item.target_kind.replace('_', ' ')} · {item.reason} · {new Date(item.created_at).toLocaleString()} · {item.prior_reports} earlier report(s)</Text>
+          <Text style={styles.meta}>{kindLabel(item.target_kind)} · {reasonLabel(item.reason)} · {new Date(item.created_at).toLocaleString(localeTag(language))} · {t('mod.earlier', { n: item.prior_reports })}</Text>
           {item.content_snapshot ? <Text style={styles.snapshot} selectable>{item.content_snapshot}</Text> : null}
-          {item.details ? <Text style={styles.details}>Reporter note: {item.details}</Text> : null}
-          <TextInput accessibilityLabel="Reason for decision" value={reasons[item.id] ?? ''} maxLength={1000}
+          {item.details ? <Text style={styles.details}>{t('mod.reporterNote', { note: item.details })}</Text> : null}
+          <TextInput accessibilityLabel={t('mod.reasonLabel')} value={reasons[item.id] ?? ''} maxLength={1000}
             onChangeText={text => setReasons(r => ({ ...r, [item.id]: text }))}
-            placeholder="Reason shown to the student" placeholderTextColor="#6B7287" style={styles.input} />
+            placeholder={t('mod.reasonPlaceholder')} placeholderTextColor="#6B7287" style={styles.input} />
           <View style={styles.actions}>
-            {(Object.keys(actionLabels) as Action[]).filter(a => !(a === 'remove_content' && item.target_kind === 'user')).map(action => (
+            {ACTIONS.filter(a => !(a === 'remove_content' && item.target_kind === 'user')).map(action => (
               <Pressable key={action} accessibilityRole="button" disabled={saving !== null}
                 accessibilityState={{ disabled: saving !== null, busy: saving === item.id }}
                 onPress={() => void decide(item, action)}
                 style={[styles.button, action === 'suspend_user' && styles.danger, saving !== null && styles.disabled]}>
-                <Text style={[styles.buttonText, action === 'suspend_user' && styles.dangerText]}>{actionLabels[action]}</Text>
+                <Text style={[styles.buttonText, action === 'suspend_user' && styles.dangerText]}>{t(`mod.action.${action}` as MessageKey)}</Text>
               </Pressable>
             ))}
           </View>
         </View>
       ))}
-      <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}><Text style={styles.buttonText}>Refresh</Text></Pressable>
+      <Pressable accessibilityRole="button" onPress={() => void load()} style={styles.button}><Text style={styles.buttonText}>{t('mod.refresh')}</Text></Pressable>
     </View>
   );
 }
 
-const KIND_LABEL: Record<string, string> = { job: 'Job', trip: 'Trip', event: 'Event' };
-// Shown for review only; the student never sees moderator identities.
-function detailLines(details: Activity['details']): string[] {
+const KIND_LABEL: Record<string, MessageKey> = { job: 'mod.kindJob', trip: 'mod.kindTrip', event: 'mod.kindEvent' };
+const FIELDS = ['company_name', 'compensation_text', 'workplace_mode', 'destination', 'venue_name', 'starts_at', 'ends_at', 'capacity'] as const;
+// Shown for review only; the student never sees moderator identities. Values are the student's own words.
+function detailLines(details: Activity['details'], t: (key: MessageKey) => string, locale: string): string[] {
   if (!details || typeof details !== 'object' || Array.isArray(details)) return [];
   const d = details as Record<string, unknown>;
-  const fields: [string, string][] = [['company_name', 'Company'], ['compensation_text', 'Pay'], ['workplace_mode', 'Workplace'],
-    ['destination', 'Destination'], ['venue_name', 'Venue'], ['starts_at', 'Starts'], ['ends_at', 'Ends'], ['capacity', 'Capacity']];
-  return fields.filter(([key]) => d[key] !== null && d[key] !== undefined && d[key] !== '')
-    .map(([key, label]) => `${label}: ${key.endsWith('_at') ? new Date(String(d[key])).toLocaleString() : String(d[key])}`);
+  return FIELDS.filter(key => d[key] !== null && d[key] !== undefined && d[key] !== '')
+    .map(key => `${t(`mod.field.${key}`)}: ${key.endsWith('_at') ? new Date(String(d[key])).toLocaleString(locale) : String(d[key])}`);
 }
 
 /**
@@ -94,10 +102,13 @@ function detailLines(details: Activity['details']): string[] {
  * every call from non-moderators and from a moderator reviewing their own post.
  */
 export function ActivityReviewQueue() {
+  const { t, language } = useLanguage();
+  const locale = localeTag(language);
   const [items, setItems] = useState<Activity[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [reasons, setReasons] = useState<Record<string, string>>({});
-  const [message, setMessage] = useState('');
+  const [message, setMessage] = useState<Note>(null);
+  const shown = !message ? '' : 'raw' in message ? message.raw : t(message.key);
   const [saving, setSaving] = useState<string | null>(null);
   // State updates render asynchronously. This ref closes the same-tick window
   // in which two rapid presses can otherwise submit the same decision twice.
@@ -112,16 +123,16 @@ export function ActivityReviewQueue() {
   const decide = async (item: Activity, decision: 'approve' | 'reject') => {
     if (decisionLock.current) return;
     const reason = (reasons[item.id] ?? '').trim();
-    if (reason.length < 10) { setMessage('Write a reason of at least 10 characters. The student will see it.'); return; }
+    if (reason.length < 10) { setMessage({ key: 'mod.reasonShort' }); return; }
     decisionLock.current = true; // synchronous, before the first await or render
     setSaving(item.id);
     try {
       const { error } = await supabase.rpc('review_student_activity', { p_listing: item.id, p_decision: decision, p_reason: reason });
-      if (error) { setMessage(error.message.length < 160 ? error.message : 'The decision could not be saved.'); return; }
-      setMessage(decision === 'approve' ? 'Approved. It is now visible to students.' : 'Rejected. The student has been told why.');
+      if (error) { setMessage(error.message.length < 160 ? { raw: error.message } : { key: 'mod.saveFailed' }); return; }
+      setMessage({ key: decision === 'approve' ? 'mod.approved' : 'mod.rejected' });
       setItems(current => current.filter(i => i.id !== item.id));
     } catch {
-      setMessage('The decision could not be saved. Please retry.');
+      setMessage({ key: 'mod.saveRetry' });
     } finally {
       decisionLock.current = false;
       setSaving(null);
@@ -129,41 +140,42 @@ export function ActivityReviewQueue() {
   };
   return (
     <View style={styles.card} testID="activity-review-queue">
-      <Text accessibilityRole="header" style={styles.title}>Jobs, Trips and Events awaiting review</Text>
-      <Text style={styles.hint}>A GISMA email does not show that a student represents an employer or may organise a trip. Check the details before approving.</Text>
-      {message ? <Text accessibilityRole="alert" style={styles.status}>{message}</Text> : null}
-      {state === 'loading' ? <Text style={styles.hint}>Loading submissions…</Text> : null}
-      {state === 'error' ? <Text style={styles.error}>Submissions could not be loaded.</Text> : null}
-      {state === 'ready' && !items.length ? <Text style={styles.hint}>Nothing is awaiting review.</Text> : null}
+      <Text accessibilityRole="header" style={styles.title}>{t('mod.activityTitle')}</Text>
+      <Text style={styles.hint}>{t('mod.activityHint')}</Text>
+      {shown ? <Text accessibilityRole="alert" style={styles.status}>{shown}</Text> : null}
+      {state === 'loading' ? <Text style={styles.hint}>{t('mod.activityLoading')}</Text> : null}
+      {state === 'error' ? <Text style={styles.error}>{t('mod.activityFailed')}</Text> : null}
+      {state === 'ready' && !items.length ? <Text style={styles.hint}>{t('mod.activityNone')}</Text> : null}
       {items.map(item => (
         <View key={item.id} style={styles.item}>
-          <Text style={styles.meta}>{KIND_LABEL[item.kind] ?? item.kind} · {item.city} · submitted {new Date(item.created_at).toLocaleString()}</Text>
+          <Text style={styles.meta}>{KIND_LABEL[item.kind] ? t(KIND_LABEL[item.kind]) : item.kind} · {item.city} · {t('mod.submitted', { date: new Date(item.created_at).toLocaleString(locale) })}</Text>
           <Text style={styles.snapshot} selectable>{item.title}{item.description ? `\n\n${item.description}` : ''}</Text>
-          {detailLines(item.details).map(line => <Text key={line} style={styles.details}>{line}</Text>)}
-          <TextInput accessibilityLabel={`Reason for decision on ${item.title}`} value={reasons[item.id] ?? ''} maxLength={1000}
+          {detailLines(item.details, t, locale).map(line => <Text key={line} style={styles.details}>{line}</Text>)}
+          <TextInput accessibilityLabel={t('mod.reasonOn', { title: item.title })} value={reasons[item.id] ?? ''} maxLength={1000}
             onChangeText={text => setReasons(r => ({ ...r, [item.id]: text }))}
-            placeholder="Reason shown to the student" placeholderTextColor="#6B7287" style={styles.input} />
+            placeholder={t('mod.reasonPlaceholder')} placeholderTextColor="#6B7287" style={styles.input} />
           <View style={styles.actions}>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Approve ${item.title}`} disabled={saving !== null}
+            <Pressable accessibilityRole="button" accessibilityLabel={t('mod.approveItem', { title: item.title })} disabled={saving !== null}
               accessibilityState={{ disabled: saving !== null, busy: saving === item.id }}
               onPress={() => void decide(item, 'approve')} style={[styles.button, saving !== null && styles.disabled]}>
-              <Text style={styles.buttonText}>Approve</Text>
+              <Text style={styles.buttonText}>{t('mod.approve')}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel={`Reject ${item.title}`} disabled={saving !== null}
+            <Pressable accessibilityRole="button" accessibilityLabel={t('mod.rejectItem', { title: item.title })} disabled={saving !== null}
               accessibilityState={{ disabled: saving !== null, busy: saving === item.id }}
               onPress={() => void decide(item, 'reject')} style={[styles.button, styles.danger, saving !== null && styles.disabled]}>
-              <Text style={[styles.buttonText, styles.dangerText]}>Reject</Text>
+              <Text style={[styles.buttonText, styles.dangerText]}>{t('mod.reject')}</Text>
             </Pressable>
           </View>
         </View>
       ))}
-      <Pressable accessibilityRole="button" accessibilityLabel="Refresh submissions" onPress={() => void load()} style={styles.button}><Text style={styles.buttonText}>Refresh</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('mod.refreshSubmissions')} onPress={() => void load()} style={styles.button}><Text style={styles.buttonText}>{t('mod.refresh')}</Text></Pressable>
     </View>
   );
 }
 
 /** The signed-in student's moderation notices (outcomes of reports, removals, suspensions). */
 export function ModerationNotices({ userId }: { userId: string }) {
+  const { t, language } = useLanguage();
   const [notices, setNotices] = useState<Notice[]>([]);
   useEffect(() => {
     let alive = true;
@@ -179,13 +191,13 @@ export function ModerationNotices({ userId }: { userId: string }) {
   if (!notices.length) return null;
   return (
     <View style={styles.card} testID="moderation-notices">
-      <Text accessibilityRole="header" style={styles.title}>Notices from GISMATE</Text>
+      <Text accessibilityRole="header" style={styles.title}>{t('mod.noticesTitle')}</Text>
       {notices.map(n => (
         <View key={n.id} style={[styles.item, !n.read_at && styles.unread]}>
-          <Text style={styles.meta}>{new Date(n.created_at).toLocaleString()}</Text>
+          <Text style={styles.meta}>{new Date(n.created_at).toLocaleString(localeTag(language))}</Text>
           <Text style={styles.details}>{n.message}</Text>
           {!n.read_at ? (
-            <Pressable accessibilityRole="button" onPress={() => void markRead(n.id)} style={styles.button}><Text style={styles.buttonText}>Mark as read</Text></Pressable>
+            <Pressable accessibilityRole="button" onPress={() => void markRead(n.id)} style={styles.button}><Text style={styles.buttonText}>{t('mod.markRead')}</Text></Pressable>
           ) : null}
         </View>
       ))}

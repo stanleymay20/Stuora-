@@ -2,7 +2,9 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ProviderDetails, { providerDate } from './ProviderDetails';
-import { useLanguage } from '../i18n/LanguageProvider';
+import { translateKnown, useLanguage } from '../i18n/LanguageProvider';
+import { en as englishCatalogue, type MessageKey } from '../i18n/messages';
+const en = (key: MessageKey) => englishCatalogue[key];
 import { useAuth } from '../account/AuthProvider';
 import { isPlausibleCity } from '../ai/botCore';
 import { loadExternalFeed, ServiceError, type FeedReply } from '../backend/externalData';
@@ -13,14 +15,16 @@ type RequestState = { phase: 'loading' | 'disabled' } | { phase: 'error'; messag
 /** Third-party jobs/events, fetched and cached server-side. */
 export default function ExternalFeed({ kind, city, search, refreshKey = 0 }: { kind: FeedKind; city: string; search: string; refreshKey?: number }) {
   const { session } = useAuth();
+  const { t } = useLanguage();
+  const k = (part: string) => t(`external.${part}.${kind}` as MessageKey);
   const cityName = city.trim();
   const query = search.trim().slice(0, 60);
   return (
     <View style={styles.panel} testID={`external-${kind}`}>
-      <Text accessibilityRole="header" style={styles.title}>More {kind} from external sources</Text>
-      <Text style={styles.muted}>These come from the providers named on each entry, not from GISMATE students. View details here. Links marked ↗ open the provider’s site.</Text>
-      {!session ? <Text style={styles.muted}>Sign in to see external {kind}.</Text>
-        : !isPlausibleCity(cityName) ? <Text style={styles.muted}>Choose a city using the filter above to see external {kind}.</Text>
+      <Text accessibilityRole="header" style={styles.title}>{k('title')}</Text>
+      <Text style={styles.muted}>{t('external.intro')}</Text>
+      {!session ? <Text style={styles.muted}>{k('signIn')}</Text>
+        : !isPlausibleCity(cityName) ? <Text style={styles.muted}>{k('city')}</Text>
         : <ExternalFeedRequest key={JSON.stringify([session.user.id, kind, cityName, query])} kind={kind} city={cityName} query={query} refreshKey={refreshKey} />}
     </View>
   );
@@ -29,7 +33,9 @@ export default function ExternalFeed({ kind, city, search, refreshKey = 0 }: { k
 function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind; city: string; query: string; refreshKey: number }) {
   const { session } = useAuth();
   const storageKey = 'gismate:provider-saved:' + session?.user.id + ':' + kind;
-  const de = useLanguage().language === 'de';
+  const { t, language } = useLanguage();
+  const de = language === 'de';
+  const k = (part: string) => t(`external.${part}.${kind}` as MessageKey);
   const [selected, setSelected] = useState('');
   const [saved, setSaved] = useState<string[] | null>(null);
   const [saving, setSaving] = useState(false);
@@ -70,7 +76,7 @@ function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind
         setState({ phase: 'disabled' });
         return;
       }
-      setState({ phase: 'error', message: error instanceof ServiceError ? error.message : 'External listings are unavailable right now.' });
+      setState({ phase: 'error', message: error instanceof ServiceError ? error.message : en('external.unavailable') });
     });
     return () => controller.abort();
   }, [kind, city, query, revision, refreshKey]);
@@ -87,19 +93,19 @@ function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind
   const outcome = reply ? externalFeedOutcome(reply) : null;
   return (
     <>
-      {state.phase === 'loading' ? <ActivityIndicator accessibilityLabel={`Loading external ${kind}`} /> : null}
-      {state.phase === 'disabled' ? <Text style={styles.muted}>External {kind} aren’t enabled yet. GISMATE listings are separate.</Text> : null}
-      {state.phase === 'error' ? <Text accessibilityRole="alert" style={styles.error}>{state.message}</Text> : null}
-      {outcome === 'unavailable' ? <Text accessibilityRole="alert" style={styles.error}>External {kind} couldn’t be checked. Try again shortly.</Text> : null}
-      {outcome === 'partial' ? <Text accessibilityRole="alert" style={styles.error}>Some external sources are unavailable. Results may be incomplete.</Text> : null}
+      {state.phase === 'loading' ? <ActivityIndicator accessibilityLabel={k('loading')} /> : null}
+      {state.phase === 'disabled' ? <Text style={styles.muted}>{k('disabled')}</Text> : null}
+      {state.phase === 'error' ? <Text accessibilityRole="alert" style={styles.error}>{translateKnown(language, state.message)}</Text> : null}
+      {outcome === 'unavailable' ? <Text accessibilityRole="alert" style={styles.error}>{k('unchecked')}</Text> : null}
+      {outcome === 'partial' ? <Text accessibilityRole="alert" style={styles.error}>{t('external.partial')}</Text> : null}
       {outcome === 'empty' ? <Text style={styles.muted}>No external {kind} found for {city}.</Text> : null}
       {state.phase === 'error' || outcome === 'unavailable' || outcome === 'partial' ? (
         <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}>
-          <Text style={styles.itemSource}>Retry external {kind}</Text>
+          <Text style={styles.itemSource}>{k('retry')}</Text>
         </Pressable>
       ) : null}
-      {linkError ? <Text accessibilityRole="alert" style={styles.error}>The provider’s website couldn’t be opened.</Text> : null}
-      {storageFailed && <Text accessibilityRole="alert" style={styles.error}>Saved items are unavailable on this device.</Text>}
+      {linkError ? <Text accessibilityRole="alert" style={styles.error}>{t('external.linkFailed')}</Text> : null}
+      {storageFailed && <Text accessibilityRole="alert" style={styles.error}>{t('external.storageFailed')}</Text>}
       {current && provider && <ProviderDetails key={current.id} item={current} source={provider} close={() => setSelected('')}
         saved={!!saved?.includes(current.id)} saving={!saved || saving} onSave={toggleSave} />}
       {reply && reply.items.length > 0 && !storageFailed && <Pressable accessibilityRole="button" disabled={!savedCount && !onlySaved} accessibilityState={{ selected: onlySaved, disabled: !savedCount && !onlySaved }}

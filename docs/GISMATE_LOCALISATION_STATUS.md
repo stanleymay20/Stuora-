@@ -133,6 +133,16 @@ The heuristic count finds about **322** visible strings still hard-coded in 24 f
 
 **Still English:** staff screens (`AdminPanel`, `ModerationQueue`, `EmployerPanel`); `ArrivalGuide` and `StudentFunding` (these hold official programme facts, so they need a source-checked translation, not a literal one); `LegalPage` (needs a lawyer); server-side texts; the 13 auth emails. A native-speaker review of all German copy is still recommended before GA.
 
+## Update 2026-12-14, Round 3 (branch `review/claude-i18n-remaining-20261213`, on #78)
+
+**Translated:** `ArrivalGuide` and `StudentFunding` (guidance only: addresses, the GISMA e-mail, URLs, the January 2024 guide, and every amount and deadline are identical in both languages; a test checks 992 €, 400 €, 30. November, 31. Mai and the three-semester rule). Also `AdminPanel`, `ModerationQueue` (report reasons and target kinds are shown as labels, not codes), `EmployerPanel`, the sign-in gate (`StudentCatalogueGate`), `ExternalFeed`, and the journey planner in the arrival guide (it was always English there).
+**Fixed English sentences from pure modules** (photo upload and sanitiser, private group files, email-link notice, journey-planner errors, external-data fallback): these are translated where they are displayed, by `translateKnown()`, which looks the English sentence up in the catalogue. User content and server text pass through unchanged. A unit test fails if `employerNotice.ts` gains a sentence without a mapping.
+**Auth emails:** all 13 templates are now bilingual (German first, then English, each in its own `lang` section). Supabase sends one template per project whatever the user's language, so this is the only way to reach both languages without per-user metadata. Every Go variable is preserved, and the test checks that both sections use the same set (the one-time code appears once). Subjects are "GISMATE | Deutsch / English". All 13 fit 320px. The offline `--plan` accepts them. **Not installed**; SMTP stays internal-only until a sending domain is approved.
+**Legal:** a German **draft** is in `docs/legal/GISMATE_LEGAL_DE_DRAFT.md`, for lawyer review only and not wired into the app. The five feature-dependent privacy paragraphs are not translated yet.
+**Source check still owed:** the FES figures could not be re-fetched in this session (usage limit). They are carried over unchanged from the English text, which was checked on 27 Nov 2026, and should be re-checked against fes.de before GA.
+**Tests:** `tests/web/i18n-remaining.spec.ts` 12/12 (desktop + mobile): German gate, arrival guide (facts, date validation, axe), funding (figures), admin (validation, server text shown as sent, axe), moderation (labels, outcome, axe), and 320px reflow.
+**Still English:** server-side texts (Edge Function errors, assistant answers, moderation notice bodies written by the server, institution-email), `legal/operator.ts` facts, and the legal pages in the app until a lawyer approves the draft. A native-speaker review is still recommended.
+
 ## Phase 3 (unchanged)
 
 The multi-user tests and in-app account deletion on staging remain **UNTESTED** (see `GISMATE_PHASE3_RESULTS_p3a1213.md`). The deletion tests here use a mocked backend; they show the German screen's behaviour and the request it sends, not the real deletion path.

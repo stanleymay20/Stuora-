@@ -5,6 +5,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { invokeFunction, planJourney, ServiceError, type JourneyReply, type TransitLeg, type TransitTrip } from '../backend/externalData';
+import { translateKnown } from '../i18n/LanguageProvider';
 
 /** "2026-12-11T22:07:00+01:00" → "22:07" (Berlin wall-clock time, no device time-zone conversion). */
 export const clock = (iso: string) => iso.slice(11, 16);
@@ -110,7 +111,7 @@ export default function JourneyPlanner({ destination, plannerUrl, editableDestin
         ? (de ? 'VBB-Verfügbarkeit wird geprüft …' : 'Checking VBB availability…')
         : (de ? 'Die Verbindungssuche ist deaktiviert. Bitte die VBB-Fahrinfo nutzen.' : 'Use the VBB planner for departure times. In-app journey planning is currently off.')}</Text>
       {editableDestination && external}
-      {!!problem && <Text accessibilityRole="alert">{problem}</Text>}
+      {!!problem && <Text accessibilityRole="alert">{de ? translateKnown('de', problem) : problem}</Text>}
       {availability === 'off' && <Pressable accessibilityRole="button" style={s.retry}
         onPress={() => { setAvailability('checking'); setRetry(n => n + 1); setProblem(''); }}>
         <Text style={s.inline}>{de ? 'Erneut prüfen' : 'Check availability again'}</Text>
@@ -134,7 +135,7 @@ export default function JourneyPlanner({ destination, plannerUrl, editableDestin
         <Text style={s.buttonText}>{de ? busy ? 'Suche …' : 'Verbindungen suchen' : busy ? 'Searching…' : 'Find connections'}</Text>
       </Pressable>
     </View>
-    {!!problem && <Text accessibilityRole="alert" testID="journey-problem">{problem}</Text>}
+    {!!problem && <Text accessibilityRole="alert" testID="journey-problem">{de ? translateKnown('de', problem) : problem}</Text>}
     {reply && <>
       {reply.environment === 'test' && <Text style={s.notice} testID="journey-test-system">
         {de ? 'VBB-Testsystem, kein Live-Fahrplan. Bitte vor der Fahrt prüfen.' : 'From VBB’s test system, not the live timetable: connections may differ. Check them in the VBB planner before you travel.'}
