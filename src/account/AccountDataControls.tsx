@@ -10,6 +10,28 @@ import type { MessageKey } from '../i18n/messages';
 // the phrase in the user's language and, once that matches, sends the server's phrase.
 const PHRASE = 'DELETE MY ACCOUNT';
 
+// The current function uses AUTH for both session errors and partial deletion.
+// Preserve the partial-deletion warning until the API provides separate codes.
+function deletionIssue(error: unknown): MessageKey {
+  if (!(error instanceof ServiceError)) return 'data.deleteFailed';
+  switch (error.code) {
+    case 'AUTH':
+      if (error.message === 'Files were removed but the account could not be deleted; retry') return 'data.partialDeletion';
+      if (error.message === 'Invalid user session' || error.message === 'Authentication required') return 'data.invalidSession';
+      return 'data.deleteFailed';
+    case 'REAUTH_REQUIRED': return 'data.wrongPassword';
+    case 'RATE_LIMIT': return 'data.deleteLimited';
+    case 'STORAGE_LIMIT': return 'data.fileLimit';
+    case 'STORAGE': return error.message === 'Could not list stored files; nothing was deleted'
+      ? 'data.listFailed' : 'data.removeFailed';
+    case 'CONFIRMATION': return 'data.phraseRequired';
+    case 'QUOTA':
+    case 'UNAVAILABLE': return 'data.unavailable';
+    case 'NO_RESPONSE': return 'data.noResponse';
+    default: return 'data.deleteFailed';
+  }
+}
+
 /** GDPR Art. 15/20 export and Art. 17 erasure, both self-service. */
 export default function AccountDataControls() {
   const { t } = useLanguage();
@@ -19,8 +41,7 @@ export default function AccountDataControls() {
   const [password, setPassword] = useState('');
   const [phrase, setPhrase] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
-  // A message key, or the server's own (already user-safe) text from ServiceError.
-  const [deleteIssue, setDeleteIssue] = useState<{ key: MessageKey } | { text: string } | null>(null);
+  const [deleteIssue, setDeleteIssue] = useState<MessageKey | null>(null);
 
   async function exportData() {
     setExportState('busy');
@@ -43,8 +64,8 @@ export default function AccountDataControls() {
   }
 
   async function deleteAccount() {
-    if (phrase.trim() !== localPhrase) { setDeleteIssue({ key: 'data.phraseRequired' }); return; }
-    if (!password) { setDeleteIssue({ key: 'data.passwordRequired' }); return; }
+    if (phrase.trim() !== localPhrase) { setDeleteIssue('data.phraseRequired'); return; }
+    if (!password) { setDeleteIssue('data.passwordRequired'); return; }
     setDeleteBusy(true); setDeleteIssue(null);
     try {
       const userId = (await supabase.auth.getSession()).data.session?.user.id ?? '';
@@ -55,7 +76,7 @@ export default function AccountDataControls() {
       await forgetLocalAccountData(userId).catch(() => 0);
       await supabase.auth.signOut({ scope: 'local' });
     } catch (error) {
-      setDeleteIssue(error instanceof ServiceError ? { text: error.message } : { key: 'data.deleteFailed' });
+      setDeleteIssue(deletionIssue(error));
     } finally { setDeleteBusy(false); setPassword(''); }
   }
 
@@ -79,7 +100,7 @@ export default function AccountDataControls() {
           <TextInput accessibilityLabel={t('data.passwordLabel')} secureTextEntry autoComplete="current-password" value={password} onChangeText={setPassword} editable={!deleteBusy} style={styles.input} />
           <Text style={styles.label}>{t('data.typePhrase', { phrase: localPhrase })}</Text>
           <TextInput accessibilityLabel={t('data.phraseLabel')} autoCapitalize="characters" autoCorrect={false} value={phrase} onChangeText={setPhrase} editable={!deleteBusy} style={styles.input} />
-          {deleteIssue ? <Text accessibilityRole="alert" style={styles.error}>{'key' in deleteIssue ? t(deleteIssue.key, { phrase: localPhrase }) : deleteIssue.text}</Text> : null}
+          {deleteIssue ? <Text accessibilityRole="alert" style={styles.error}>{t(deleteIssue, { phrase: localPhrase })}</Text> : null}
           <View style={styles.row}>
             <Pressable accessibilityRole="button" disabled={deleteBusy} onPress={() => { setDeleteOpen(false); setPhrase(''); setPassword(''); setDeleteIssue(null); }} style={styles.secondary}>
               <Text style={styles.secondaryText}>{t('data.cancel')}</Text>
