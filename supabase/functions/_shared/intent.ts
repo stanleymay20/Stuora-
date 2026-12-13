@@ -54,7 +54,7 @@ export function extractCity(text: string): string | null {
 // Trips only. "nach X" / "to X" names the destination; "von X" / "ab X" / "from X"
 // the departure. Only capitalised place names count, so "trips I can go to with
 // friends" or "Wohnung nach Absprache" never yield a place.
-const placeStop = '(?=\\s+(?:nach|to|von|ab|from|in|near|around|under|unter|bis|for|für|with|mit|am|this|next|on|at|today|tomorrow|heute|morgen)\\b|[!?.,;]|$)';
+const placeStop = '(?=\\s+(?:nach|to|by|von|ab|from|in|near|around|under|unter|bis|for|für|with|mit|am|this|next|on|at|today|tomorrow|heute|morgen)\\b|[!?.,;]|$)';
 const destinationPattern = new RegExp('\\b(?:nach|to)\\s+(\\p{Lu}[\\p{L}\\p{M} .\'’()-]{1,77}?)' + placeStop, 'gu');
 const departurePattern = new RegExp('\\b(?:von|ab|from)\\s+(\\p{Lu}[\\p{L}\\p{M} .\'’()-]{1,77}?)' + placeStop, 'gu');
 function lastPlace(text: string, pattern: RegExp): string | null {
@@ -98,7 +98,14 @@ export function parseEuroAmount(amount: string): number | null {
 
 export function parseBotIntent(text: string): BotIntent {
   const value = text.trim().slice(0, 280);
-  const domain = domains.find(([, expression]) => expression.test(value))?.[0] ?? null;
+  // A bike can describe transport. Remove only those phrases when an explicit
+  // trip is present. Shopping verbs and other category cues still take precedence.
+  const route = value.replace(
+    /\b(?:mit (?:dem |meinem )?fahrrad|(?:by|with) (?:a |my )?(?:bike|bicycle)|(?:bike|bicycle) (?=trips?\b))\b/gi,
+    ' ',
+  );
+  const travel = route !== value && domains.some(([name, pattern]) => name === 'trips' && pattern.test(route));
+  const domain = domains.find(([, expression]) => expression.test(travel ? route : value))?.[0] ?? null;
   const trip = domain === 'trips' ? tripPlaces(value) : null;
   const city = trip ? trip.city : extractCity(value);
   const destination = trip ? trip.destination : null;
