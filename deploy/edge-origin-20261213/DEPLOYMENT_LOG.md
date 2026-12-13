@@ -48,3 +48,38 @@ Independent pre-check (Codex, 2026-12-13): all 37 live files are byte-identical 
 | institution-email | 4 | OPTIONS checks; POST only without sending to a real address |
 
 Each tier 2 function will be revalidated against `baseline/` immediately before its own deployment, and deployed and verified one at a time.
+
+## QA-only AI assistant activation (PR #65 → `qa/employer-e04`)
+
+Approval: Stanley, 2026-12-13 11:19 CET, for the QA staging preview only.
+
+Independent pre-checks (Codex, before merge):
+- **PR #65:** verified at `5717046`; CI 4/4; Codex's own build tests 10/10.
+- **Model:** `GROQ_MODEL` is absent from all 19 staging secrets, so the default `openai/gpt-oss-20b` applies.
+- **Groq account:** Free plan, $0.00 spent, no billing until an explicit upgrade, inference Zero Data Retention enabled.
+- **Production:** the AI switch is disabled.
+
+| Step | Time (UTC) | Evidence | Result |
+|---|---|---|---|
+| PR #65 head unchanged | 10:2x | Head `57170462bb3d…` = verified commit; base `qa/employer-e04` = `3af1aa0`; mergeable, clean | ✅ |
+| Merge (merge commit, pinned to the head SHA) | 10:2x | `qa/employer-e04` → **`728a98b793e387cd8659cb203427dbbeef5208dd`** (parents `3af1aa0`, `5717046`). The merge tree is identical to the verified `5717046` tree | ✅ |
+| Cloudflare Pages build | after merge | Check run "Cloudflare Pages": success. Deployment `99690b31` (`https://99690b31.gismate-staging.pages.dev`); branch alias `https://qa-employer-e04.gismate-staging.pages.dev` | ✅ built |
+| Build log shows `GISMATE AI assistant UI: ENABLED (QA preview qa/employer-e04)` | — | The log is in the Cloudflare dashboard (sign-in required; Claude cannot read it) | ⏳ Codex |
+| Main staging and production unaffected | — | No rebuild of main staging was triggered by this merge; production is paused and untouched. The code gate strips the switch on every other Cloudflare build | ⏳ confirm on next main-staging build log |
+| Genuine authenticated Groq inference through assistant v23 | — | See the acceptance list below | ⏳ |
+
+**Also built:** the merge triggered the existing Vercel preview integration (`stuora-preview`, status success). Its AI switch comes from Vercel's own environment and is not affected by this change.
+
+### Acceptance tests (QA preview, signed-in QA member unless noted)
+
+Use generic queries with no personal data.
+
+1. **Grounded result:** "Room in Berlin under 600 euros". An assistant POST reaches v23. The log shows `assistant_reply` with `source:"groq"`. The UI shows "Answered by: Groq" and only real GISMATE listings, or an honest "no matching housing".
+2. **Empty result:** a query with no matches gives the deterministic "No matching … were found … I will not invent results."
+3. **Account isolation:** a second QA member asks the same question. Results come only from rows that account may see under RLS. Nothing in the reply comes from another account's private data.
+4. **Quota:** a 6th request inside one minute from one account returns `RATE_LIMIT` ("You have reached the assistant limit"), with no Groq call for that request. This consumes at most 5 Groq requests.
+5. **Keyword fallback:** a Groq failure produces `provider_failed` in the log and a reply labelled "Keyword search". A server refusal gives "Keyword search (AI unavailable: CODE)" on the client. Observe, do not force: no secret or provider change is authorised.
+6. **Signed-out visitor:** no assistant POST; keyword search only.
+7. **Spend:** the Groq usage dashboard still shows $0.00 afterwards.
+
+delete-account and institution-email follow, one at a time, only after these pass. Tier 3 deferred; employer window closed.
