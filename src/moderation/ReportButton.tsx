@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import type { Database } from '../backend/database.types';
+import { modalAnimation } from '../ui/modalAnimation';
 
 type Reason = Database['public']['Enums']['report_reason'];
 export type ReportTarget = 'listing' | 'group_message' | 'message' | 'user';
@@ -46,7 +47,7 @@ export default function ReportButton({ kind, targetId, label = 'Report', compact
         onPress={() => setOpen(true)} style={({ pressed }) => [compact ? styles.compact : styles.trigger, pressed && styles.pressed]}>
         <Text style={styles.triggerText}>{label}</Text>
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+      <Modal visible={open} transparent animationType={modalAnimation('fade')} onRequestClose={close}>
         <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.card} accessibilityViewIsModal>
             <Text accessibilityRole="header" style={styles.title}>Report to GISMATE</Text>

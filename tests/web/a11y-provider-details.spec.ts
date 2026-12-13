@@ -35,8 +35,12 @@ test('provider details, saving, language switch and VBB planner meet WCAG 2.2 AA
   await expect(card).toBeVisible();
   await audit(page, 'results');
   await card.click();
+  // Checked at once, not after the page settles: during an opening animation
+  // react-native-web exposed aria-modal without a dialog role.
+  expect(await page.locator('[aria-modal="true"]:not([role="dialog"])').count(), 'aria-modal without role=dialog while opening').toBe(0);
   const details = page.getByTestId('provider-details');
   await expect(details).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
   await audit(page, 'details (de)');
   await details.getByRole('button', { name: 'Merken', exact: true }).click();
   await expect(details.getByText('Aus Merkliste entfernen')).toBeVisible();
