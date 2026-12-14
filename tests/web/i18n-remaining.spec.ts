@@ -60,11 +60,11 @@ test.describe('German', () => {
     await page.getByRole('button', { name: 'Studi-Rabatte öffnen' }).click();
     await page.getByRole('button', { name: 'Stipendien und Förderungen ansehen' }).click();
     await expect(page.getByText('Stipendium der Friedrich-Ebert-Stiftung', { exact: true })).toBeVisible();
-    const terms = page.getByText(/^Bis zu 992 € im Monat/);
-    await expect(terms).toContainText('400 €');
-    await expect(terms).toContainText('30. November');
-    await expect(terms).toContainText('31. Mai');
-    await expect(terms).toContainText('weniger als drei Semestern');
+    // Figures as verified on fes.de on 14 Dec 2026 (docs/GISMATE_SOURCE_REGISTER.md).
+    const terms = page.getByText(/^992 € im Monat plus Krankenversicherung/);
+    for (const fact of ['255 €', '633 € brutto', '30. November', '31. Mai', 'unter drei Semestern'])
+      await expect(terms).toContainText(fact);
+    await expect(terms).not.toContainText('400 €');
     await page.getByRole('button', { name: 'Als beworben markieren' }).first().click();
     await expect(page.getByText('Mein Status: Beworben')).toBeVisible();
   });
