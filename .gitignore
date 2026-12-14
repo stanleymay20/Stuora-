@@ -15,3 +15,4 @@ store-screenshots/
 
 # Local working files, including QA credential manifests and generated SQL (never commit).
 /.local/
+__pycache__/

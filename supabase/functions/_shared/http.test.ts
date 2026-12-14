@@ -21,7 +21,24 @@ Deno.test("Pages preflights are scoped to one site and one staging project", () 
   assert.equal(check(site, staging)?.headers.get("Access-Control-Allow-Origin"), site);
   assert.equal(check(configured, staging)?.status, 204);
   assert.equal(check("https://preview.gismate-staging.pages.dev", staging)?.status, 403);
+  // Employer QA preview: its stable branch alias only, never per-deployment hashes or look-alikes.
+  const qa = "https://qa-employer-e04.gismate-staging.pages.dev";
+  assert.equal(check(qa, staging)?.status, 204);
+  assert.equal(check(qa, staging)?.headers.get("Access-Control-Allow-Origin"), qa);
+  for (const bad of ["https://0983d80c.gismate-staging.pages.dev", "https://qa-employer-e05.gismate-staging.pages.dev",
+    "http://qa-employer-e04.gismate-staging.pages.dev", "https://qa-employer-e04.gismate-staging.pages.dev.evil.example",
+    "https://evil.qa-employer-e04.gismate-staging.pages.dev", "null", "*"]) {
+    assert.equal(check(bad, staging)?.status, 403, bad);
+    assert.equal(check(bad, staging)?.headers.get("Access-Control-Allow-Origin"), null, bad);
+  }
   for (const project of [undefined, "https://other.supabase.co"]) {
     assert.equal(check(site, appOrigins(configured, project))?.status, 403);
+    assert.equal(check(qa, appOrigins(configured, project))?.status, 403, "production/other projects never get staging origins");
   }
+});
+
+Deno.test("staging origin set is exactly the stable site plus the QA preview alias", () => {
+  assert.deepEqual([...appOrigins(undefined, "https://uptjcspizukpjcoayhtn.supabase.co")].sort(),
+    ["https://gismate-staging.pages.dev", "https://qa-employer-e04.gismate-staging.pages.dev"]);
+  assert.equal(appOrigins(undefined, "https://mljmifovcthvtuquvyzf.supabase.co").size, 0);
 });

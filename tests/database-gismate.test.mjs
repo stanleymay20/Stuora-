@@ -1045,7 +1045,9 @@ test('Audit R-03: reinstall accepts the retained trigger under Supabase column t
     await db.exec(UP('20261212130000_employer_review_hardening'));
     await db.exec(UP('20261213010000_employer_shutdown'));
   }
-  assert.equal((await db.query("select count(*)::int n from pg_trigger where tgrelid='auth.users'::regclass and not tgisinternal")).rows[0].n, 1);
+  // Exactly the known triggers remain after repeated reinstalls: no stray or duplicate one.
+  assert.deepEqual((await db.query("select tgname from pg_trigger where tgrelid='auth.users'::regclass and not tgisinternal order by tgname")).rows.map(r => r.tgname),
+    ['account_rate_windows_forgotten', 'employer_address_changed']);
 });
 
 test('Audit R-04: reinstall rejects a retained trigger that is disabled or not in origin mode', async t => {
