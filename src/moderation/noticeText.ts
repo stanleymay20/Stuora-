@@ -1,0 +1,42 @@
+// Moderation notices are written by the database as one English sentence that embeds the
+// student's own title and the moderator's reason (see 20261209130000_gismate_server_copy.sql).
+// This recognises those exact templates and renders them in German, carrying the embedded
+// title and reason through unchanged. Anything else (unknown, legacy or truncated text) is
+// returned exactly as stored. A structured notice (template + parameters) needs a migration;
+// see docs/GISMATE_LOCALISATION_STATUS.md.
+type Rule = [RegExp, (m: RegExpMatchArray) => string];
+const B = '(GISMATE|Stuora)';
+const DISPUTE = ` You can contact ${B} through the Imprint page to dispute this decision\\.`;
+const disputeDe = (brand: string) => ` Über die Impressumsseite kannst du ${brand} kontaktieren, um der Entscheidung zu widersprechen.`;
+const KIND: Record<string, [string, string]> = { job: ['Dein', 'Job'], trip: ['Dein', 'Ausflug'], event: ['Deine', 'Veranstaltung'] };
+
+const RULES: Rule[] = [
+  [new RegExp(`^Your ${B} account has been suspended\\. Reason: ([\\s\\S]*)${DISPUTE}$`),
+    m => `Dein ${m[1]}-Konto wurde gesperrt. Begründung: ${m[2]}${disputeDe(m[3])}`],
+  [new RegExp(`^${B} moderators removed content you posted\\. Reason: ([\\s\\S]*)${DISPUTE}$`),
+    m => `Die ${m[1]}-Moderation hat einen Inhalt von dir entfernt. Begründung: ${m[2]}${disputeDe(m[3])}`],
+  [new RegExp(`^Thank you for your report\\. Moderators reviewed it and found no violation of the ${B} rules\\.$`),
+    m => `Danke für deine Meldung. Die Moderation hat sie geprüft und keinen Verstoß gegen die ${m[1]}-Regeln festgestellt.`],
+  [/^Thank you for your report\. Moderators reviewed it and took action\.$/,
+    () => 'Danke für deine Meldung. Die Moderation hat sie geprüft und Maßnahmen ergriffen.'],
+  [new RegExp(`^Your ${B} account suspension was lifted\\. ([\\s\\S]*)$`),
+    m => `Die Sperre deines ${m[1]}-Kontos wurde aufgehoben. ${m[2]}`],
+  [new RegExp(`^Your ${B} (job|trip|event) "([\\s\\S]*)" was approved and is now visible to (verified students|students|${B} members)\\.$`),
+    m => { const [det, noun] = KIND[m[2]];
+      const who = m[4] === 'verified students' ? 'verifizierte Studierende' : m[4] === 'students' ? 'Studierende' : `${m[5]}-Mitglieder`;
+      return `${det} ${noun} „${m[3]}“ wurde freigegeben und ist jetzt für ${who} sichtbar.`; }],
+  [new RegExp(`^Your ${B} (job|trip|event) "([\\s\\S]*)" was not approved\\. Reason: ([\\s\\S]*) (Jobs cannot be edited after submission: close it and post a corrected job to have it reviewed again\\.|You can edit it and it will be reviewed again\\.)$`),
+    m => { const [det, noun] = KIND[m[2]];
+      const tail = m[5].startsWith('Jobs') ? 'Jobs lassen sich nach dem Einreichen nicht bearbeiten: Schließe ihn und veröffentliche einen korrigierten Job, damit er erneut geprüft wird.'
+        : 'Du kannst ihn bearbeiten; danach wird er erneut geprüft.'.replace('ihn', m[2] === 'event' ? 'sie' : 'ihn').replace('wird er', m[2] === 'event' ? 'wird sie' : 'wird er');
+      return `${det} ${noun} „${m[3]}“ wurde nicht freigegeben. Begründung: ${m[4]} ${tail}`; }],
+];
+
+export function noticeText(message: string, language: 'en' | 'de'): string {
+  if (language !== 'de') return message;
+  for (const [pattern, render] of RULES) {
+    const m = message.match(pattern);
+    if (m) return render(m);
+  }
+  return message;
+}

@@ -112,7 +112,11 @@ test('Funding requires student access and remembers self-reported applications o
   await browse.click();
   await expect(page.getByText('Erasmus+ traineeship abroad', { exact: true })).toBeVisible();
   await expect(page.getByText(/B2 level is accepted, also without a certificate/)).toBeVisible();
-  await expect(page.getByText(/shorter than three semesters are not funded/)).toBeVisible();
+  // Verified on fes.de 14 Dec 2026: €992, +€255 with a child, up to €633 gross earnings; the
+  // three-semester rule is only on FES's undated English page, so the card says to confirm it.
+  await expect(page.getByText(/€992 a month plus health insurance, and €255 more a month if you have a child\. You may earn up to €633 gross/)).toBeVisible();
+  await expect(page.getByText(/confirm with FES before applying/)).toBeVisible();
+  await expect(page.getByText(/€400/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'FES information in English' })).toBeVisible();
   await page.getByRole('button', { name: 'Save opportunity' }).first().click();
   await expect(page.getByText('My status: Saved')).toBeVisible();

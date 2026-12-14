@@ -232,6 +232,8 @@ jobs:
         run: node --experimental-strip-types --test tests/i18n-catalogue.test.mjs
       - name: Typed prices (comma or dot, exact cents)
         run: node --experimental-strip-types --test tests/listing-price.test.mjs
+      - name: Moderation notices render in German with user content unchanged
+        run: node --experimental-strip-types --test tests/notice-text.test.mjs
 
       - name: Install browser for account regression tests
         run: npx playwright install --with-deps chromium

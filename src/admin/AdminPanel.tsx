@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import type { Database } from '../backend/database.types';
-import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
 import type { MessageKey } from '../i18n/messages';
 
 type Policy = Database['public']['Enums']['institution_domain_policy'];
@@ -44,7 +44,8 @@ export function AdminPanel() {
   const [requests, setRequests] = useState<Request[]>([]);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [message, setMessage] = useState<Note>(null);
-  const shown = !message ? '' : 'raw' in message ? message.raw : t(message.key, message.vars);
+  // Raw text here is always server text (never user content), so known sentences are translated.
+  const shown = !message ? '' : 'raw' in message ? translateKnown(language, message.raw) : t(message.key, message.vars);
   const [policy, setPolicy] = useState<Record<string, Policy>>({});
   const [subdomains, setSubdomains] = useState<Record<string, boolean>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
