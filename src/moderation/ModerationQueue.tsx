@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import type { Database } from '../backend/database.types';
-import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
+import { noticeText } from './noticeText';
 import type { MessageKey } from '../i18n/messages';
 
 /** A status line: a catalogue key, or short server text shown as sent. */
@@ -21,7 +22,7 @@ export function ModerationQueue() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<Note>(null);
-  const shown = !message ? '' : 'raw' in message ? message.raw : t(message.key);
+  const shown = !message ? '' : 'raw' in message ? translateKnown(language, message.raw) : t(message.key);
   const [saving, setSaving] = useState<string | null>(null);
   // State updates render asynchronously. This ref closes the same-tick window
   // in which two rapid presses can otherwise submit the same decision twice.
@@ -108,7 +109,7 @@ export function ActivityReviewQueue() {
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<Note>(null);
-  const shown = !message ? '' : 'raw' in message ? message.raw : t(message.key);
+  const shown = !message ? '' : 'raw' in message ? translateKnown(language, message.raw) : t(message.key);
   const [saving, setSaving] = useState<string | null>(null);
   // State updates render asynchronously. This ref closes the same-tick window
   // in which two rapid presses can otherwise submit the same decision twice.
@@ -195,7 +196,7 @@ export function ModerationNotices({ userId }: { userId: string }) {
       {notices.map(n => (
         <View key={n.id} style={[styles.item, !n.read_at && styles.unread]}>
           <Text style={styles.meta}>{new Date(n.created_at).toLocaleString(localeTag(language))}</Text>
-          <Text style={styles.details}>{n.message}</Text>
+          <Text style={styles.details}>{noticeText(n.message, language)}</Text>
           {!n.read_at ? (
             <Pressable accessibilityRole="button" onPress={() => void markRead(n.id)} style={styles.button}><Text style={styles.buttonText}>{t('mod.markRead')}</Text></Pressable>
           ) : null}
