@@ -7,7 +7,7 @@ import { features } from '../backend/features';
 import { invokeFunction, ServiceError } from '../backend/externalData';
 import { euroFromCents, parseBotIntent, safeLike, type BotDomain } from './botCore';
 import { modalAnimation } from '../ui/modalAnimation';
-import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
 import type { MessageKey } from '../i18n/messages';
 
 // Text built here is stored as a message key (translated at render, so it follows a
@@ -19,7 +19,7 @@ type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
 type BotResult = { id: string; title: string; domain: BotDomain;
   description: { raw: string } | { city: string; cents?: number | null; currency?: string | null; topic?: string; text?: string } };
 type BotReply = { prompt: string; answer: Copy; results: BotResult[]; domain: BotDomain | null; source: Copy };
-type AssistantReply = { sourceLabel: string; answer: string; results: BotResult[]; intent: { domain: BotDomain } | null };
+type AssistantReply = { sourceLabel: string; answer: string; results: BotResult[]; intent: { domain: BotDomain; city?: string | null; maxPriceCents?: number | null } | null };
 type Category = 'Housing' | 'Marketplace' | 'Trips' | 'Jobs' | 'Events' | 'Groups';
 const PAGE_SIZE = 6;
 const resultCategories: Record<BotDomain, Category> = {
@@ -34,8 +34,14 @@ const listKinds: Record<Exclude<BotDomain, 'groups'>, 'housing'|'marketplace'|'j
 async function askAssistant(prompt: string, preferredCity: string): Promise<BotReply> {
   const reply = await invokeFunction<AssistantReply>('stuora-assistant', { query: prompt, selectedCity: preferredCity || null });
   const results = Array.isArray(reply.results) ? reply.results.slice(0, PAGE_SIZE).map(r => ({ ...r, description: { raw: String(r.description ?? '') } })) : [];
-  // The server assistant answers in English for now (see the localisation status doc).
-  return { prompt, answer: { raw: String(reply.answer ?? '') }, results, domain: reply.intent?.domain ?? null, source: { raw: String(reply.sourceLabel ?? 'GISMATE') } };
+  // The server's answer sentence is deterministic (intent + result count), so it is rebuilt here from
+  // the same parts in the app language; reply.answer (English, legacy brand) is not shown.
+  const intent = reply.intent;
+  const answer: Copy = !intent?.domain ? { key: 'bot.guidance' } : {
+    key: results.length ? (results.length === 1 ? 'bot.matchOne' : 'bot.matchMany') : 'bot.none',
+    vars: { n: results.length, city: intent.city ?? '', domain: intent.domain, budget: typeof intent.maxPriceCents === 'number' ? 1 : 0 },
+  };
+  return { prompt, answer, results, domain: intent?.domain ?? null, source: { raw: String(reply.sourceLabel ?? 'GISMATE') } };
 }
 
 async function searchStuora(prompt: string, signal: AbortSignal, preferredCity = '', student = true): Promise<BotReply> {
@@ -157,7 +163,7 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
         try { reply = await askAssistant(text, preferredCity); }
         catch (error) {
           // The server's own rate-limit text (English for now).
-          if (error instanceof ServiceError && error.code === 'RATE_LIMIT') { setFailure({ raw: error.message }); return; }
+          if (error instanceof ServiceError && error.code === 'RATE_LIMIT') { setFailure({ raw: translateKnown(language, error.message) }); return; }
           // Any other assistant failure falls back to the on-device keyword search,
           // and the label says why so operators can diagnose configuration.
           reply = await searchStuora(text, ac.signal, preferredCity, student);
