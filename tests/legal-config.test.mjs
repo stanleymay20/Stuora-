@@ -28,3 +28,22 @@ test('production refuses placeholder or unreviewed legal pages; other modes only
   assert.match(draft.name, /to be completed by the operator/);
   assert.equal(readOperatorConfig(complete).placeholder, false);
 });
+
+test('a provider placeholder flags the preview and blocks production even with a review flag', () => {
+  for (const suffix of ['WEB_HOST', 'EMAIL_PROVIDER']) {
+    const key = 'EXPO_PUBLIC_STUORA_' + suffix;
+    for (const value of ['   ', 'TODO', 'tbd', 'Placeholder', 'mail.example.net', '[[pending]]']) {
+      const env = { ...complete, [key]: value };
+      assert.equal(readOperatorConfig(env).placeholder, true);
+      assert.throws(() => assertLegalReady('production', env), new RegExp(key));
+      assert.doesNotThrow(() => assertLegalReady('staging', env));
+    }
+  }
+});
+
+test('register and VAT ID may be omitted, but cannot publish draft strings', () => {
+  for (const key of ['EXPO_PUBLIC_STUORA_OPERATOR_REGISTER', 'EXPO_PUBLIC_STUORA_OPERATOR_VAT_ID']) {
+    assert.doesNotThrow(() => assertLegalReady('production', { ...complete, [key]: '' }));
+    assert.throws(() => assertLegalReady('production', { ...complete, [key]: 'TBD' }), new RegExp(key));
+  }
+});
