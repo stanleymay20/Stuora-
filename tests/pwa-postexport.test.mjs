@@ -49,6 +49,7 @@ test('navigations retain no callback metadata and fall back to the clean install
         assert.equal(r.redirect, 'error');
         assert.equal(r.credentials, 'omit');
         assert.equal(new URL(r.url).search, '');
+        assert.notEqual(new URL(r.url).pathname, '/offline.html');
         stored.set(new URL(r.url).pathname, { url: r.url });
       }
     },
@@ -58,7 +59,7 @@ test('navigations retain no callback metadata and fall back to the clean install
   runInNewContext(serviceWorker('0123456789abcdef'), {
     self: { location: { origin }, addEventListener: (k, h) => { events[k] = h; }, skipWaiting() {} },
     caches: { open: async () => cache, match: async path => stored.get(path) },
-    URL, Request,
+    URL, Request, Response,
     fetch: async req => {
       if (!online) throw new Error('offline');
       return { ok: true, type: 'basic', url: req.url, clone() { return this; } };
@@ -73,13 +74,17 @@ test('navigations retain no callback metadata and fall back to the clean install
       waitUntil, respondWith: task => { response = task; } });
     const result = await response;
     await Promise.all(pending);
-    return result.url;
+    return result;
   };
-  assert.equal(await navigate('/?code=qa-marker'), origin + '/?code=qa-marker');
+  assert.equal((await navigate('/?code=qa-marker')).url, origin + '/?code=qa-marker');
   assert.equal(stored.get('/').url, origin + '/');
-  assert.equal(stored.size, 4);
+  assert.equal(stored.size, 3);
   online = false;
-  assert.equal(await navigate('/?stuora=jobs'), origin + '/');
+  assert.equal((await navigate('/?stuora=jobs')).url, origin + '/');
+  stored.delete('/');
+  const fallback = await navigate('/?stuora=jobs');
+  assert.match(fallback.headers.get('Content-Type'), /text\/html/);
+  assert.match(await fallback.text(), /You're offline/);
 });
 
 test('Cloudflare headers keep the Vercel security headers and never cache the worker', () => {
