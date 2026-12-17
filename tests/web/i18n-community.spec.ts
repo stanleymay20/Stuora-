@@ -19,7 +19,10 @@ async function backend(page: Page, fail = false) {
     if (end === 'my_student_verification') return route.fulfill({ json: { verified_student: false, via_login_email: false, affiliations: [], pending_requests: [] } });
     if (['am_i_moderator', 'am_i_platform_admin'].includes(end)) return route.fulfill({ json: false });
     if (end === 'listings' && req.method() === 'GET') {
-      if (state.fail) return route.fulfill({ status: 500, json: { message: 'down' } });
+      // Exercise retry after the profile's debounced Berlin filter has taken effect.
+      // Otherwise the automatic city refresh can race the click and mask a broken retry.
+      if (state.fail && url.searchParams.get('city')?.includes('Berlin'))
+        return route.fulfill({ status: 500, json: { message: 'down' } });
       const kind = url.searchParams.get('kind');
       return route.fulfill({ json: kind === 'eq.job' ? [job] : kind === 'eq.event' ? [event] : [] });
     }
@@ -71,10 +74,28 @@ test.describe('German community', () => {
     await page.getByRole('button', { name: 'Einträge erneut laden' }).click();
     await expect(page.getByText('Keine Ausflüge von Studierenden gefunden.')).toBeVisible();
     await page.getByRole('button', { name: 'Ausflug veröffentlichen' }).click();
-    await page.getByLabel('Beginn in deiner Ortszeit (JJJJ-MM-TT HH:MM, z. B. 2027-05-14 18:30)').fill('2020-01-01 10:00');
+    const start = page.getByLabel('Beginn in deiner Ortszeit (JJJJ-MM-TT HH:MM, z. B. 2027-05-14 18:30)', { exact: true });
+    await expect(start).toBeVisible();
+    await start.fill('2020-01-01 10:00');
     await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'zukünftiges Startdatum' })).toBeVisible();
     await axe(page);
+  });
+
+  test('an impossible future trip date cannot roll over into March', async ({ page }) => {
+    await asStudent(page);
+    await backend(page);
+    const writes: string[] = [];
+    page.on('request', req => {
+      if (req.method() === 'POST' && req.url().includes('/rpc/publish_student_activity')) writes.push(req.url());
+    });
+    await page.goto('/?stuora=trips');
+    await expect(page.getByLabel('Einträge nach Stadt filtern')).toHaveValue('Berlin');
+    await page.getByRole('button', { name: 'Ausflug veröffentlichen' }).click();
+    await page.getByLabel(/^Beginn in deiner Ortszeit/).fill('2099-02-29 12:00');
+    await page.getByRole('button', { name: 'Veröffentlichen', exact: true }).click();
+    await expect(page.getByRole('alert').filter({ hasText: 'zukünftiges Startdatum' })).toBeVisible();
+    expect(writes).toEqual([]);
   });
 });
 
