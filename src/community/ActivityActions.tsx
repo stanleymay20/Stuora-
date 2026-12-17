@@ -51,7 +51,12 @@ export function ActivityComposer({ category, city, onSignIn, onPublished, employ
       } else {
         const date = (draft.start ?? '').trim().replace(' ', 'T');
         const start = new Date(date);
-        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(date) || !Number.isFinite(start.getTime()) || start.getTime() <= Date.now())
+        // Date can silently move an impossible day or a local clock gap forward.
+        // Reject normalization before sending a different start time to the server.
+        const parts = date.split(/[-T:]/).map(Number);
+        if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(date) || !Number.isFinite(start.getTime()) || start.getTime() <= Date.now()
+          || [start.getFullYear(), start.getMonth() + 1, start.getDate(), start.getHours(), start.getMinutes()]
+            .some((value, i) => value !== parts[i]))
           throw new KeyedError('activity.futureDate');
         details = { [kind === 'trip' ? 'destination' : 'venue_name']: draft.place ?? '', starts_at: start.toISOString(), capacity: Number(draft.capacity) };
       }
