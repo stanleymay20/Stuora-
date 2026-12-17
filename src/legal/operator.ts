@@ -33,14 +33,17 @@ const OPTIONAL_FIELDS = {
   vatId: 'EXPO_PUBLIC_STUORA_OPERATOR_VAT_ID',
 } as const;
 export const LEGAL_REVIEW_FLAG = 'EXPO_PUBLIC_STUORA_LEGAL_REVIEWED';
-const PLACEHOLDER = /\[\[|TODO|TBD|example\.(com|org|test)|placeholder/i;
+const PLACEHOLDER = /\[\[|TODO|TBD|example\.(com|org|net|test)|placeholder/i;
 
 const clean = (value: string | undefined) => (value ?? '').trim().replace(/\s+/g, ' ').slice(0, 300);
 
 export function readOperatorConfig(env: OperatorEnvironment): OperatorConfig {
   const required = Object.fromEntries(Object.entries(OPERATOR_FIELDS).map(([k, name]) => [k, clean(env[name])])) as Record<keyof typeof OPERATOR_FIELDS, string>;
   const optional = Object.fromEntries(Object.entries(OPTIONAL_FIELDS).map(([k, name]) => [k, clean(env[name])])) as Record<keyof typeof OPTIONAL_FIELDS, string>;
-  const placeholder = Object.values(required).some(v => !v || PLACEHOLDER.test(v)) ||
+  const webHost = clean(env.EXPO_PUBLIC_STUORA_WEB_HOST);
+  const emailProvider = clean(env.EXPO_PUBLIC_STUORA_EMAIL_PROVIDER);
+  const placeholder = [...Object.values(required), webHost, emailProvider].some(v => !v || PLACEHOLDER.test(v)) ||
+    Object.values(optional).some(v => PLACEHOLDER.test(v)) ||
     !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(required.email) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(required.privacyContact);
   const show = (v: string, label: string) => (v && !PLACEHOLDER.test(v) ? v : `[[${label} — to be completed by the operator]]`);
   return {
@@ -54,8 +57,8 @@ export function readOperatorConfig(env: OperatorEnvironment): OperatorConfig {
     vatId: optional.vatId,
     legalReviewed: env[LEGAL_REVIEW_FLAG] === 'confirmed',
     placeholder,
-    webHost: clean(env.EXPO_PUBLIC_STUORA_WEB_HOST) || '[[web hosting provider — to be completed by the operator]]',
-    emailProvider: clean(env.EXPO_PUBLIC_STUORA_EMAIL_PROVIDER) || '[[email delivery provider — to be completed by the operator]]',
+    webHost: show(webHost, 'web hosting provider'),
+    emailProvider: show(emailProvider, 'email delivery provider'),
   };
 }
 
@@ -65,6 +68,7 @@ export function assertLegalReady(mode: string | undefined, env: OperatorEnvironm
   const config = readOperatorConfig(env);
   const missing = [
     ...Object.entries(OPERATOR_FIELDS).filter(([key]) => /^\[\[/.test(config[key as keyof typeof OPERATOR_FIELDS])).map(([, name]) => name),
+    ...Object.entries(OPTIONAL_FIELDS).filter(([key]) => PLACEHOLDER.test(config[key as keyof typeof OPTIONAL_FIELDS])).map(([, name]) => name),
     ...(config.legalReviewed ? [] : [LEGAL_REVIEW_FLAG + '=confirmed']),
     ...(/^\[\[/.test(config.webHost) ? ['EXPO_PUBLIC_STUORA_WEB_HOST'] : []),
     ...(/^\[\[/.test(config.emailProvider) ? ['EXPO_PUBLIC_STUORA_EMAIL_PROVIDER'] : []),
