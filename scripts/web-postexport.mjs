@@ -51,7 +51,10 @@ export function serviceWorker(version) {
 const VERSION = '${version}';
 const SHELL = 'gismate-shell-' + VERSION;
 const STATIC = 'gismate-static-' + VERSION;
-const SHELL_URLS = ['/', '/offline.html', '/manifest.webmanifest', '/icons/icon-192.png'];
+// Cloudflare redirects /offline.html to /offline. Embed that small fallback so
+// install never depends on a host rewrite and can reject all network redirects.
+const SHELL_URLS = ['/', '/manifest.webmanifest', '/icons/icon-192.png'];
+const OFFLINE_HTML = ${JSON.stringify(offlinePage())};
 const CACHEABLE = /^\\/(_expo\\/static|icons|assets)\\//;
 
 self.addEventListener('install', event => {
@@ -78,7 +81,7 @@ self.addEventListener('fetch', event => {
     // Only the install step may populate the offline shell.
     event.respondWith(fetch(request).catch(async () =>
       (await caches.match('/', { cacheName: SHELL })) ||
-      (await caches.match('/offline.html', { cacheName: SHELL })) || Response.error()));
+      new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })));
     return;
   }
   if (CACHEABLE.test(url.pathname) && !url.search) {
