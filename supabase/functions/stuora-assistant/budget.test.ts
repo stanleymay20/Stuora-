@@ -57,6 +57,23 @@ Deno.test("local first keeps marketplace item searches that the model's keywords
     assert.equal(reply.intent?.domain, "marketplace", query);
     assert.equal(reply.intent?.search, expected, query);
   }
+  // Vague words are not items: a title search for "something" would hide every real listing.
+  for (const [query, expected] of [
+    ["buy something in Berlin", null],
+    ["buy stuff in Berlin", null],
+    ["marketplace deals in Berlin", null],
+    ["buy secondhand in Berlin", null],
+    ["buy second-hand in Berlin", null],
+    ["etwas kaufen in Berlin", null],
+    ["alles kaufen in Berlin", null],
+    ["gebraucht kaufen in Berlin", null],
+    ["gebrauchten Schreibtisch kaufen in Berlin", "schreibtisch"],
+  ] as const) {
+    const reply = await runAssistant(d, query, null);
+    assert.equal(reply.intent?.domain, "marketplace", query);
+    assert.equal(reply.intent?.city, "Berlin", query);
+    assert.equal(reply.intent?.search, expected, query);
+  }
   assert.equal(calls.length, 0, "simple item requests do not need a provider");
 });
 
