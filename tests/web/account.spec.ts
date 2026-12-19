@@ -188,6 +188,7 @@ test('account deletion also removes this account\'s device-local data, and only 
       localStorage.setItem('arrival-guide:v1:' + id, '{}');
       localStorage.setItem('funding:' + id + ':award', '1');
       localStorage.setItem('gismate:provider-saved:' + id + ':events', '["ticketmaster:x"]');
+      localStorage.setItem('stuora.selected-city.' + id, 'Berlin');
     }
     localStorage.setItem('unrelated-setting', 'kept');
   }, [me, other]);
@@ -196,7 +197,7 @@ test('account deletion also removes this account\'s device-local data, and only 
   await page.getByLabel('Confirmation phrase').fill('DELETE MY ACCOUNT');
   await page.getByRole('button', { name: 'Permanently delete' }).click();
   await expect.poll(() => deleted).toBe(1);
-  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(k => /arrival-guide|funding:|provider-saved/.test(k)).sort()))
-    .toEqual(['arrival-guide:v1:' + other, 'funding:' + other + ':award', 'gismate:provider-saved:' + other + ':events']);
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(k => /arrival-guide|funding:|provider-saved|selected-city\.[0-9a-f]/.test(k)).sort()))
+    .toEqual(['arrival-guide:v1:' + other, 'funding:' + other + ':award', 'gismate:provider-saved:' + other + ':events', 'stuora.selected-city.' + other]);
   expect(await page.evaluate(() => localStorage.getItem('unrelated-setting'))).toBe('kept');
 });

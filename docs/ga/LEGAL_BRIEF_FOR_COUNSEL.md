@@ -30,9 +30,19 @@
 8. The name GISMATE next to GISMA University: is the independence notice enough? See `docs/GISMATE_TRADEMARK_DUE_DILIGENCE.md`.
 9. Retention periods, and the record of processing activities.
 10. Liability clause and change-of-terms clause for consumers in Germany.
+11. Employers: what must we check about a company before showing its vacancies, and what must a vacancy contain?
+12. Backups: encrypted copies are to be kept up to 8 weeks, so a deleted account can survive there for that time. The privacy notice does **not** say this yet. Wording?
+13. Retention "as long as needed to handle abuse" for reports: is a fixed period required?
+14. Accessibility: does the German Accessibility Strengthening Act (BFSG) apply to this free service, and would a small-business exemption hold? Is an accessibility statement needed?
+15. Device storage: the arrival plan, funding notes and saved results stay on the device. Are they covered by the "strictly necessary" exception in § 25 TDDDG?
+16. Deletion on one device does not clear the same account's entries on other devices. Is the new wording enough?
 
 ## Missing facts only the owner can supply
 
 Legal name and form, serviceable address, contact and privacy addresses, establishment (it decides the supervisory authority), VAT and register details if any, signed processor agreements. Production builds refuse to start while these are placeholders.
+
+**Corrected on 19 December:** the privacy notice said device storage held only the sign-in and the city. It also holds the language, arrival plan, funding notes and saved provider results. Text corrected in English and German; the chosen city is now also removed when an account is deleted.
+
+**German draft:** complete for all six pages, including the optional paragraphs. Unreviewed.
 
 **Changed on 19 December, still draft:** the VBB cache description now says stops, not addresses (#96); VBB credit added to the imprint (#96).
