@@ -150,7 +150,7 @@ test.describe('German account flows', () => {
     await page.getByRole('button', { name: 'Endgültig löschen' }).click();
     await expect(page.getByRole('alert')).toHaveText('Das Passwort ist falsch. Bitte versuch es erneut.');
     await page.getByRole('radio', { name: 'English', exact: true }).first().click();
-    await expect(page.getByRole('alert')).toHaveText('That password did not work');
+    await expect(page.getByRole('alert')).toHaveText('That password did not work. Please try again.');
     await page.getByRole('radio', { name: 'Deutsch', exact: true }).first().click();
     const retry = async () => {
       const field = page.getByLabel('Passwort zur Bestätigung der Löschung');
@@ -159,7 +159,7 @@ test.describe('German account flows', () => {
       await page.getByRole('button', { name: 'Endgültig löschen' }).click();
     };
     for (const message of [
-      'Deine Dateien wurden entfernt, aber dein Konto konnte nicht gelöscht werden. Bitte versuch es erneut.',
+      'Dein Konto wurde nicht gelöscht. Einige deiner Dateien wurden möglicherweise schon entfernt. Bitte versuch es erneut.',
       'Deine Sitzung ist ungültig. Bitte melde dich erneut an.',
       'Zu viele Versuche. Bitte versuch es in einer Stunde erneut.',
       'Dein Konto konnte nicht gelöscht werden. Bitte versuch es erneut.',
