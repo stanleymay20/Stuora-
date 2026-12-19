@@ -197,7 +197,7 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
     preferredCity ? t('bot.suggestGroupsIn', { city: preferredCity }) : t('bot.suggestGroups'),
   ];
   const category = (domain: BotDomain) => t(`category.${resultCategories[domain]}` as MessageKey);
-  return <Modal visible={open} animationType={modalAnimation(desktop ? 'fade' : 'slide')} transparent={desktop} onRequestClose={onClose}>
+  return <Modal aria-label="GISMATE Bot" visible={open} animationType={modalAnimation(desktop ? 'fade' : 'slide')} transparent={desktop} onRequestClose={onClose}>
     <View style={[styles.modalHost, desktop && styles.desktopModalHost]}>
       {desktop ? <Pressable
         accessibilityRole="button"

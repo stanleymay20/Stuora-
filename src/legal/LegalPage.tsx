@@ -153,7 +153,7 @@ export default function LegalPage({ document, onNavigate }: { document: LegalDoc
       ) : null}
       {documents[document]().map(section => (
         <View key={section.heading} style={styles.section}>
-          <Text accessibilityRole="header" style={styles.heading}>{section.heading}</Text>
+          <Text accessibilityRole="header" aria-level={2} style={styles.heading}>{section.heading}</Text>
           {section.body.map((paragraph, i) => <Text key={i} style={styles.body}>{paragraph}</Text>)}
         </View>
       ))}

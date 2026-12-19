@@ -51,7 +51,7 @@ export default function ReportButton({ kind, targetId, compact = false }: {
         onPress={() => setOpen(true)} style={({ pressed }) => [compact ? styles.compact : styles.trigger, pressed && styles.pressed]}>
         <Text style={styles.triggerText}>{label}</Text>
       </Pressable>
-      <Modal visible={open} transparent animationType={modalAnimation('fade')} onRequestClose={close}>
+      <Modal aria-label={t('report.title')} visible={open} transparent animationType={modalAnimation('fade')} onRequestClose={close}>
         <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.card} accessibilityViewIsModal>
             <Text accessibilityRole="header" style={styles.title}>{t('report.title')}</Text>

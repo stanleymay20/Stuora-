@@ -18,7 +18,7 @@ import StudentCatalogueGate from './src/account/StudentCatalogueGate';
 import { catalogueAccess } from './src/account/studentAccess';
 import { Icon, StuoraMark } from './src/ui/Brand';
 import { EditorialImage } from './src/ui/EditorialImage';
-import LegalPage, { LegalLinks, type LegalDocument } from './src/legal/LegalPage';
+import LegalPage, { LegalLinks, legalTitles, type LegalDocument } from './src/legal/LegalPage';
 import { isPlausibleCity } from './src/ai/botCore';
 import { features } from './src/backend/features';
 import { cityAttribution, lookupCity, type CityCandidate, ServiceError } from './src/backend/externalData';
@@ -365,6 +365,26 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   // Listing searches have their own wording per category (German nouns differ).
   const searchListings = (c: Category) => c === 'People' ? t('shell.searchPeople') : t(`shell.searchListings.${c}` as MessageKey);
 
+  // Browser tabs, history entries and screen readers need to know which page this is.
+  const pageName = tab === 'home' ? '' : tab === 'explore' ? categoryName(category) : tab === 'create' ? t('shell.createTitle')
+    : tab === 'messages' ? t('nav.messages') : tab === 'legal' ? legalTitles[legalDocument] : t('nav.you');
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof document !== 'undefined') document.title = pageName ? `${pageName} · GISMATE` : 'GISMATE';
+  }, [pageName]);
+
+  // The launcher is unmounted while the Bot is open, so return keyboard focus to it by hand.
+  const botWasOpen = useRef(false);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    if (botOpen) { botWasOpen.current = true; return; }
+    if (!botWasOpen.current) return;
+    botWasOpen.current = false;
+    const timer = setTimeout(() => {
+      if (document.activeElement === document.body) (document.querySelector('[data-testid="floating-stuora-bot"]') as HTMLElement | null)?.focus();
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [botOpen]);
+
   const goToCategory = (next: Category) => {
     setCategory(next);
     setSearch('');
@@ -392,7 +412,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   ];
 
   const content = (
-    <KeyboardAvoidingView style={styles.contentFrame} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
+    <KeyboardAvoidingView role="main" style={styles.contentFrame} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
       {tab === 'home' && (
         <ScrollView testID="home-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
           {/* Phones: the top bar has no room, so the language switch leads each page (Home, Explore, You). */}
@@ -406,7 +426,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
             ) : null}
             <View style={styles.heroCopy}>
               <Text style={styles.eyebrow}>{t('shell.eyebrow')}</Text>
-              <Text style={[styles.heroTitle, isDesktop ? styles.heroTitleDesktop : styles.heroTitleMobile, width < 360 && styles.heroTitleNarrow]}>{t(isDesktop ? 'shell.heroDesktop' : 'shell.heroMobile')}</Text>
+              <Text accessibilityRole="header" aria-level={1} style={[styles.heroTitle, isDesktop ? styles.heroTitleDesktop : styles.heroTitleMobile, width < 360 && styles.heroTitleNarrow]}>{t(isDesktop ? 'shell.heroDesktop' : 'shell.heroMobile')}</Text>
               <Text style={styles.heroText}>{t('shell.heroText')}</Text>
               {access === 'member' ? (
                 <View style={styles.heroSearchWrap}>
@@ -425,15 +445,15 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
 
           {/* Signed-in students see real listings before the category tiles. */}
           {access === 'member' ? <>
-          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>{t('shell.communityHousing')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllHousing')} onPress={() => goToCategory('Housing')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
+          <View style={styles.sectionHeaderInline}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{t('shell.communityHousing')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllHousing')} onPress={() => goToCategory('Housing')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
           <ListingWorkspace key={`home-${session?.user.id ?? 'public'}`} category="Housing" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Housing')} />
 
-          <View style={styles.sectionHeaderInline}><Text style={styles.sectionTitle}>{categoryName('Marketplace')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllMarketplace')} onPress={() => goToCategory('Marketplace')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
+          <View style={styles.sectionHeaderInline}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{categoryName('Marketplace')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllMarketplace')} onPress={() => goToCategory('Marketplace')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
           <ListingWorkspace key={`home-market-${session?.user.id ?? 'public'}`} category="Marketplace" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Marketplace')} />
           </> : null}
           <ArrivalGuide key={access === 'member' ? `student-${session?.user.id}` : 'guest'} studentId={access === 'member' ? session?.user.id : undefined} onSignIn={() => setTab('profile')} />
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>{t('home.browseByCategory')}</Text>
+            <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{t('home.browseByCategory')}</Text>
             <Text style={styles.sectionHint}>{t('home.threeSpaces')}</Text>
           </View>
           <View testID="three-discovery-sections" style={styles.discoverySections}>
@@ -450,7 +470,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           <View style={[styles.categorySpotlight, !isDesktop && styles.categorySpotlightMobile]}>
             <View style={styles.categorySpotlightText}>
               <Text style={styles.spotlightEyebrow}>GISMATE / {categoryName(category).toLocaleUpperCase(language === 'de' ? 'de-DE' : 'en-GB')}</Text>
-              <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{categoryName(category)}</Text>
+              <Text accessibilityRole="header" aria-level={1} style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{categoryName(category)}</Text>
               <Text style={styles.pageSubtitle}>{categoryCopy(category)}</Text>
               {(category === 'Housing' || category === 'Marketplace') ? (
                 <Text style={styles.spotlightPostingNote}>{t('shell.freeToPost')}</Text>
@@ -494,7 +514,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
             <View style={styles.formHeader}>
               <View style={styles.formIcon}><Icon name="plus" color={BRAND.purple} size={26} /></View>
               <View style={styles.formHeaderCopy}>
-                <Text style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{t('shell.createTitle')}</Text>
+                <Text accessibilityRole="header" aria-level={1} style={[styles.pageTitle, !isDesktop && styles.pageTitleMobile]}>{t('shell.createTitle')}</Text>
                 <Text style={styles.pageSubtitle}>{t('shell.createFree')}</Text>
               </View>
             </View>
@@ -547,7 +567,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           <View style={styles.desktopShell}>
             <View style={[styles.desktopNavigation, isTablet && styles.desktopNavigationTablet]}>
               <BrandMark compact={isTablet} />
-              <View style={styles.desktopNavLinks}>
+              <View role="navigation" style={styles.desktopNavLinks}>
                 {desktopNav.map(item => (
                   <Pressable
                     key={item.key}
@@ -588,7 +608,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
                 <Text style={styles.locationChipText} numberOfLines={1}>{preferredCity || t('nav.allCities')}</Text>
               </Pressable><Pressable accessibilityRole="button" accessibilityLabel={t('nav.openSavings')} onPress={onOpenSavings} style={({ pressed }) => [styles.mobileSavings, pressed && styles.pressed]}><Text style={styles.mobileSavingsText}>€ {t('nav.savings')}</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel={t('nav.openAccount')} onPress={() => setTab('profile')} style={styles.miniAvatar}><Icon name="profile" color="#FFFFFF" size={22} /></Pressable></View></View>
             {content}
-            <View style={styles.bottomNav}>
+            <View role="navigation" style={styles.bottomNav}>
               {bottomNav.map((item) => {
                 const isCreate = item.key === 'create';
                 return (
@@ -609,7 +629,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
         />
       </View>
       <StuoraBotOverlay open={botOpen} preferredCity={preferredCity} onClose={() => setBotOpen(false)} onNavigate={goToCategory} />
-      <Modal visible={cityPickerOpen} transparent animationType="fade" onRequestClose={() => setCityPickerOpen(false)}>
+      <Modal aria-label={t('shell.cityTitle')} visible={cityPickerOpen} transparent animationType="fade" onRequestClose={() => setCityPickerOpen(false)}>
         <KeyboardAvoidingView style={styles.cityModalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.cityModalCard}>
             <Text style={styles.cityModalTitle}>{t('shell.cityTitle')}</Text>
