@@ -6,7 +6,9 @@
 --   audience   which audiences can this reader see?        (was: per row)
 --   owner      which listing owners are NOT confirmed?     (was: per row; normally none)
 --   suspended  which accounts are suspended?               (was: per row)
---   vacancies  the employer-window check runs for jobs only; only jobs can be employer vacancies.
+--   vacancies  the employer-window check runs for jobs only; a new foreign key guarantees that
+--              only jobs can be employer vacancies.
+-- The id lists are sets, so lookups are hashed: many suspended accounts do not slow a query down.
 -- tests/visibility-rules.test.mjs compares old and new rules for every kind of reader.
 -- The old functions stay: other functions and the rollback use them.
 begin;
@@ -19,26 +21,37 @@ language sql stable security definer set search_path = '' as $$
     case when private.current_user_is_verified_student() then 'verified_students'::public.content_audience end], null);
 $$;
 
-create function private.suspended_user_ids() returns uuid[]
+create function private.suspended_user_ids() returns setof uuid
 language sql stable security definer set search_path = '' as $$
-  select coalesce(array_agg(s.user_id), '{}') from public.account_suspensions s;
+  select s.user_id from public.account_suspensions s;
 $$;
 
--- Owners of listings whose account fails private.has_confirmed_email. Same conditions on the
--- real columns. is_anonymous is read only where the platform has it (hosted Supabase does).
+-- Owners of ACTIVE listings (the only ones other people can see) who are not confirmed members: exactly the owners for whom the original
+-- private.is_eligible_listing_owner answers false, including an owner with no auth.users or
+-- profiles row at all. Starts from the listings, so a missing account is hidden, not shown.
+-- is_anonymous is read only where the platform has it (hosted Supabase does).
 do $do$
 declare v_anonymous text := case when exists (
     select 1 from pg_catalog.pg_attribute where attrelid = 'auth.users'::regclass and attname = 'is_anonymous' and not attisdropped)
-  then ' or coalesce(u.is_anonymous, false)' else '' end;
+  then ' and not coalesce(u.is_anonymous, false)' else '' end;
 begin
   execute format($f$
-    create function private.unconfirmed_listing_owner_ids() returns uuid[]
+    create function private.unconfirmed_listing_owner_ids() returns setof uuid
     language sql stable security definer set search_path = '' as $fn$
-      select coalesce(array_agg(u.id), '{}') from auth.users u
-       where (u.email_confirmed_at is null or u.email is null or btrim(u.email) = ''%s)
-         and exists (select 1 from public.listings l where l.owner_id = u.id);
+      select o.owner_id from (select distinct l.owner_id from public.listings l where l.status = 'active') o
+       where not exists (
+         select 1 from auth.users u join public.profiles p on p.id = u.id
+          where u.id = o.owner_id and u.email_confirmed_at is not null and nullif(btrim(coalesce(u.email, '')), '') is not null%s);
     $fn$ $f$, v_anonymous);
 end $do$;
+
+-- Only a job can be an employer vacancy. The read rule below relies on it, so the database
+-- enforces it on every write path, whoever writes: the pair (listing, 'job') must exist, and a
+-- listing that is an employer vacancy cannot change kind.
+alter table public.listings add constraint listings_id_kind_key unique (id, kind);
+alter table private.employer_jobs add column listing_kind public.listing_kind not null default 'job' check (listing_kind = 'job');
+alter table private.employer_jobs add constraint employer_jobs_listing_is_job
+  foreign key (listing_id, listing_kind) references public.listings (id, kind) on delete cascade;
 
 revoke all on function private.current_user_audiences(), private.suspended_user_ids(), private.unconfirmed_listing_owner_ids()
   from public, anon, authenticated, service_role;
@@ -51,7 +64,7 @@ alter policy listings_read_member_catalogue_or_owned on public.listings
          or (audience = any ((select private.current_user_audiences())::public.content_audience[])
              and status = 'active'::public.listing_status
              and review_status in ('not_required', 'approved')
-             and owner_id <> all ((select private.unconfirmed_listing_owner_ids())::uuid[])));
+             and owner_id not in (select private.unconfirmed_listing_owner_ids())));
 alter policy a_employer_shutdown on public.listings
   using (owner_id = (select auth.uid()) or kind <> 'job'::public.listing_kind or not private.employer_listing_hidden(id));
 alter policy student_groups_browse_members on public.student_groups
@@ -61,5 +74,5 @@ alter policy a_member_only_read on public.profiles
 alter policy profiles_read_consented_or_self on public.profiles
   using (id = (select auth.uid())
          or (is_discoverable and discoverable_consented_at is not null
-             and id <> all ((select private.suspended_user_ids())::uuid[])));
+             and id not in (select private.suspended_user_ids())));
 commit;
