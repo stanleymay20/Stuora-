@@ -123,36 +123,103 @@ Deno.test("outages, refused keys and malformed replies become one safe 503 witho
   } finally { console.warn = warn; }
 });
 
-Deno.test("a refused key or a struggling VBB is left alone; an unreadable answer is not a reason to pause", async () => {
+Deno.test("VBB is paused for everyone after a refused key or a rate limit at once, and after three outages in a row", async () => {
   const warn = console.warn; console.warn = () => {};
+  const unavailable = (e: unknown) => (e as HttpError).code === "TRANSIT_UNAVAILABLE";
   try {
-    for (const [route, seconds] of [
-      [{ status: 403, body: {} }, 3600], [{ status: 429, body: {} }, 600], [{ status: 503, body: {} }, 60], ["throw", 60], [{ status: 200, body: { errorCode: "SVC_PARAM" } }, 0],
-    ] as const) {
-      const calls: string[] = [], ttl: Record<string, number> = {}; const cache = new Map<string, unknown>(); let quota = 0;
+    for (const [label, answer, needed, seconds] of [
+      ["refused key", () => new Response("{}", { status: 403 }), 1, 3600],
+      ["refused key in the body", () => new Response('{"errorCode":"API_AUTH"}'), 1, 3600],
+      ["rate limit", () => new Response("{}", { status: 429 }), 1, 600],
+      ["rate limit with a wait", () => new Response("{}", { status: 429, headers: { "retry-after": "120" } }), 1, 120],
+      ["rate limit with an absurd wait", () => new Response("{}", { status: 429, headers: { "retry-after": "999999" } }), 1, 3600],
+      ["rate limit as a HAFAS code", () => new Response('{"errorCode":"API_QUOTA"}', { status: 400 }), 1, 600],
+      ["server error", () => new Response("{}", { status: 503 }), 3, 60],
+      ["no answer", () => { throw new Error("network"); }, 3, 60],
+      ["unreadable answer", () => new Response('{"errorCode":"SVC_PARAM"}'), Infinity, 0],
+    ] as [string, () => Response, number, number][]) {
+      let calls = 0, quota = 0; const ttl: Record<string, number> = {}; const cache = new Map<string, unknown>();
       const { d } = deps({
-        fetcher: fetcher({ "location.name": route as never }, calls), consumeQuota: async () => { quota++; return true; },
+        fetcher: (async () => { calls++; return answer(); }) as typeof fetch, consumeQuota: async () => { quota++; return true; },
         cacheGet: async (p, k) => cache.get(`${p}|${k}`) ?? null, cachePut: async (p, k, v, s) => { cache.set(`${p}|${k}`, v); ttl[p] = s; },
       });
-      const unavailable = (e: unknown) => (e as HttpError).code === "TRANSIT_UNAVAILABLE";
-      await assert.rejects(planJourney(d, "Alexanderplatz", "Potsdam Hbf"), unavailable);
-      const before = calls.length;
-      await assert.rejects(planJourney(d, "Zoologischer Garten", "Potsdam Hbf"), unavailable);
-      assert.equal(ttl["vbb-pause"] ?? 0, seconds);
-      assert.equal(calls.length > before, seconds === 0, "a paused VBB is not called for another student");
-      assert.equal(quota, seconds ? 1 : 2, "a paused search costs the student nothing");
+      for (let n = 1; n <= 4; n++) {
+        const before = calls;
+        await assert.rejects(planJourney(d, `Student ${n}`, "Potsdam Hbf"), unavailable);
+        await new Promise(r => setTimeout(r, 5)); // the second place lookup may still be starting
+        assert.equal(calls > before, n <= needed, `${label}: search ${n}`);
+      }
+      assert.equal(ttl["vbb-pause"] ?? 0, seconds, label);
+      assert.equal(quota, Math.min(4, needed), `${label}: a paused search costs the student nothing`);
+      assert.deepEqual([...cache.keys()].filter(k => !k.startsWith("vbb-pause")), [], `${label}: failures are not cached`);
     }
   } finally { console.warn = warn; }
 });
 
-Deno.test("matched stops are cached; an address a student typed is not", async () => {
-  const { d, cache } = deps({ fetcher: (async (url: string) => {
-    const u = new URL(url);
-    const body = u.pathname.endsWith("/trip") ? TRIP : u.searchParams.get("input")!.startsWith("Alex") ? LOC_ALEX : LOC_CAMPUS;
-    return new Response(JSON.stringify(body));
-  }) as typeof fetch });
+Deno.test("one slow answer between good ones never pauses VBB, and test and production pause separately", async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    const calls: string[] = []; const good = vbb(calls, PLACES); let fail = false;
+    const { d, cache } = deps({ fetcher: (async (u: string, i?: RequestInit) => { if (fail) throw new Error("slow"); return good(u, i); }) as typeof fetch });
+    for (let n = 0; n < 6; n++) {
+      fail = true; await assert.rejects(planJourney(d, `Nowhere ${n}`, "Zoo"));
+      fail = false; d.now = () => new Date(Date.UTC(2026, 11, 11, 21, n));
+      await planJourney(d, "Alexanderplatz", "Zoo");
+    }
+    assert.ok(![...cache.keys()].some(k => k.startsWith("vbb-pause")));
+    cache.set("vbb-pause|production", { reason: "x" });
+    d.now = () => new Date("2026-12-12T09:00:00Z");
+    assert.equal((await planJourney(d, "Alexanderplatz", "Zoo")).status, "ok");
+  } finally { console.warn = warn; }
+});
+
+/** Answers like VBB, waiting a little so that parallel searches overlap. */
+function vbb(calls: string[], places: Record<string, unknown>): typeof fetch {
+  return (async (url: string) => {
+    const u = new URL(url); calls.push(u.pathname);
+    await new Promise(r => setTimeout(r, 5));
+    const input = (u.searchParams.get("input") ?? "").replace(/\?$/, "");
+    return new Response(JSON.stringify(u.pathname.endsWith("/trip") ? TRIP : places[input]));
+  }) as typeof fetch;
+}
+const PLACES = { "Alexanderplatz": LOC_ALEX, "Zoo": LOC_ALEX, "Donaustraße 42, 12043 Berlin": LOC_CAMPUS };
+
+Deno.test("nothing a student typed is stored, and an answer naming an address is not stored at all", async () => {
+  const calls: string[] = []; const { d, cache } = deps({ fetcher: vbb(calls, PLACES) });
   await planJourney(d, "Alexanderplatz", "Donaustraße 42, 12043 Berlin");
-  assert.deepEqual([...cache.keys()].filter(k => k.startsWith("vbb-place")), ["vbb-place|test|alexanderplatz"]);
+  assert.equal(cache.size, 1, "only the matched stop");
+  assert.match([...cache.keys()][0], /^vbb-place\|test\|[0-9a-f]{64}$/);
+  assert.doesNotMatch(JSON.stringify([...cache]), /Donau|12043/i);
+  await planJourney(d, "Alexanderplatz", "Zoo");
+  assert.deepEqual([...cache.keys()].map(k => k.split("|")[0]).sort(), ["vbb-place", "vbb-place", "vbb-trip"], "stop to stop is stored");
+  assert.ok([...cache.keys()].every(k => /\|[0-9a-f]{64}$/.test(k)));
+});
+
+Deno.test("twenty students asking the same thing at once cost VBB one search; a repeat costs none; the next minute asks again", async () => {
+  const calls: string[] = []; let now = new Date("2026-12-11T21:00:00Z");
+  const { d, quota } = deps({ fetcher: vbb(calls, PLACES), now: () => now });
+  const replies = await Promise.all(Array.from({ length: 20 }, () => planJourney(d, "Alexanderplatz", "Zoo")));
+  assert.equal(calls.length, 3, "two places and one connection search");
+  assert.ok(replies.every(r => r.status === "ok" && r.trips.length > 0));
+  assert.equal(quota(), 20, "each student still uses their own quota");
+  await planJourney(d, "alexanderplatz", "ZOO");
+  assert.equal(calls.length, 3, "served from the cache");
+  now = new Date("2026-12-11T21:01:00Z");
+  await planJourney(d, "Alexanderplatz", "Zoo");
+  assert.equal(calls.length, 4, "departures are refreshed, stops are not looked up again");
+});
+
+Deno.test("when a shared search fails, everyone gets the same safe error and the next search is not stuck", async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    let broken = true; const calls: string[] = []; const good = vbb(calls, PLACES);
+    const { d, cache } = deps({ fetcher: (async (u: string, i?: RequestInit) => { if (broken) { calls.push("x"); await new Promise(r => setTimeout(r, 5)); return new Response("{}", { status: 503 }); } return good(u, i); }) as typeof fetch });
+    const results = await Promise.allSettled(Array.from({ length: 10 }, () => planJourney(d, "Alexanderplatz", "Zoo")));
+    assert.ok(results.every(r => r.status === "rejected" && (r.reason as HttpError).code === "TRANSIT_UNAVAILABLE"));
+    assert.ok(calls.length <= 2, `VBB was asked ${calls.length} times`);
+    cache.clear(); broken = false;
+    assert.equal((await planJourney(d, "Alexanderplatz", "Zoo")).status, "ok");
+  } finally { console.warn = warn; }
 });
 
 Deno.test("input is validated and the feature is off without a key", async () => {
