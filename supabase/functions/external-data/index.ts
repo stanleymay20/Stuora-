@@ -89,6 +89,7 @@ Deno.serve(async req => {
     if (body.action === "journey") {
       return json(200, await planJourney({
         transit, fetcher: fetch, consumeQuota: deps.consumeQuota, cacheGet: deps.cacheGet, cachePut: deps.cachePut,
+        cacheSecret: serviceKey,
       }, body.from, body.to), cors);
     }
     if (body.action === "status") {

@@ -21,6 +21,10 @@ const TRIP = {
   }],
 };
 
+/** The same journey between stations only, marked the way HAFAS marks them. */
+const TRIP_STATIONS = { Trip: [{ duration: "PT19M", LegList: { Leg: [{ ...TRIP.Trip[0].LegList.Leg[0],
+  Origin: { ...TRIP.Trip[0].LegList.Leg[0].Origin, type: "ST", extId: "900100003" }, Destination: { ...TRIP.Trip[0].LegList.Leg[0].Destination, type: "ST", extId: "900078102" } }] } }] };
+
 type Call = string;
 function fetcher(routes: Record<string, { status?: number; body: unknown } | "throw">, calls: Call[]): typeof fetch {
   return (async (url: string) => {
@@ -40,7 +44,7 @@ function deps(over: Partial<JourneyDeps> = {}) {
     consumeQuota: async () => { quota++; return true; },
     cacheGet: async (p, k) => cache.get(`${p}|${k}`) ?? null,
     cachePut: async (p, k, v) => { cache.set(`${p}|${k}`, v); },
-    fetcher: fetch, now: () => new Date("2026-12-11T21:00:00Z"), ...over,
+    cacheSecret: "test-secret", fetcher: fetch, now: () => new Date("2026-12-11T21:00:00Z"), ...over,
   };
   return { d, cache, quota: () => quota };
 }
@@ -79,7 +83,7 @@ Deno.test("a VBB journey is parsed into rides and walks with realtime and platfo
 
 Deno.test("a journey is planned server-side with the key, in English, and cached for a minute", async () => {
   const calls: string[] = [];
-  const { d, quota } = deps({ fetcher: fetcher({ "location.name": { body: LOC_ALEX }, trip: { body: TRIP } }, calls) });
+  const { d, quota } = deps({ fetcher: fetcher({ "location.name": { body: LOC_ALEX }, trip: { body: TRIP_STATIONS } }, calls) });
   const reply = await planJourney(d, "Alexanderplatz", "Donaustraße 42, 12043 Berlin");
   assert.equal(reply.status, "ok");
   assert.equal(reply.environment, "test");
@@ -179,7 +183,7 @@ function vbb(calls: string[], places: Record<string, unknown>): typeof fetch {
     const u = new URL(url); calls.push(u.pathname);
     await new Promise(r => setTimeout(r, 5));
     const input = (u.searchParams.get("input") ?? "").replace(/\?$/, "");
-    return new Response(JSON.stringify(u.pathname.endsWith("/trip") ? TRIP : places[input]));
+    return new Response(JSON.stringify(u.pathname.endsWith("/trip") ? (u.search.includes("Donau") ? TRIP : TRIP_STATIONS) : places[input]));
   }) as typeof fetch;
 }
 const PLACES = { "Alexanderplatz": LOC_ALEX, "Zoo": LOC_ALEX, "Donaustraße 42, 12043 Berlin": LOC_CAMPUS };
@@ -229,4 +233,44 @@ Deno.test("input is validated and the feature is off without a key", async () =>
   }
   const { d } = deps({ consumeQuota: async () => false });
   await assert.rejects(planJourney(d, "Alexanderplatz", "Potsdam Hbf"), (e: unknown) => (e as HttpError).code === "RATE_LIMIT");
+});
+
+Deno.test("keys cannot be recomputed without the secret, and without a secret nothing is stored", async () => {
+  const hex = async (v: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(v)))].map(b => b.toString(16).padStart(2, "0")).join("");
+  const calls: string[] = []; const a = deps({ fetcher: vbb(calls, PLACES) }), b = deps({ fetcher: vbb(calls, PLACES), cacheSecret: "other" }), c = deps({ fetcher: vbb(calls, PLACES), cacheSecret: undefined });
+  for (const x of [a, b, c]) await planJourney(x.d, "Alexanderplatz", "Zoo");
+  assert.equal(a.cache.size, 3); assert.equal(c.cache.size, 0);
+  assert.equal([...a.cache.keys()].filter(k => b.cache.has(k)).length, 0, "another secret, other keys");
+  for (const guess of ["alexanderplatz", "Alexanderplatz", "test|alexanderplatz", '["place","alexanderplatz"]']) { const h = await hex(guess); assert.ok(![...a.cache.keys()].some(k => k.endsWith(h)), guess); }
+});
+
+Deno.test("an unexpected field or a hidden address never reaches the cache", async () => {
+  const secretText = "Musterstr. 1, 12345 Berlin";
+  const stop = { StopLocation: { ...LOC_ALEX.stopLocationOrCoordLocation[0].StopLocation, note: secretText, coordinates: { near: secretText } } };
+  const answer = (trip: unknown) => (async (url: string) => new Response(JSON.stringify(new URL(url).pathname.endsWith("/trip") ? trip : { stopLocationOrCoordLocation: [stop] }))) as typeof fetch;
+  const leg = TRIP_STATIONS.Trip[0].LegList.Leg[0];
+  const withExtras = { Trip: [{ ...TRIP_STATIONS.Trip[0], remark: secretText, LegList: { Leg: [{ ...leg, Notes: { Note: secretText }, Origin: { ...leg.Origin, note: secretText } }] } }] };
+  const one = deps({ fetcher: answer(withExtras) });
+  await planJourney(one.d, "Alexanderplatz", "Zoo");
+  assert.ok([...one.cache.keys()].some(k => k.startsWith("vbb-trip")), "stations only: stored");
+  assert.doesNotMatch(JSON.stringify([...one.cache]), /Musterstr/);
+  // VBB resolved both ends to stations, but a leg touches an address, or is not marked at all.
+  for (const origin of [{ ...leg.Origin, type: "ADR", name: secretText }, { ...leg.Origin, type: "POI" }, { name: secretText, date: "2026-12-11", time: "22:05:00" }]) {
+    const x = deps({ fetcher: answer({ Trip: [{ LegList: { Leg: [{ ...leg, Origin: origin }] } }] }) });
+    assert.equal((await planJourney(x.d, "Alexanderplatz", "Zoo")).status, "ok", "the student still gets the answer");
+    assert.deepEqual([...x.cache.keys()].filter(k => k.startsWith("vbb-trip")), []);
+  }
+});
+
+Deno.test("different spellings of the same stations share one answer; after a pause ends searches recover", async () => {
+  const calls: string[] = []; const { d, cache, quota } = deps({ fetcher: vbb(calls, { ...PLACES, "Alex": LOC_ALEX }) });
+  await planJourney(d, "Alexanderplatz", "Zoo"); await planJourney(d, "Alex", "Zoo");
+  const trips = () => calls.filter(c => c.endsWith("/trip")).length;
+  assert.equal(trips(), 2, "the first use of a new spelling has to ask"); const used = quota();
+  await planJourney(d, "ALEX", "zoo"); await planJourney(d, "Alexanderplatz", "Zoo");
+  assert.equal(trips(), 2); assert.equal(quota(), used, "answers from the cache cost no quota");
+  cache.set("vbb-pause|test", { reason: "x" }); d.now = () => new Date("2026-12-11T21:09:00Z");
+  await assert.rejects(planJourney(d, "Alexanderplatz", "Zoo"), e => (e as HttpError).code === "TRANSIT_UNAVAILABLE");
+  cache.delete("vbb-pause|test");
+  assert.equal((await planJourney(d, "Alexanderplatz", "Zoo")).status, "ok"); assert.equal(trips(), 3);
 });

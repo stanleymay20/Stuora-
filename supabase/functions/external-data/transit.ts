@@ -36,7 +36,7 @@ export type JourneyReply = {
 export interface TransitProvider {
   readonly environment: "test" | "production";
   findPlace(query: string, fetcher: typeof fetch): Promise<TransitPlace | null>;
-  planTrips(from: TransitPlace, to: TransitPlace, fetcher: typeof fetch, when?: Date): Promise<TransitTrip[]>;
+  planTrips(from: TransitPlace, to: TransitPlace, fetcher: typeof fetch, when?: Date): Promise<{ trips: TransitTrip[]; stationsOnly: boolean }>;
 }
 
 /** Our own failure strings only ("vbb 401", "vbb auth", "vbb format"): never a URL or provider text. */
@@ -114,6 +114,12 @@ export function parseTrips(body: unknown): TransitTrip[] {
   return trips;
 }
 
+/** True only if VBB marks every point of every leg as a station; anything unmarked counts as a possible address. */
+export function stationsOnly(body: unknown): boolean {
+  const points = asArray((body as Raw)?.Trip as Raw[]).flatMap(t => asArray((t.LegList as Raw)?.Leg as Raw[])).flatMap(leg => [leg.Origin as Raw, leg.Destination as Raw]);
+  return points.every(p => p?.type === "ST" || (p?.type === undefined && typeof p?.extId === "string" && /^\d+$/.test(p.extId)));
+}
+
 export function parsePlace(body: unknown): TransitPlace | null {
   const b = body as Raw;
   const entries = asArray((b?.stopLocationOrCoordLocation ?? (b?.LocationList as Raw)?.StopLocation) as Raw[]);
@@ -178,7 +184,7 @@ export function vbbProvider(env: Env, timeoutMs = 6000): TransitProvider | null 
         params.date = d; params.time = t;
       }
       const body = await call("trip", params, fetcher);
-      return (body as Raw).__empty ? [] : parseTrips(body);
+      return (body as Raw).__empty ? { trips: [], stationsOnly: true } : { trips: parseTrips(body), stationsOnly: stationsOnly(body) };
     },
   };
 }
@@ -188,6 +194,8 @@ export interface JourneyDeps {
   consumeQuota(): Promise<boolean>;
   cacheGet(provider: string, key: string): Promise<unknown | null>;
   cachePut(provider: string, key: string, payload: unknown, ttlSeconds: number): Promise<void>;
+  /** Server-only secret for cache keys. Without it nothing a student typed is looked up or stored, hashed or not. */
+  cacheSecret?: string;
   fetcher: typeof fetch;
   now?: () => Date;
 }
@@ -221,13 +229,30 @@ export function pauseSeconds(provider: TransitProvider, err: unknown): number {
 const unavailable = () => new HttpError(503, "TRANSIT_UNAVAILABLE", "VBB journey planning is unavailable right now. Use the VBB planner link instead.");
 
 /**
- * Cache keys are derived from what a student typed, which can be a home address. They are
- * hashed so that the cache table never holds the typed text. (A hash of a short text can be
- * guessed by someone who already has the table; it only keeps addresses out of plain view.)
+ * Cache keys. What a student typed can be a home address, and an ordinary hash of it could be
+ * reversed by hashing every address in Berlin. So keys are HMACs under a server-only secret that
+ * is not in the database: whoever reads the table can neither read nor test an address.
+ * Changing the secret only empties the cache.
  */
-async function cacheKey(environment: string, ...parts: string[]): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts.map(p => p.toLowerCase()).join("\n")));
-  return `${environment}|${[...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("")}`;
+async function cacheKey(secret: string, environment: string, purpose: "place" | "trip", ...parts: string[]): Promise<string> {
+  const bytes = (v: string) => new TextEncoder().encode(v);
+  const key = await crypto.subtle.importKey("raw", bytes(`gismate vbb cache v1\n${secret}`), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = await crypto.subtle.sign("HMAC", key, bytes(JSON.stringify([purpose, ...parts])));
+  return `${environment}|${[...new Uint8Array(mac)].map(b => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Exactly what may be stored, rebuilt field by field: a field added elsewhere never reaches the cache by itself. */
+const storablePlace = (p: TransitPlace): TransitPlace => ({ id: p.id, name: p.name, kind: p.kind });
+const storableStop = (s: TransitStop): TransitStop => ({ name: s.name, planned: s.planned, realtime: s.realtime, platform: s.platform });
+function storableReply(r: JourneyReply): JourneyReply {
+  return {
+    environment: r.environment, timeZone: r.timeZone, attribution: VBB_ATTRIBUTION, status: r.status,
+    from: r.from && storablePlace(r.from), to: r.to && storablePlace(r.to),
+    trips: r.trips.map(t => ({
+      departure: t.departure, arrival: t.arrival, durationMinutes: t.durationMinutes, changes: t.changes,
+      legs: t.legs.map(l => ({ mode: l.mode, line: l.line, category: l.category, direction: l.direction, from: storableStop(l.from), to: storableStop(l.to) })),
+    })),
+  };
 }
 
 /** Identical searches already on their way to VBB from this instance: later ones wait for the same answer. */
@@ -241,43 +266,53 @@ export async function planJourney(deps: JourneyDeps, rawFrom: unknown, rawTo: un
   const base = { environment: t.environment, timeZone: TIME_ZONE, attribution: VBB_ATTRIBUTION } as const;
   const now = deps.now?.() ?? new Date();
   const minute = Math.floor(now.getTime() / 60_000);
-  const tripKey = await cacheKey(t.environment, fromText, toText, String(minute));
-  const cached = await deps.cacheGet("vbb-trip", tripKey);
-  if (cached && typeof cached === "object") return cached as JourneyReply;
+  // Known stations first: spellings differ ("Alex", "Alexanderplatz"), the station is the same.
+  const secret = deps.cacheSecret;
+  const known = async (text: string): Promise<TransitPlace | null> => {
+    const hit = secret ? await deps.cacheGet("vbb-place", await cacheKey(secret, t.environment, "place", text.toLowerCase())) : null;
+    return hit && typeof hit === "object" ? hit as TransitPlace : null;
+  };
+  // HAFAS ids carry a name and a timetable version beside the station number (@L=); only the number is the station.
+  const station = (p: TransitPlace) => /@L=(\d+)@/.exec(p.id)?.[1] ?? p.id;
+  const tripKey = (from: TransitPlace, to: TransitPlace) => cacheKey(secret!, t.environment, "trip", station(from), station(to), String(minute));
+  const [knownFrom, knownTo] = await Promise.all([known(fromText), known(toText)]);
+  if (secret && knownFrom && knownTo) {
+    const cached = await deps.cacheGet("vbb-trip", await tripKey(knownFrom, knownTo));
+    if (cached && typeof cached === "object") return cached as JourneyReply;
+  }
   if (await deps.cacheGet("vbb-pause", t.environment)) throw unavailable();
   if (!(await deps.consumeQuota())) throw new HttpError(429, "RATE_LIMIT", "Too many lookups. Try again later.");
-  const running = inFlight.get(tripKey);
+  // In memory only, and only until the answer arrives.
+  const same = JSON.stringify([t.environment, knownFrom ? station(knownFrom) : fromText.toLowerCase(), knownTo ? station(knownTo) : toText.toLowerCase(), minute]);
+  const running = inFlight.get(same);
   if (running) return await running;
-  const search = askVbb(deps, t, base, fromText, toText, tripKey, now);
-  inFlight.set(tripKey, search);
-  try { return await search; } finally { inFlight.delete(tripKey); }
-}
+  const search = askVbb();
+  inFlight.set(same, search);
+  try { return await search; } finally { inFlight.delete(same); }
 
-async function askVbb(deps: JourneyDeps, t: NonNullable<JourneyDeps["transit"]>, base: Pick<JourneyReply, "environment" | "timeZone" | "attribution">,
-  fromText: string, toText: string, tripKey: string, now: Date): Promise<JourneyReply> {
-  try {
-    const place = async (text: string) => {
-      const key = await cacheKey(t.environment, text);
-      const hit = await deps.cacheGet("vbb-place", key);
-      if (hit && typeof hit === "object") return hit as TransitPlace;
-      const found = await t.findPlace(text, deps.fetcher);
-      if (found?.kind === "stop") await deps.cachePut("vbb-place", key, found, 7 * 86400);
-      return found;
-    };
-    const [from, to] = await Promise.all([place(fromText), place(toText)]);
-    if (!from || !to) return { ...base, status: "unknown_place", from, to, trips: [] };
-    const trips = await t.planTrips(from, to, deps.fetcher, now);
-    transientFailures.delete(t);
-    const reply: JourneyReply = { ...base, status: trips.length ? "ok" : "no_connection", from, to, trips };
-    // An answer that names an address is never stored: expired rows are only removed by later writes.
-    if (from.kind === "stop" && to.kind === "stop") await deps.cachePut("vbb-trip", tripKey, reply, 60);
-    return reply;
-  } catch (err) {
-    const reason = err instanceof TransitFailure ? err.message : err instanceof Error ? err.name : "unknown";
-    console.warn(JSON.stringify({ event: "provider_failed", provider: "vbb", reason }));
-    if (err instanceof HttpError) throw err;
-    const pause = pauseSeconds(t, err);
-    if (pause) await deps.cachePut("vbb-pause", t.environment, { reason }, pause);
-    throw unavailable();
+  async function askVbb(): Promise<JourneyReply> {
+    try {
+      const place = async (text: string, hit: TransitPlace | null) => {
+        if (hit) return hit;
+        const found = await t.findPlace(text, deps.fetcher);
+        if (secret && found?.kind === "stop") await deps.cachePut("vbb-place", await cacheKey(secret, t.environment, "place", text.toLowerCase()), storablePlace(found), 7 * 86400);
+        return found;
+      };
+      const [from, to] = await Promise.all([place(fromText, knownFrom), place(toText, knownTo)]);
+      if (!from || !to) return { ...base, status: "unknown_place", from, to, trips: [] };
+      const { trips, stationsOnly } = await t.planTrips(from, to, deps.fetcher, now);
+      transientFailures.delete(t);
+      const reply: JourneyReply = { ...base, status: trips.length ? "ok" : "no_connection", from, to, trips };
+      // An answer that names an address is never stored: expired rows are only removed by later writes.
+      if (secret && stationsOnly && from.kind === "stop" && to.kind === "stop") await deps.cachePut("vbb-trip", await tripKey(from, to), storableReply(reply), 60);
+      return reply;
+    } catch (err) {
+      const reason = err instanceof TransitFailure ? err.message : err instanceof Error ? err.name : "unknown";
+      console.warn(JSON.stringify({ event: "provider_failed", provider: "vbb", reason }));
+      if (err instanceof HttpError) throw err;
+      const pause = pauseSeconds(t, err);
+      if (pause) await deps.cachePut("vbb-pause", t.environment, { reason }, pause);
+      throw unavailable();
+    }
   }
 }

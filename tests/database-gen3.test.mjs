@@ -314,6 +314,17 @@ test('AI and external data quotas are service-only, fair and throttled', async (
     await assert.rejects(svc(`select public.external_cache_put('${name}','${key}','${payload}'::jsonb, 60)`), e => e.code === '23514', `${name} ${key}`);
   await db.exec(`update private.external_cache set fetched_at = now() - interval '2 hours', expires_at = now() - interval '1 hour'`);
   assert.equal((await svc(`select public.external_cache_get('ticketmaster','koeln') p`)).rows[0].p, null);
+  // Unreadable is not yet gone: the next write by any provider physically removes expired rows, at most 100 at a time.
+  await db.exec(`insert into private.external_cache(provider,cache_key,payload,fetched_at,expires_at)
+    select 'vbb-place','test|'||lpad(to_hex(g),64,'0'),'${stop}'::jsonb, now()-interval '8 days', now()-interval '1 day' from generate_series(1,150) g`);
+  const expired = async () => Number((await db.query('select count(*) n from private.external_cache where expires_at <= now()')).rows[0].n);
+  const before = await expired(); assert.ok(before > 150);
+  await svc(`select public.external_cache_put('vbb-place','${hash.replace(/a/g, 'b')}','${stop}'::jsonb, 60)`); assert.equal(await expired(), before - 100);
+  await svc(`select public.external_cache_put('vbb-pause','test','{}'::jsonb, 60)`); assert.equal(await expired(), 0);
+  // Test and production answers never mix, and the table itself is closed to every API role.
+  assert.equal((await svc(`select public.external_cache_get('vbb-place','${'production|' + 'b'.repeat(64)}') p`)).rows[0].p, null);
+  for (const role of ['anon', 'authenticated', 'service_role'])
+    assert.equal((await db.query(`select has_table_privilege('${role}','private.external_cache','select') p`)).rows[0].p, false, role);
   await db.close();
 });
 
