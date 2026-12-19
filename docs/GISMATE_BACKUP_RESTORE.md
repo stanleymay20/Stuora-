@@ -22,6 +22,7 @@ Supabase Free has no automatic backups. Supabase's own guidance is a logical dum
 | `platform-ddl.sql` | Replayable GISMATE triggers on auth/storage tables and all auth/storage policies |
 | `manifest.tsv` | Rows + content hash per table |
 
+- **Consistency:** an exported read-only Repeatable Read snapshot is shared by both dumps and the DDL/manifest queries. The exporter stays open until capture completes; failure aborts capture. The backup needs a session-capable database connection and sufficient time for the transaction; it does not pause ordinary writes.
 - **Encryption:** age with the owner's **public** key only (`GISMATE_BACKUP_AGE_RECIPIENT`). The private key never enters GitHub, the repository or a log.
 - **Storage:** the encrypted file is kept as a GitHub Actions artifact for 30 days, with its SHA-256 alongside. GitHub is off-site relative to Supabase and costs €0 within the free artifact allowance.
 - **Retention:** the owner downloads a copy monthly to their own encrypted storage, for retention beyond 30 days.
@@ -47,6 +48,7 @@ Result on 2026-12-13 (`restore-drill.sh`, PostgreSQL 16):
   - one changed byte in the ciphertext is rejected;
   - the file is unreadable as a tar without decryption.
 - **Mutation:** the old `--no-privileges` dump fails the drill.
+- **Concurrent-write regression:** the drill deliberately deletes a synthetic account and updates a profile between the two dumps; only a consistent pre-mutation snapshot can restore with matching foreign keys and manifest. CI must demonstrate this before promotion.
 
 ## Restoring
 

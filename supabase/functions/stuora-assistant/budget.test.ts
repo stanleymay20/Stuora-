@@ -45,6 +45,19 @@ Deno.test("local first keeps marketplace item searches that the model's keywords
   assert.deepEqual([searches[0].domain, searches[0].city, searches[0].maxPriceCents, searches[0].search], ["marketplace", "Köln", 9950, "fahrrad"]);
   await runAssistant(d, "marketplace in Berlin", null);
   assert.equal(searches[1].search, null, "a generic marketplace word is not an item");
+  for (const [query, expected] of [
+    ["buy a desk in Berlin", "desk"],
+    ["Schreibtisch kaufen in Berlin", "schreibtisch"],
+    ["buy items in Berlin", null],
+    ["buy used items in Berlin", null],
+    ['buy "desk lamp" in Berlin', "desk lamp"],
+  ] as const) {
+    const reply = await runAssistant(d, query, null);
+    assert.equal(reply.source, "rules", query);
+    assert.equal(reply.intent?.domain, "marketplace", query);
+    assert.equal(reply.intent?.search, expected, query);
+  }
+  assert.equal(calls.length, 0, "simple item requests do not need a provider");
 });
 
 function meter(allow: (n: number) => boolean) {
