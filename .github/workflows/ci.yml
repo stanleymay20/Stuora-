@@ -294,6 +294,8 @@ jobs:
           persist-credentials: false
       - name: Deletion versus quota writes in separate sessions (R0-R10)
         run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/rate-windows-sessions.sh
+      - name: Visibility while accounts are suspended, changed and deleted (V1-V5)
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/visibility-sessions.sh
 
   edge-origin-package:
     # Origin-only Edge Function package built from the LIVE staging sources
