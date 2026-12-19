@@ -40,15 +40,18 @@ ich mir mich mein meine suche suchen brauche zeig zeige bitte gibt es ein eine e
 bei nach von ab bis zu unter maximal für mit nähe heute morgen wochenende günstig günstige günstiges billig euro eur pro monat
 studierende studenten artikel anzeigen angebote produkte sachen und oder`.split(/\s+/));
 const MARKETPLACE_GENERIC = /^(marketplace|marktplatz|buy|sell|kaufen|verkaufen|second|hand|used)$/i;
+// Vague marketplace words: they explain the request but never name an item.
+const MARKETPLACE_VAGUE = new Set(`something anything everything stuff here deal deals bargain bargains secondhand second-hand help
+etwas was irgendwas alles zeug hier schnäppchen gebraucht gebrauchte gebrauchten gebrauchter gebrauchtes hilfe`.split(/\s+/));
 export function localUnderstanding(query: string): { sufficient: boolean; itemWords: string[] } {
   const rules = parseBotIntent(query);
   if (!rules.domain) return { sufficient: false, itemWords: [] };
   let rest = query.toLowerCase().replace(/["“„][^"”“]*["”“]/g, " ").replace(/\d[\d.,:]*/g, " ").replace(/[€$]/g, " ");
   for (const place of [rules.city, rules.destination]) if (place) rest = rest.split(place.toLowerCase()).join(" ");
   const words = rest.split(/[^\p{L}'-]+/u).filter(Boolean);
-  const itemWords = words.filter(w => rules.domain === "marketplace" && parseBotIntent(w).domain === "marketplace" && !MARKETPLACE_GENERIC.test(w));
+  const itemWords = words.filter(w => rules.domain === "marketplace" && parseBotIntent(w).domain === "marketplace" && !MARKETPLACE_GENERIC.test(w) && !MARKETPLACE_VAGUE.has(w));
   const unexplained = words.filter(w => !FILLER.has(w) && parseBotIntent(w).domain === null
-    && !(rules.domain === "marketplace" && MARKETPLACE_GENERIC.test(w)));
+    && !(rules.domain === "marketplace" && (MARKETPLACE_GENERIC.test(w) || MARKETPLACE_VAGUE.has(w))));
   if (rules.domain === "marketplace" && !rules.search && !itemWords.length && unexplained.length === 1) {
     // E.g. "buy a desk in Berlin" / "Schreibtisch kaufen in Berlin". The local
     // shortcut must not turn a specific item request into an unconstrained search.
