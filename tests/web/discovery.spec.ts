@@ -46,9 +46,10 @@ test('Savings uses verified backend prices with errors, refresh and no invented 
   await expect(page.getByText('Database offer', { exact: true })).toBeVisible();
   await expect(page.getByText('Not started yet')).toHaveCount(0);
   await expect(page.getByText('Funded by Real partner record')).toBeVisible();
-  await expect(page.getByText('12,50 €', { exact: true })).toBeVisible();
-  await expect(page.getByText('8,50 €', { exact: true })).toBeVisible();
-  await expect(page.getByText('4,00 € (32%)', { exact: true })).toBeVisible();
+  // Amounts follow the app language (English here, on a de-DE device): en-GB format.
+  await expect(page.getByText('€12.50', { exact: true })).toBeVisible();
+  await expect(page.getByText('€8.50', { exact: true })).toBeVisible();
+  await expect(page.getByText('€4.00 (32%)', { exact: true })).toBeVisible();
   await expect(page.getByText(/42,80|Savings this month|Demo Partner/)).toHaveCount(0);
   await page.route('**/rest/v1/student_benefits?*', async route => {
     const kind = new URL(route.request().url()).searchParams.get('offer_kind');

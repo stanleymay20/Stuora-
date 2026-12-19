@@ -25,7 +25,8 @@ test('GISMATE Bot finds real affordable rooms with backend filters and opens Hou
   await page.getByRole('textbox', { name: 'Ask GISMATE Bot' }).fill('Find rooms in Berlin under €650');
   await page.getByRole('button', { name: 'Ask GISMATE Bot' }).click();
   await expect(page.getByRole('dialog').getByText('Student room near campus', { exact: true })).toBeVisible();
-  await expect(page.getByText('Berlin · 590,00', { exact: false })).toBeVisible();
+  // Prices follow the app language (English here, on a de-DE device): en-GB "€590.00".
+  await expect(page.getByText('Berlin · €590.00', { exact: false })).toBeVisible();
   expect(calls.some(x => x.kind === 'eq.housing' && x.city === 'ilike.%Berlin%' && x.price === 'lte.65000')).toBe(true);
   // The Home screen also fetches listings using a different projection.
   // Assert Bot-scoped requests only, without treating Home requests as data leaks.
@@ -290,7 +291,7 @@ test('selected student city drives grounded Bot results and no Berlin fallback',
   await page.reload();
   await expect(location).toContainText('Aachen');
   await location.click();
-  await page.getByRole('button', { name: 'Show all cities' }).click();
+  await page.getByRole('button', { name: 'Show listings from all cities' }).click();
   await expect(location).toContainText('All cities');
   await page.getByRole('button', { name: 'Open GISMATE Bot' }).click();
   await page.getByRole('button', { name: 'Study groups' }).click();

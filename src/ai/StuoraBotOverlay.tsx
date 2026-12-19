@@ -5,10 +5,20 @@ import { useAuth } from '../account/AuthProvider';
 import { catalogueAccess } from '../account/studentAccess';
 import { features } from '../backend/features';
 import { invokeFunction, ServiceError } from '../backend/externalData';
-import { botGuidance, botWelcome, euroFromCents, parseBotIntent, safeLike, type BotDomain } from './botCore';
+import { euroFromCents, parseBotIntent, safeLike, type BotDomain } from './botCore';
+import { modalAnimation } from '../ui/modalAnimation';
+import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import type { MessageKey } from '../i18n/messages';
 
-type BotResult = { id: string; title: string; description: string; domain: BotDomain };
-type BotReply = { prompt: string; answer: string; results: BotResult[]; domain: BotDomain | null; sourceLabel: string };
+// Text built here is stored as a message key (translated at render, so it follows a
+// language switch); text from the server assistant is shown as received.
+type Copy = { key: MessageKey; vars?: Record<string, string | number> } | { raw: string };
+type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
+
+// Keyword results keep their parts, so prices and topics follow the app language.
+type BotResult = { id: string; title: string; domain: BotDomain;
+  description: { raw: string } | { city: string; cents?: number | null; currency?: string | null; topic?: string; text?: string } };
+type BotReply = { prompt: string; answer: Copy; results: BotResult[]; domain: BotDomain | null; source: Copy };
 type AssistantReply = { sourceLabel: string; answer: string; results: BotResult[]; intent: { domain: BotDomain } | null };
 type Category = 'Housing' | 'Marketplace' | 'Trips' | 'Jobs' | 'Events' | 'Groups';
 const PAGE_SIZE = 6;
@@ -23,8 +33,9 @@ const listKinds: Record<Exclude<BotDomain, 'groups'>, 'housing'|'marketplace'|'j
 /** Server-side assistant: an LLM only parses intent; results still come from GISMATE under RLS. */
 async function askAssistant(prompt: string, preferredCity: string): Promise<BotReply> {
   const reply = await invokeFunction<AssistantReply>('stuora-assistant', { query: prompt, selectedCity: preferredCity || null });
-  const results = Array.isArray(reply.results) ? reply.results.slice(0, PAGE_SIZE) : [];
-  return { prompt, answer: String(reply.answer ?? ''), results, domain: reply.intent?.domain ?? null, sourceLabel: String(reply.sourceLabel ?? 'GISMATE') };
+  const results = Array.isArray(reply.results) ? reply.results.slice(0, PAGE_SIZE).map(r => ({ ...r, description: { raw: String(r.description ?? '') } })) : [];
+  // The server assistant answers in English for now (see the localisation status doc).
+  return { prompt, answer: { raw: String(reply.answer ?? '') }, results, domain: reply.intent?.domain ?? null, source: { raw: String(reply.sourceLabel ?? 'GISMATE') } };
 }
 
 async function searchStuora(prompt: string, signal: AbortSignal, preferredCity = '', student = true): Promise<BotReply> {
@@ -32,10 +43,10 @@ async function searchStuora(prompt: string, signal: AbortSignal, preferredCity =
   // A trip destination ("Reise nach Prag") is searched on its own: the profile's city is
   // not silently imposed as the departure; an explicit departure ("von Berlin") is.
   const city = intent.city || (intent.destination ? '' : preferredCity.trim());
-  if (!intent.domain) return { prompt, answer: botGuidance(), results: [], domain: null, sourceLabel: 'Keyword search' };
+  const keyword: Copy = { key: 'bot.sourceKeyword' };
+  if (!intent.domain) return { prompt, answer: { key: 'bot.guidance' }, results: [], domain: null, source: keyword };
   // The server returns no student content to anyone else; say why instead of "no results".
-  if (!student) return { prompt, results: [], domain: intent.domain, sourceLabel: 'Keyword search',
-    answer: 'Listings and groups are visible only to signed-in GISMATE members. Sign in or create a free account with any email address to search them.' };
+  if (!student) return { prompt, results: [], domain: intent.domain, source: keyword, answer: { key: 'bot.membersOnly' } };
   let results: BotResult[] = [];
   if (intent.domain === 'groups') {
     let query = supabase.from('student_groups')
@@ -48,7 +59,7 @@ async function searchStuora(prompt: string, signal: AbortSignal, preferredCity =
     if (error) throw error;
     results = (data ?? []).map(group => ({
       id: group.id, title: group.name, domain: 'groups',
-      description: group.topic + ' · ' + group.city + (group.description ? ' · ' + group.description.slice(0, 100) : ''),
+      description: { topic: group.topic, city: group.city, text: group.description ? group.description.slice(0, 100) : '' },
     }));
   } else {
     let query = supabase.from('listings')
@@ -64,22 +75,40 @@ async function searchStuora(prompt: string, signal: AbortSignal, preferredCity =
     if (error) throw error;
     results = ((data ?? []) as unknown as { id: string; title: string; city: string; price_cents: number | null; currency: string | null }[]).map(listing => ({
       id: listing.id, title: listing.title, domain: intent.domain!,
-      description: listing.city + (intent.domain === 'housing' || intent.domain === 'marketplace'
-        ? ' · ' + euroFromCents(listing.price_cents, listing.currency) : ''),
+      description: intent.domain === 'housing' || intent.domain === 'marketplace'
+        ? { city: listing.city, cents: listing.price_cents, currency: listing.currency } : { city: listing.city },
     }));
   }
-  const area = intent.destination
-    ? (city ? ' from ' + city : '') + ' to ' + intent.destination
-    : city ? ' in ' + city : '';
-  const budget = intent.maxPriceCents !== null ? ' within your maximum price' : '';
-  const plural = resultCategories[intent.domain].toLowerCase();
-  const label = intent.domain === 'housing' || intent.domain === 'marketplace' ? plural + ' listings' : plural;
+  // Parts are message keys too ({area}, {budget}, {what}); see renderCopy. A trip
+  // destination gives "from X to Y" / "to Y" instead of "in X".
+  const vars = { n: results.length, city, destination: intent.destination ?? '', domain: intent.domain, budget: intent.maxPriceCents !== null ? 1 : 0 };
   return {
-    prompt, results, domain: intent.domain, sourceLabel: 'Keyword search',
-    answer: results.length
-      ? results.length + (results.length === 1 ? ' match' : ' matches') + ' for ' + plural + area + budget + '. Open the category for the full details. Results can change.'
-      : 'No matching ' + label + ' were returned' + area + budget + '. Try another city or a broader search.',
+    prompt, results, domain: intent.domain, source: keyword,
+    answer: { key: results.length ? (results.length === 1 ? 'bot.matchOne' : 'bot.matchMany') : 'bot.none', vars },
   };
+}
+
+/** Message key + parts -> text in the app language. */
+function renderCopy(copy: Copy, t: T): string {
+  if ('raw' in copy) return copy.raw;
+  const v = copy.vars ?? {};
+  if (copy.key === 'bot.matchOne' || copy.key === 'bot.matchMany' || copy.key === 'bot.none') {
+    const domain = String(v.domain) as BotDomain;
+    return t(copy.key, {
+      n: v.n ?? 0,
+      what: t(`${copy.key === 'bot.none' ? 'bot.label' : 'bot.plural'}.${domain}` as MessageKey),
+      area: v.destination
+        ? (v.city ? t('bot.areaFromTo', { city: String(v.city), destination: String(v.destination) }) : t('bot.areaTo', { destination: String(v.destination) }))
+        : v.city ? t('bot.area', { city: String(v.city) }) : '',
+      budget: v.budget ? t('bot.budget') : '',
+    });
+  }
+  return t(copy.key, v);
+}
+function priceText(cents: number | null | undefined, currency: string | null | undefined, locale: string, t: T): string {
+  if (cents === null || cents === undefined || !Number.isFinite(cents)) return t('bot.noPrice');
+  try { return new Intl.NumberFormat(locale, { style: 'currency', currency: currency || 'EUR' }).format(cents / 100); }
+  catch { return euroFromCents(cents, currency ?? null); }
 }
 
 function Action({ title, label, onPress, subtle = false, disabled = false }: {
@@ -97,19 +126,23 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
   const { width } = useWindowDimensions();
   const desktop = width >= 960;
   const { session } = useAuth();
+  const { t, language } = useLanguage();
+  const groupTopic = (topic: string) => ['Study', 'University', 'Housing', 'Career', 'Travel', 'Culture', 'Hobbies', 'Other'].includes(topic) ? t(`group.topic.${topic}` as MessageKey) : topic;
+  const describe = (d: BotResult['description']) => 'raw' in d ? d.raw
+    : [d.topic ? groupTopic(d.topic) : '', d.city, d.cents !== undefined ? priceText(d.cents, d.currency, localeTag(language), t) : '', d.text ?? ''].filter(Boolean).join(' · ');
   const useAssistant = features.aiAssistant && !!session;
   const student = catalogueAccess(session) === 'member';
   const [input, setInput] = useState('');
   const [replies, setReplies] = useState<BotReply[]>([]);
   const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState<Copy | null>(null);
   const requests = useRef(0);
   const controller = useRef<AbortController | null>(null);
   useEffect(() => {
     if (open) return;
     controller.current?.abort();
     controller.current = null;
-    setBusy(false); setInput(''); setFailure(''); setReplies([]);
+    setBusy(false); setInput(''); setFailure(null); setReplies([]);
     requests.current = 0;
   }, [open]);
 
@@ -117,31 +150,32 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
     const text = prompt.trim().slice(0, 200);
     if (!text || busy) return;
     if (requests.current >= 15) {
-      setFailure('You have reached the current session search limit. Close and reopen GISMATE Bot to continue.');
+      setFailure({ key: 'bot.sessionLimit' });
       return;
     }
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 12000);
     controller.current = ac;
-    requests.current += 1; setBusy(true); setFailure('');
+    requests.current += 1; setBusy(true); setFailure(null);
     try {
       let reply: BotReply;
       if (useAssistant) {
         try { reply = await askAssistant(text, preferredCity); }
         catch (error) {
-          if (error instanceof ServiceError && error.code === 'RATE_LIMIT') { setFailure(error.message); return; }
+          // The server's own rate-limit text (English for now).
+          if (error instanceof ServiceError && error.code === 'RATE_LIMIT') { setFailure({ raw: error.message }); return; }
           // Any other assistant failure falls back to the on-device keyword search,
           // and the label says why so operators can diagnose configuration.
           reply = await searchStuora(text, ac.signal, preferredCity, student);
           const why = error instanceof ServiceError ? error.code : 'UNAVAILABLE';
-          reply = { ...reply, sourceLabel: `Keyword search (AI unavailable: ${why})` };
+          reply = { ...reply, source: { key: 'bot.sourceFallback', vars: { code: why } } };
         }
       } else reply = await searchStuora(text, ac.signal, preferredCity, student);
       if (ac.signal.aborted) return;
       setReplies(old => [...old.slice(-9), reply]); setInput('');
     } catch {
-      if (!ac.signal.aborted) setFailure('GISMATE search could not be completed. Check your connection and try again.');
-      else setFailure('The search timed out. Please try again.');
+      if (!ac.signal.aborted) setFailure({ key: 'bot.failed' });
+      else setFailure({ key: 'bot.timeout' });
     } finally {
       clearTimeout(timer);
       if (controller.current === ac) controller.current = null;
@@ -150,16 +184,18 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
   }
 
   const navigate = (domain: BotDomain) => { onClose(); onNavigate(resultCategories[domain]); };
+  // Suggestions are sent as typed, so the parser understands them in either language.
   const suggestions = [
-    preferredCity ? `Housing in ${preferredCity}` : 'Browse housing',
-    preferredCity ? `Working-student jobs in ${preferredCity}` : 'Working-student jobs',
-    preferredCity ? `Study groups in ${preferredCity}` : 'Study groups',
+    preferredCity ? t('bot.suggestHousingIn', { city: preferredCity }) : t('bot.suggestHousing'),
+    preferredCity ? t('bot.suggestJobsIn', { city: preferredCity }) : t('bot.suggestJobs'),
+    preferredCity ? t('bot.suggestGroupsIn', { city: preferredCity }) : t('bot.suggestGroups'),
   ];
-  return <Modal visible={open} animationType={desktop ? 'fade' : 'slide'} transparent={desktop} onRequestClose={onClose}>
+  const category = (domain: BotDomain) => t(`category.${resultCategories[domain]}` as MessageKey);
+  return <Modal visible={open} animationType={modalAnimation(desktop ? 'fade' : 'slide')} transparent={desktop} onRequestClose={onClose}>
     <View style={[styles.modalHost, desktop && styles.desktopModalHost]}>
       {desktop ? <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Dismiss assistant backdrop"
+        accessibilityLabel={t('bot.dismiss')}
         onPress={onClose}
         style={styles.desktopBackdropButton}
       /> : null}
@@ -167,41 +203,39 @@ export default function StuoraBotOverlay({ open, preferredCity = '', onClose, on
       <KeyboardAvoidingView style={styles.keyboard} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View style={styles.header}>
         <Image source={require('../../assets/stuora-bot.webp')} style={styles.avatar}
-          accessibilityLabel="GISMATE Bot smiling robot mascot" />
+          accessibilityLabel={t('bot.mascot')} />
         <View style={styles.headerCopy}>
           <Text style={styles.title}>GISMATE Bot</Text>
-          <Text style={styles.eyebrow}>Search beta · Read-only</Text>
+          <Text style={styles.eyebrow}>{t('bot.eyebrow')}</Text>
         </View>
-        <Action title="Close GISMATE Bot" label="Close" subtle onPress={onClose} />
+        <Action title={t('bot.close')} label={t('bot.closeShort')} subtle onPress={onClose} />
       </View>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.body} style={styles.scroll}>
-        <Text style={styles.welcome}>{botWelcome()}</Text>
+        <Text style={styles.welcome}>{t('bot.welcome')}</Text>
         {!replies.length ? <View style={styles.suggestionBox}>
-          <Text style={styles.sectionTitle}>Try a search</Text>
-          {suggestions.map(t => <Action key={t} title={t} subtle disabled={busy} onPress={() => void submit(t)} />)}
+          <Text style={styles.sectionTitle}>{t('bot.try')}</Text>
+          {suggestions.map(s => <Action key={s} title={s} subtle disabled={busy} onPress={() => void submit(s)} />)}
         </View> : null}
         {replies.map((reply, index) => <View key={index} style={styles.exchange}>
           <Text style={styles.question}>{reply.prompt}</Text>
-          <Text style={styles.answer}>{reply.answer}</Text>
-          <Text style={styles.source}>Answered by: {reply.sourceLabel}</Text>
-          {reply.results.map(r => <Pressable key={r.id} accessibilityRole="button" accessibilityLabel={`Open ${resultCategories[r.domain]}: ${r.title}`}
+          <Text style={styles.answer}>{renderCopy(reply.answer, t)}</Text>
+          <Text style={styles.source}>{t('bot.answeredBy', { source: renderCopy(reply.source, t) })}</Text>
+          {reply.results.map(r => <Pressable key={r.id} accessibilityRole="button" accessibilityLabel={t('bot.openResult', { category: category(r.domain), title: r.title })}
             onPress={() => navigate(r.domain)} style={({ pressed }) => [styles.result, pressed && styles.pressed]}>
             <Text style={styles.resultTitle}>{r.title}</Text>
-            <Text style={styles.resultDescription}>{r.description}</Text>
+            <Text style={styles.resultDescription}>{describe(r.description)}</Text>
           </Pressable>)}
-          {reply.domain ? <Action title={'Explore ' + resultCategories[reply.domain]} onPress={() => navigate(reply.domain!)} /> : null}
+          {reply.domain ? <Action title={t('bot.explore', { category: category(reply.domain) })} onPress={() => navigate(reply.domain!)} /> : null}
         </View>)}
-        {failure ? <Text style={styles.error} accessibilityRole="alert">{failure}</Text> : null}
-        {busy ? <ActivityIndicator accessibilityLabel="Searching GISMATE" /> : null}
-        <Text style={styles.disclaimer}>{useAssistant
-          ? 'GISMATE Bot searches real GISMATE data. Your question (never your name, email or messages) is sent to an AI service only to understand what you are looking for; results always come from GISMATE. It never publishes, applies or makes purchases.'
-          : 'GISMATE Bot currently searches real public data. It does not use generative AI, cannot see private messages, and never publishes, applies or makes purchases.'}</Text>
+        {failure ? <Text style={styles.error} accessibilityRole="alert">{renderCopy(failure, t)}</Text> : null}
+        {busy ? <ActivityIndicator accessibilityLabel={t('bot.searching')} /> : null}
+        <Text style={styles.disclaimer}>{t(useAssistant ? 'bot.disclaimerAi' : 'bot.disclaimer')}</Text>
       </ScrollView>
       <View style={styles.composer}>
-        <TextInput accessibilityLabel="Ask GISMATE Bot" value={input} onChangeText={value => { setInput(value); if (failure) setFailure(''); }}
-          placeholder="Ask about housing, jobs or groups…" placeholderTextColor="#646B80"
+        <TextInput accessibilityLabel={t('bot.ask')} value={input} onChangeText={value => { setInput(value); if (failure) setFailure(null); }}
+          placeholder={t('bot.placeholder')} placeholderTextColor="#646B80"
           maxLength={200} style={styles.input} multiline />
-        <Action title="Ask GISMATE Bot" label="Ask" onPress={() => void submit()} disabled={busy || !input.trim()} />
+        <Action title={t('bot.ask')} label={t('bot.askShort')} onPress={() => void submit()} disabled={busy || !input.trim()} />
       </View>
       </KeyboardAvoidingView>
       </SafeAreaView>

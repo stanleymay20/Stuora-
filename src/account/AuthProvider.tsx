@@ -1,3 +1,4 @@
+import type { MessageKey } from '../i18n/messages';
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { AppState, Linking, Platform } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
@@ -15,7 +16,8 @@ type AuthState = {
   profileLoading: boolean;
   recoveryMode: boolean;
   recoveryComplete: boolean;
-  error: string;
+  /** Message key of the current session/profile problem, '' when none (translate with t()). */
+  error: MessageKey | '';
   /** A one-time explanation of an email link that could not sign the student in. */
   linkNotice: string;
   dismissLinkNotice: () => void;
@@ -44,7 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profileLoading, setProfileLoading] = useState(false);
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [recoveryComplete, setRecoveryComplete] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<MessageKey | ''>('');
   const [revision, setRevision] = useState(0);
   const [linkNotice, setLinkNotice] = useState('');
 
@@ -74,11 +76,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (!active || authEvent) return;
       updateSession(data.session);
-      setError(issue ? 'Could not restore your session. Please sign in again.' : '');
+      setError(issue ? 'session.restoreFailed' : '');
       setInitializing(false);
     }).catch(() => {
       if (!active) return;
-      setError('Could not restore your session. Check your connection.');
+      setError('session.restoreOffline');
       setInitializing(false);
     });
 
@@ -90,7 +92,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Only GISMATE callback-shaped links get a visible retry message.
           // Unrelated app links must never become authentication attempts.
           if (/^stuora:\/\/auth-callback(?:[/?#]|$)/i.test(raw))
-            setError('This GISMATE sign-in link is invalid or expired. Request a new one.');
+            setError('session.linkInvalid');
           return;
         }
         // PKCE: the code is only usable with the verifier stored on this device.
@@ -98,12 +100,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const { error: issue } = await supabase.auth.exchangeCodeForSession(callback.code);
         if (!active) return;
         if (issue) {
-          setError('Open this link on the device where you requested it, or request a new one.');
+          setError('session.linkOtherDevice');
           return;
         }
         setError('');
       } catch {
-        if (active) setError('This sign-in link could not be read. Request a new one.');
+        if (active) setError('session.linkUnreadable');
       }
     }
 
@@ -137,7 +139,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setProfileLoading(true);
     const timeout = setTimeout(() => {
       setLoadedUser(userId);
-      setError('Could not load your profile. Check your connection and retry.');
+      setError('session.profileOffline');
       setProfileLoading(false);
       ac.abort();
     }, 15000);
@@ -146,12 +148,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (ac.signal.aborted) return;
         setLoadedUser(userId);
         setProfile(data);
-        setError(issue ? 'Could not load your profile. Please retry.' : '');
+        setError(issue ? 'session.profileFailed' : '');
         setProfileLoading(false);
       }).catch(() => {
         if (ac.signal.aborted) return;
         setLoadedUser(userId);
-        setError('Could not load your profile. Check your connection and retry.');
+        setError('session.profileOffline');
         setProfileLoading(false);
       }).finally(() => { clearTimeout(timeout); });
     // A result from an old account may never populate a new account's profile.
