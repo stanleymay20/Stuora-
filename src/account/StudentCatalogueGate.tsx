@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { CatalogueAccess } from './studentAccess';
+import { useLanguage } from '../i18n/LanguageProvider';
 
 // Shown instead of member-posted listings, photos and groups when the viewer
 // is signed out or has not confirmed their email yet. Sign-in, recovery,
@@ -8,15 +9,14 @@ import type { CatalogueAccess } from './studentAccess';
 export default function StudentCatalogueGate({ access, onAccount }: {
   access: Exclude<CatalogueAccess, 'member'>; onAccount: () => void;
 }) {
+  const { t } = useLanguage();
   const signedOut = access === 'signed-out';
   return <View accessibilityRole="summary" testID="student-catalogue-gate" style={s.panel}>
-    <Text style={s.title}>{signedOut ? 'For GISMATE members' : 'Confirm your email address'}</Text>
-    <Text style={s.body}>{signedOut
-      ? 'Listings, profiles, photos and groups are visible only to signed-in members. Sign in, or create a free account with any email address.'
-      : 'Open the confirmation link we emailed you, then come back. You can still export your data or delete your account from Profile.'}</Text>
-    <Pressable accessibilityRole="button" accessibilityLabel={signedOut ? 'Sign in to browse' : 'Open Profile'}
+    <Text style={s.title}>{t(signedOut ? 'gate.membersTitle' : 'gate.confirmTitle')}</Text>
+    <Text style={s.body}>{t(signedOut ? 'gate.membersBody' : 'gate.confirmBody')}</Text>
+    <Pressable accessibilityRole="button" accessibilityLabel={t(signedOut ? 'gate.signIn' : 'gate.profile')}
       onPress={onAccount} style={({ pressed }) => [s.button, pressed && s.pressed]}>
-      <Text style={s.buttonText}>{signedOut ? 'Sign in to browse' : 'Open Profile'}</Text>
+      <Text style={s.buttonText}>{t(signedOut ? 'gate.signIn' : 'gate.profile')}</Text>
     </Pressable>
   </View>;
 }

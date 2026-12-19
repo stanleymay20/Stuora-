@@ -12,7 +12,7 @@ import { pickPrepareAndUpload } from './listingPhotoUpload';
 import { features } from '../backend/features';
 import { AudienceChoice, StudentOnlyBadge, type Audience } from '../account/AudienceChoice';
 import { useStudentVerification } from '../account/verification';
-import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
 import { isPartialPrice, parsePriceCents, priceInputText } from './price';
 import type { MessageKey } from '../i18n/messages';
 
@@ -292,7 +292,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
       replaceItem(updated);
       setNotice('listing.photoAdded');
     } catch (err) {
-      // The photo pipeline's messages are still English (photos are switched off; see the status doc).
+      // The photo pipeline's fixed messages are translated at render (translateKnown).
       setActionError(err instanceof Error ? { text: err.message } : 'listing.photoFailed');
     } finally { setBusy(false); }
   }
@@ -357,7 +357,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
   }, [selected, editing, busy]);
   return <View style={s.workspace}>
     {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{t(notice)}</Text> : null}
-    {actionError ? <Text accessibilityRole="alert" style={s.error}>{typeof actionError === 'object' ? actionError.text : t(actionError)}</Text> : null}
+    {actionError ? <Text accessibilityRole="alert" style={s.error}>{typeof actionError === 'object' ? translateKnown(language, actionError.text) : t(actionError)}</Text> : null}
 
     {form ? initializing || profileLoading ? <ActivityIndicator accessibilityLabel={t('listing.loadingAccount')} /> : !session || !profile || profileError ? <View style={s.card}><Text style={s.text}>{t('listing.signInToPublish')}</Text><Button title={t('listing.openAccount')} onPress={onAccount} /></View> : <View style={s.card}>
       <Text style={s.title}>{t(editing ? 'listing.edit' : kind === 'housing' ? 'listing.publishHousing' : 'listing.publishMarketplace')}</Text>

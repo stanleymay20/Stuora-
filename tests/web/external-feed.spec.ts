@@ -78,7 +78,8 @@ test('external jobs: vacancies are attributed, link out, flag partial outages an
   expect(box!.width).toBeGreaterThanOrEqual(116);
   expect(box!.height).toBeGreaterThanOrEqual(23);
   await expect(page.getByText('Quelle: Bundesagentur für Arbeit (unavailable)')).toBeVisible();
-  await expect(page.getByText('Some external sources are unavailable.', { exact: false })).toBeVisible();
+  // The app is in German here (switched above); ExternalFeed copy is translated.
+  await expect(page.getByText('Einige externe Quellen sind nicht verfügbar.', { exact: false })).toBeVisible();
   expect(bodies.at(-1)).toMatchObject({ action: 'feed', kind: 'jobs', city: 'Berlin' });
   // The original vacancy opens at the provider (no real network: the provider page is stubbed).
   await page.context().route('https://www.adzuna.de/**', route => route.fulfill({ body: 'provider page' }));
@@ -182,5 +183,5 @@ test('event search and city filters are visible and real external results remain
   // Community copy is translated, and the app is in German here.
   await expect(page.getByText('Keine Veranstaltungen von Studierenden gefunden.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Stadtfilter entfernen', exact: true }).click();
-  await expect(page.getByText('Choose a city using the filter above to see external events.')).toBeVisible();
+  await expect(page.getByText('Wähle oben im Filter eine Stadt, um externe Veranstaltungen zu sehen.')).toBeVisible();
 });
