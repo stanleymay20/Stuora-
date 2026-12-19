@@ -1,11 +1,12 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// Device-local data the app keeps per account: the arrival plan, funding notes and
-// saved provider results. Account deletion (GDPR Art. 17) must remove these too, or
+// Device-local data the app keeps per account: the chosen city, the arrival plan, funding
+// notes and saved provider results. Account deletion (GDPR Art. 17) must remove these too, or
 // the device keeps data keyed to an account that no longer exists. Only this
 // account's keys are touched; other accounts on a shared device keep theirs.
 export function isLocalAccountKey(key: string, userId: string): boolean {
-  return key === 'arrival-guide:v1:' + userId
+  return key === 'stuora.selected-city.' + userId
+    || key === 'arrival-guide:v1:' + userId
     || key.startsWith('funding:' + userId + ':')
     || key.startsWith('gismate:provider-saved:' + userId + ':');
 }

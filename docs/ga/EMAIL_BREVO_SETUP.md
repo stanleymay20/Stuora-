@@ -45,3 +45,15 @@ Choose Brevo's **manual** setup so nothing else is replaced. Move DMARC to `p=qu
 | 9 | Over the daily limit | Users see a clear error; nothing is charged |
 
 **Limits:** Brevo Free allows 300 a day and adds its own mark. The personal domain is visible to recipients.
+
+## Order on the day (added 19 December)
+
+1. Brevo account, domain, records checked and approved, DNS, verification.
+2. **Before** switching sign-in email over: send one test message through the new SMTP login to the three inboxes. If headers fail, stop here; nothing depends on it yet.
+3. Enter SMTP in Supabase staging, then install templates: `node scripts/stuora-auth-branding.mjs --plan` first. The plan of 19 December lists 12 fields and checksum `99b3c08b…d066386`; a different checksum means the templates changed.
+4. Tests 1 to 9 with synthetic or own addresses. Record message headers without addresses.
+5. Only then allow more than the test accounts.
+
+**Back out:** clear the SMTP settings in Supabase staging; the built-in sender returns, with its very low limit. DNS records can stay.
+
+**If the Brevo key leaks:** delete it in Brevo first, then create a new one and enter it in both places (Supabase Auth and the Edge Function secrets).

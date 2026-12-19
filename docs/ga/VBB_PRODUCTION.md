@@ -1,6 +1,6 @@
 # VBB production access (2026-12-19)
 
-**Status:** test access only. Not applied for. Form: https://unternehmen.vbb.de/digitale-services/api/zugang-produktivsystem/
+**Status:** test access only. Not applied for. **Text to paste: [VBB_APPLICATION_DE](VBB_APPLICATION_DE.md).** Cache secret: `VBB_CACHE_SECRET.md` (#105). Form: https://unternehmen.vbb.de/digitale-services/api/zugang-produktivsystem/
 
 VBB confirmed by email on 15 December: use the form, which also accepts the rules; name VBB as data source in a suitable place, with no fixed wording; **free of charge for this project**. The page says to apply once the application runs stably. Recommended: submit after #96 is on staging and the journey tests pass there.
 
