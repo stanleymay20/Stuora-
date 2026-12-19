@@ -51,7 +51,7 @@ export default function StudentSavingsOverlay({ open, onOpenChange }: { open: bo
     void load(); return () => { clearTimeout(timeout); ac.abort(); };
   }, [open, pages, revision, filter]);
   return <>
-    <Modal visible={open} animationType={modalAnimation('slide')} onRequestClose={() => onOpenChange(false)}><SafeAreaView style={styles.safeArea}>
+    <Modal aria-label={t(funding ? 'save.funding' : 'save.title')} visible={open} animationType={modalAnimation('slide')} onRequestClose={() => onOpenChange(false)}><SafeAreaView style={styles.safeArea}>
       <View style={styles.header}><View><Text style={styles.eyebrow}>{t('save.eyebrow')}</Text><Text style={styles.title}>{t(funding ? 'save.funding' : 'save.title')}</Text></View><Pressable accessibilityRole="button" accessibilityLabel={t('save.close')} onPress={() => onOpenChange(false)} style={styles.closeButton}><Text style={styles.closeText}>{t('save.closeShort')}</Text></Pressable></View>
       <ScrollView contentContainerStyle={styles.page}>
         {funding && canBrowse && session ? <>
