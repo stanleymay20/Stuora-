@@ -67,7 +67,7 @@ Deno.serve(async req => {
     const { data: { user }, error } = await users.auth.getUser(token);
     if (error || !user) throw new HttpError(401, "AUTH", "Invalid user session");
     const { error: accessError } = await users.rpc("require_external_student");
-    if (accessError?.code === "42501") throw new HttpError(403, "STUDENT_REQUIRED", "A confirmed GISMA student account is required");
+    if (accessError?.code === "42501") throw new HttpError(403, "STUDENT_REQUIRED", "A confirmed GISMATE account is required");
     if (accessError) throw new HttpError(503, "UNAVAILABLE", "Student access could not be checked");
     const body = await readJson(req, 1024);
     const deps: ExternalDeps = {
@@ -76,7 +76,9 @@ Deno.serve(async req => {
         return e ? null : data;
       },
       async cachePut(provider, key, payload, ttl) {
-        await admin.rpc("external_cache_put", { p_provider: provider, p_key: key, p_payload: payload, p_ttl_seconds: ttl });
+        const { error: e } = await admin.rpc("external_cache_put", { p_provider: provider, p_key: key, p_payload: payload, p_ttl_seconds: ttl });
+        // The answer is still served, but a cache that never works must be visible in the logs.
+        if (e) console.warn(JSON.stringify({ event: "cache_write_failed", provider, code: e.code ?? "unknown" }));
       },
       consumeQuota: () => rpcBoolean("consume_external_data_request", { p_student: user.id }),
       acquireNominatimSlot: () => rpcBoolean("acquire_nominatim_slot"),

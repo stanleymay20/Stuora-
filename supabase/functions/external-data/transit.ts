@@ -40,7 +40,10 @@ export interface TransitProvider {
 }
 
 /** Our own failure strings only ("vbb 401", "vbb auth", "vbb format"): never a URL or provider text. */
-export class TransitFailure extends Error { constructor(reason: string) { super(`vbb ${reason}`); this.name = "TransitFailure"; } }
+export class TransitFailure extends Error {
+  /** retryAfter: seconds VBB asked us to wait, when it said so. */
+  constructor(reason: string, readonly retryAfter?: number) { super(`vbb ${reason}`); this.name = "TransitFailure"; }
+}
 
 const asArray = <T>(v: T | T[] | undefined | null): T[] => v == null ? [] : Array.isArray(v) ? v : [v];
 type Raw = Record<string, unknown>;
@@ -150,6 +153,11 @@ export function vbbProvider(env: Env, timeoutMs = 6000): TransitProvider | null 
     try { body = await res.json(); } catch { /* handled below */ }
     const code = hafasError(body);
     if (code === "SVC_NO_RESULT" || code === "SVC_LOC" || code === "SVC_LOC_EQUAL" || code === "H890" || code === "H9220") return { __empty: code };
+    // "Too many requests" can arrive as HTTP 429 or as a HAFAS code with another status.
+    if (res.status === 429 || code === "API_QUOTA" || code === "API_TOO_MANY_REQUESTS") {
+      const wait = Number(res.headers.get("retry-after"));
+      throw new TransitFailure("rate limit", Number.isInteger(wait) && wait > 0 ? wait : undefined);
+    }
     if (code?.startsWith("API_AUTH") || res.status === 401 || res.status === 403) throw new TransitFailure("auth");
     if (!res.ok || code) throw new TransitFailure(String(res.status === 200 ? "error" : res.status));
     if (body === null) throw new TransitFailure("format");
@@ -192,7 +200,40 @@ function cleanPlaceText(value: unknown, field: string): string {
   return v;
 }
 
-/** Plan a journey: both places resolved (cached for a week), trips cached for one minute. */
+/**
+ * How long to leave VBB alone after a failure, shared by every Edge instance.
+ *   refused key   1 hour: asking again cannot help, and VBB may switch off an ID that overloads it
+ *   rate limit    what VBB asked for (1 minute to 1 hour), otherwise 10 minutes
+ *   timeout, 5xx  1 minute, but only after three in a row: one slow answer must not stop every student
+ *   anything else no pause (an unreadable answer concerns one search)
+ */
+const TRANSIENT_LIMIT = 3;
+const transientFailures = new WeakMap<TransitProvider, number>();
+export function pauseSeconds(provider: TransitProvider, err: unknown): number {
+  if (!(err instanceof TransitFailure)) return 0;
+  if (err.message === "vbb auth") return 3600;
+  if (err.message === "vbb rate limit") return Math.min(3600, Math.max(60, err.retryAfter ?? 600));
+  if (err.message !== "vbb timeout" && !/^vbb 5\d\d$/.test(err.message)) return 0;
+  const failures = (transientFailures.get(provider) ?? 0) + 1;
+  transientFailures.set(provider, failures % TRANSIENT_LIMIT);
+  return failures < TRANSIENT_LIMIT ? 0 : 60;
+}
+const unavailable = () => new HttpError(503, "TRANSIT_UNAVAILABLE", "VBB journey planning is unavailable right now. Use the VBB planner link instead.");
+
+/**
+ * Cache keys are derived from what a student typed, which can be a home address. They are
+ * hashed so that the cache table never holds the typed text. (A hash of a short text can be
+ * guessed by someone who already has the table; it only keeps addresses out of plain view.)
+ */
+async function cacheKey(environment: string, ...parts: string[]): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts.map(p => p.toLowerCase()).join("\n")));
+  return `${environment}|${[...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Identical searches already on their way to VBB from this instance: later ones wait for the same answer. */
+const inFlight = new Map<string, Promise<JourneyReply>>();
+
+/** Plan a journey: matched stops cached for a week (typed addresses are not), trips for one minute. */
 export async function planJourney(deps: JourneyDeps, rawFrom: unknown, rawTo: unknown): Promise<JourneyReply> {
   if (!deps.transit) throw new HttpError(503, "FEATURE_DISABLED", "Journey planning is not enabled");
   const fromText = cleanPlaceText(rawFrom, "starting point"), toText = cleanPlaceText(rawTo, "destination");
@@ -200,29 +241,43 @@ export async function planJourney(deps: JourneyDeps, rawFrom: unknown, rawTo: un
   const base = { environment: t.environment, timeZone: TIME_ZONE, attribution: VBB_ATTRIBUTION } as const;
   const now = deps.now?.() ?? new Date();
   const minute = Math.floor(now.getTime() / 60_000);
-  const tripKey = `${t.environment}|${fromText.toLowerCase()}|${toText.toLowerCase()}|${minute}`;
+  const tripKey = await cacheKey(t.environment, fromText, toText, String(minute));
   const cached = await deps.cacheGet("vbb-trip", tripKey);
   if (cached && typeof cached === "object") return cached as JourneyReply;
+  if (await deps.cacheGet("vbb-pause", t.environment)) throw unavailable();
   if (!(await deps.consumeQuota())) throw new HttpError(429, "RATE_LIMIT", "Too many lookups. Try again later.");
+  const running = inFlight.get(tripKey);
+  if (running) return await running;
+  const search = askVbb(deps, t, base, fromText, toText, tripKey, now);
+  inFlight.set(tripKey, search);
+  try { return await search; } finally { inFlight.delete(tripKey); }
+}
+
+async function askVbb(deps: JourneyDeps, t: NonNullable<JourneyDeps["transit"]>, base: Pick<JourneyReply, "environment" | "timeZone" | "attribution">,
+  fromText: string, toText: string, tripKey: string, now: Date): Promise<JourneyReply> {
   try {
     const place = async (text: string) => {
-      const key = `${t.environment}|${text.toLowerCase()}`;
+      const key = await cacheKey(t.environment, text);
       const hit = await deps.cacheGet("vbb-place", key);
       if (hit && typeof hit === "object") return hit as TransitPlace;
       const found = await t.findPlace(text, deps.fetcher);
-      if (found) await deps.cachePut("vbb-place", key, found, 7 * 86400);
+      if (found?.kind === "stop") await deps.cachePut("vbb-place", key, found, 7 * 86400);
       return found;
     };
     const [from, to] = await Promise.all([place(fromText), place(toText)]);
     if (!from || !to) return { ...base, status: "unknown_place", from, to, trips: [] };
     const trips = await t.planTrips(from, to, deps.fetcher, now);
+    transientFailures.delete(t);
     const reply: JourneyReply = { ...base, status: trips.length ? "ok" : "no_connection", from, to, trips };
-    await deps.cachePut("vbb-trip", tripKey, reply, 60);
+    // An answer that names an address is never stored: expired rows are only removed by later writes.
+    if (from.kind === "stop" && to.kind === "stop") await deps.cachePut("vbb-trip", tripKey, reply, 60);
     return reply;
   } catch (err) {
     const reason = err instanceof TransitFailure ? err.message : err instanceof Error ? err.name : "unknown";
     console.warn(JSON.stringify({ event: "provider_failed", provider: "vbb", reason }));
     if (err instanceof HttpError) throw err;
-    throw new HttpError(503, "TRANSIT_UNAVAILABLE", "VBB journey planning is unavailable right now. Use the VBB planner link instead.");
+    const pause = pauseSeconds(t, err);
+    if (pause) await deps.cachePut("vbb-pause", t.environment, { reason }, pause);
+    throw unavailable();
   }
 }

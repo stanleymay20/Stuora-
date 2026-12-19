@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // Run with: node --experimental-strip-types --test tests/i18n-catalogue.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -24,4 +25,15 @@ test('Stanley\'s required German names are used', () => {
   assert.deepEqual([de['section.uni'], de['section.life'], de['section.business']], ['Uni', 'Leben', 'Karriere & Business']);
   assert.deepEqual(['Housing', 'Jobs', 'Events', 'Marketplace', 'Groups', 'Trips'].map(c => de[`category.${c}`]),
     ['Wohnen', 'Stellenangebote', 'Veranstaltungen', 'Marktplatz', 'Gruppen', 'Ausflüge']);
+});
+
+test('Edge Functions do not ask open members for a GISMA account, and their access sentence is translated', () => {
+  const root = new URL('../', import.meta.url);
+  const catalogue = readFileSync(new URL('src/i18n/messages.ts', root), 'utf8');
+  for (const name of ['stuora-assistant', 'external-data']) {
+    const source = readFileSync(new URL(`supabase/functions/${name}/index.ts`, root), 'utf8');
+    assert.doesNotMatch(source, /GISMA (student|account)/, `${name}: access follows GISMATE membership`);
+    const sentence = source.match(/"STUDENT_REQUIRED", "([^"]+)"/)?.[1];
+    assert.ok(sentence && catalogue.includes(`'${sentence}'`), `${name}: sentence is in the catalogue`);
+  }
 });
