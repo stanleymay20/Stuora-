@@ -9,7 +9,7 @@
 | Layer | State | Evidence |
 |---|---|---|
 | VBB adapter | **Already supports a time:** `planTrips(from, to, fetcher, when?)` sends `date` and `time` in Berlin wall-clock time to the HAFAS `trip` service | `supabase/functions/external-data/transit.ts` (`planTrips`) |
-| Journey orchestration | Always passes `now`; the trip cache key is `environment|from|to|<current minute>` (60 s TTL) | `transit.ts` (`planJourney` → `t.planTrips(…, now)`) |
+| Journey orchestration | Always passes `now`; the trip cache key is an HMAC over environment, both station numbers and the current minute (60 s TTL); typed text is never stored | `transit.ts` (`planJourney` → `t.planTrips(…, now)`) |
 | Request contract | `{ action: "journey", from, to }`, with no time field | `external-data/index.ts`, `src/backend/externalData.ts` (`planJourney`) |
 | UI (PR #67) | Planner inside event details says "next departures, not the event date" | `src/community/ProviderDetails.tsx` |
 
