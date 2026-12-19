@@ -1,6 +1,6 @@
 # Can a client list suspended or unconfirmed accounts? (#97, review points 1 and 2)
 
-Status 19 December 2026: **not yet proven against the live API.** Database side checked read-only on staging; the HTTP check is ready to run.
+Status 19 December 2026: **not yet proven against the live API.** The database side was checked read-only on staging today; the HTTP check is ready to run.
 
 | Fact on staging | Result | What it proves |
 |---|---|---|
@@ -14,8 +14,27 @@ Status 19 December 2026: **not yet proven against the live API.** Database side 
 
 The last point decides it. After #97, `private.suspended_user_ids()` would list accounts to any signed-in member if someone added `private` to the served schemas. The setting is therefore a security control: check it before the migration, after it, and after any change to the API settings.
 
-**Check:** `scripts/acceptance/exposed-schema-probe.mjs` asks the real API, signed out and with a synthetic account, for five closed schemas, five hidden functions, public wrappers of the same names, and GraphQL. Only the API's own refusal (`PGRST106`) counts. No answer is reported as incomplete, never as a pass.
+## The gate (accepted by the reviewer, 19 December)
 
-**By eye:** Supabase dashboard, project `stuora-staging`, API settings, "Exposed schemas". It must not contain `private`.
+Do not apply `20261219060000_fast_visibility_rules` before all three are recorded:
 
-**Gate:** do not apply `20261219060000_fast_visibility_rules` before this check passes.
+1. **Live probe `PASS`:** `scripts/acceptance/exposed-schema-probe.mjs`, with an approved synthetic member.
+2. **Database evidence** from `scripts/acceptance/exposed-schema-db.sql`, at most 24 hours old; the probe reads it.
+3. **By eye:** Supabase dashboard, `stuora-staging`, API settings: "Exposed schemas" does not contain `private`.
+
+Repeat 1 and 2 after the migration and after any change to the API settings.
+
+| What the probe needs | How it is proven |
+|---|---|
+| It really is the approved member | token claims, the sign-in service and the database must all name the id from the QA manifest; the address must be a synthetic one; it must not be a moderator or administrator |
+| Closed schemas | the API's own `PGRST106` refusal, and its own list of served schemas |
+| Restricted functions | all 16 member-executable functions in `private`, each with its real arguments; the same names must not exist in `public` |
+| GraphQL | data of any kind fails. Only Supabase's exact "not enabled" answer counts, together with the missing extension and placeholder function in the database. Other errors, or introspection being off, are inconclusive |
+
+## Can a served function be used instead?
+
+`tests/account-enumeration.test.mjs` (real migrations, local database) reads all served functions from the catalogue. It calls each one that takes an id for a normal, a suspended, an unconfirmed and a missing account.
+
+- **No function gives a restricted account an answer of its own**, and none returns a restricted account's id.
+- Eight cases show that something *exists* to a member who already has its id, for example when reporting it. They do not show its state, and random ids cannot be guessed.
+- **F-01, informational:** if an account ever lost its email confirmation, its active listings would be hidden, yet still accept a first message. Someone holding the listing id could notice. Suspension is not affected: it closes the listings. No way to lose a confirmation is known. Suggested fix, with the next database change: add `private.is_eligible_listing_owner(l.owner_id)` to the lookup in `start_listing_conversation_impl`. **No migration was added**; the five approved ones stay as they are.
