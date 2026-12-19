@@ -229,6 +229,18 @@ export function pauseSeconds(provider: TransitProvider, err: unknown): number {
 const unavailable = () => new HttpError(503, "TRANSIT_UNAVAILABLE", "VBB journey planning is unavailable right now. Use the VBB planner link instead.");
 
 /**
+ * The cache key secret: VBB_CACHE_HMAC_SECRET, used for nothing else. At least 32 characters, and
+ * never a credential that already exists, so that neither can leak or be rotated through the other.
+ * Missing or refused means no caching: searches still work, they just ask VBB every time.
+ */
+export function vbbCacheSecret(env: Record<string, string | undefined>): { secret?: string; cache: "on" | "off" | "refused" } {
+  const secret = env.VBB_CACHE_HMAC_SECRET?.trim();
+  if (!secret) return { cache: "off" };
+  const reused = Object.entries(env).some(([name, value]) => name !== "VBB_CACHE_HMAC_SECRET" && value?.trim() === secret);
+  return secret.length < 32 || new Set(secret).size < 10 || reused ? { cache: "refused" } : { secret, cache: "on" };
+}
+
+/**
  * Cache keys. What a student typed can be a home address, and an ordinary hash of it could be
  * reversed by hashing every address in Berlin. So keys are HMACs under a server-only secret that
  * is not in the database: whoever reads the table can neither read nor test an address.
