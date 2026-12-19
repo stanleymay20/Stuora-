@@ -171,3 +171,32 @@ test('account data controls are available and deletion needs explicit confirmati
   await expect(page.getByText('Type DELETE MY ACCOUNT to confirm.')).toBeVisible();
   expect(api.writes()).toBe(1);
 });
+
+test('account deletion also removes this account\'s device-local data, and only this account\'s', async ({ page }) => {
+  await backend(page);
+  let deleted = 0;
+  await page.route('**/functions/v1/delete-account', route => { deleted++; return route.fulfill({ json: { ok: true } }); });
+  await account(page);
+  await signin(page);
+  await page.getByLabel('Display name').fill('Alice Student');
+  await page.getByLabel('City', { exact: true }).fill('Aachen');
+  await page.getByRole('button', { name: 'Create profile', exact: true }).click();
+  await expect(page.getByText('Your profile has been saved.')).toBeVisible();
+  const me = '00000000-0000-0000-0000-000000000001', other = '00000000-0000-0000-0000-000000000002';
+  await page.evaluate(([me, other]) => {
+    for (const id of [me, other]) {
+      localStorage.setItem('arrival-guide:v1:' + id, '{}');
+      localStorage.setItem('funding:' + id + ':award', '1');
+      localStorage.setItem('gismate:provider-saved:' + id + ':events', '["ticketmaster:x"]');
+    }
+    localStorage.setItem('unrelated-setting', 'kept');
+  }, [me, other]);
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  await page.getByLabel('Password to confirm deletion').fill('correct horse battery');
+  await page.getByLabel('Confirmation phrase').fill('DELETE MY ACCOUNT');
+  await page.getByRole('button', { name: 'Permanently delete' }).click();
+  await expect.poll(() => deleted).toBe(1);
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).filter(k => /arrival-guide|funding:|provider-saved/.test(k)).sort()))
+    .toEqual(['arrival-guide:v1:' + other, 'funding:' + other + ':award', 'gismate:provider-saved:' + other + ':events']);
+  expect(await page.evaluate(() => localStorage.getItem('unrelated-setting'))).toBe('kept');
+});
