@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { HttpError } from "../_shared/http.ts";
 import {
-  berlinIso, type JourneyDeps, parsePlace, parseTrips, planJourney, VBB_PRODUCTION_BASE, VBB_TEST_BASE, vbbProvider,
+  berlinIso, type JourneyDeps, parsePlace, parseTrips, planJourney, VBB_PRODUCTION_BASE, VBB_TEST_BASE, vbbCacheSecret, vbbProvider,
 } from "./transit.ts";
 
 const KEY = "test-access-id-0000";
@@ -273,4 +273,27 @@ Deno.test("different spellings of the same stations share one answer; after a pa
   await assert.rejects(planJourney(d, "Alexanderplatz", "Zoo"), e => (e as HttpError).code === "TRANSIT_UNAVAILABLE");
   cache.delete("vbb-pause|test");
   assert.equal((await planJourney(d, "Alexanderplatz", "Zoo")).status, "ok"); assert.equal(trips(), 3);
+});
+
+Deno.test("the cache secret is dedicated: missing, short, trivial or reused values switch caching off", async () => {
+  const good = "q8Zr2LwX5vTn7KcP0yHd4MbJ9sFg3AeU", service = "service-role-0123456789abcdefghijkl";
+  const env = { SUPABASE_SERVICE_ROLE_KEY: service, VBB_ACCESS_ID: KEY };
+  assert.deepEqual(vbbCacheSecret({ ...env, VBB_CACHE_HMAC_SECRET: ` ${good}\n` }), { secret: good, cache: "on" });
+  for (const value of [undefined, "", "  "]) assert.deepEqual(vbbCacheSecret({ ...env, VBB_CACHE_HMAC_SECRET: value }), { cache: "off" });
+  for (const value of [good.slice(0, 31), "a".repeat(40), service, ` ${service} `]) assert.deepEqual(vbbCacheSecret({ ...env, VBB_CACHE_HMAC_SECRET: value }), { cache: "refused" });
+  // The function wires exactly this, and never falls back to another credential.
+  const index = await Deno.readTextFile(new URL("./index.ts", import.meta.url));
+  assert.match(index, /cacheSecret: transitCache\.secret,/); assert.doesNotMatch(index, /cacheSecret: (serviceKey|anonKey)/);
+});
+
+Deno.test("rotating the secret: old answers become unreachable, searches go on; without it searches still work", async () => {
+  const calls: string[] = []; const { d, cache } = deps({ fetcher: vbb(calls, PLACES), cacheSecret: "first" });
+  const asked = () => calls.filter(c => c.endsWith("/trip")).length;
+  await planJourney(d, "Alexanderplatz", "Zoo"); await planJourney(d, "Alexanderplatz", "Zoo"); assert.equal(asked(), 1);
+  const old = new Set(cache.keys());
+  d.cacheSecret = "second"; await planJourney(d, "Alexanderplatz", "Zoo"); assert.equal(asked(), 2);
+  assert.equal([...cache.keys()].filter(k => !old.has(k)).length, 3, "new keys only, nothing overwritten");
+  d.cacheSecret = undefined; const size = cache.size;
+  for (let i = 0; i < 2; i++) assert.equal((await planJourney(d, "Alexanderplatz", "Zoo")).status, "ok");
+  assert.equal(asked(), 4); assert.equal(cache.size, size);
 });
