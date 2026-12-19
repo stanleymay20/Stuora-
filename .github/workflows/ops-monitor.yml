@@ -72,11 +72,18 @@ jobs:
         env:
           DB_URL: ${{ secrets.GISMATE_BACKUP_DB_URL }}
           RECIPIENT: ${{ secrets.GISMATE_BACKUP_AGE_RECIPIENT }}
+          REPO_PRIVATE: ${{ github.event.repository.private }}
         run: |
           set -euo pipefail
           if [ -z "${DB_URL:-}" ] || [ -z "${RECIPIENT:-}" ]; then
             echo "::notice::Backup is not configured (needs GISMATE_BACKUP_DB_URL and GISMATE_BACKUP_AGE_RECIPIENT); skipped."
             exit 0
+          fi
+          # This repository is public, and anyone signed in to GitHub can download the artifacts of a
+          # public repository. An encrypted copy of personal data still does not belong there.
+          if [ "${REPO_PRIVATE:-}" != true ]; then
+            echo "::error::Refusing to store a backup as an artifact of a public repository. Use scripts/backup/staging-backup-and-verify.sh, or a private repository."
+            exit 1
           fi
           # PostgreSQL 17 client to match the server (official PGDG apt repository), plus age.
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
