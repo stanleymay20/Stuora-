@@ -9,7 +9,8 @@
       "node"
     ]
   },
-  "exclude": ["scripts/ai", 
+  "exclude": [
+    "scripts/ai/**/*",
     "supabase/functions/**/*",
     "deploy/**/*"
   ],
