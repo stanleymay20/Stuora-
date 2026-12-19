@@ -50,7 +50,7 @@ export default function ProviderDetails({ item, source, saved, saving, onSave, c
     setMessage('');
     void Linking.openURL(href).catch(() => setMessage(de ? 'Link konnte nicht geöffnet werden.' : 'Could not open the link.'));
   }
-  return <Modal visible animationType={modalAnimation('slide')} onRequestClose={close}>
+  return <Modal aria-label={item.title} visible animationType={modalAnimation('slide')} onRequestClose={close}>
     <SafeAreaView style={s.screen}>
       <View style={s.bar}>
         <Pressable accessibilityRole="button" onPress={close} style={s.action}>
