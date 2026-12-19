@@ -1,5 +1,6 @@
 import React from 'react';
 import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { initialLanguage, translate } from '../i18n/LanguageProvider';
 
 type State = { failed: boolean };
 /** Shows a recoverable screen instead of a blank page when rendering throws. */
@@ -19,11 +20,15 @@ export default class ErrorBoundary extends React.Component<{ children: React.Rea
   };
   render() {
     if (!this.state.failed) return this.props.children;
+    // Rendered outside the language provider (it also catches the provider's failures), so it
+    // reads the remembered or device language directly.
+    const language = initialLanguage();
+    const t = (key: 'error.title' | 'error.body' | 'error.reload') => translate(language, key);
     return (
       <View style={styles.wrap} accessibilityRole="alert">
-        <Text style={styles.title}>Something went wrong</Text>
-        <Text style={styles.body}>GISMATE hit an unexpected problem. Your data is safe. Reload to continue.</Text>
-        <Pressable accessibilityRole="button" onPress={this.reload} style={styles.button}><Text style={styles.buttonText}>Reload GISMATE</Text></Pressable>
+        <Text style={styles.title}>{t('error.title')}</Text>
+        <Text style={styles.body}>{t('error.body')}</Text>
+        <Pressable accessibilityRole="button" onPress={this.reload} style={styles.button}><Text style={styles.buttonText}>{t('error.reload')}</Text></Pressable>
       </View>
     );
   }

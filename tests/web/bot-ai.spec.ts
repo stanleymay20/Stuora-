@@ -25,9 +25,31 @@ test('signed-in members reach the server assistant; only the query and city are 
   await open(page);
   await expect(page.getByRole('dialog').getByText('Student room near campus', { exact: true })).toBeVisible();
   await expect(page.getByText('Answered by: Groq')).toBeVisible();
+  // The answer is rebuilt in the app language from the intent; the server's English sentence
+  // (with the old brand) is never shown.
+  await expect(page.getByRole('dialog').getByText(/^1 match for housing in Berlin within your maximum price\./)).toBeVisible();
+  await expect(page.getByRole('dialog').getByText(/from Stuora/)).toHaveCount(0);
   expect(bodies).toHaveLength(1);
   expect(Object.keys(bodies[0] as object).sort()).toEqual(['query', 'selectedCity']);
   expect((bodies[0] as { query: string }).query).toBe('Room in Berlin under 600 euros');
+});
+
+test.describe('German', () => {
+  test.use({ storageState: { cookies: [], origins: [] }, locale: 'de-DE' });
+  test('the server assistant answer follows the app language; listing content is unchanged', async ({ page }) => {
+    await asStudent(page); await backend(page);
+    await page.route('**/functions/v1/stuora-assistant', route => route.fulfill({ json: { source: 'groq', sourceLabel: 'Groq',
+      intent: { domain: 'housing', city: 'Berlin', maxPriceCents: 60000, search: null }, results: [listing],
+      answer: 'Here are 1 real housing results in Berlin within €600.00 from Stuora.' } }));
+    await page.goto('/');
+    await page.getByRole('button', { name: /GISMATE Bot öffnen/ }).click();
+    await page.getByRole('textbox', { name: 'GISMATE Bot fragen' }).fill('Zimmer in Berlin bis 600 Euro');
+    await page.getByRole('button', { name: 'GISMATE Bot fragen' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByText(/^1 Treffer für Wohnungen in Berlin innerhalb deines Höchstpreises\./)).toBeVisible();
+    await expect(dialog.getByText('Student room near campus', { exact: true })).toBeVisible();
+    await expect(dialog.getByText(/Here are|from Stuora/)).toHaveCount(0);
+  });
 });
 
 for (const [status, code] of [[503, 'FEATURE_DISABLED'], [503, 'UNAVAILABLE'], [403, 'STUDENT_REQUIRED']] as const) {

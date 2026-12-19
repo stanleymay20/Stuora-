@@ -228,6 +228,13 @@ jobs:
       - name: Reject stale signed-photo URLs after auth-session changes
         run: node --experimental-strip-types --test tests/photo-session-cache.test.mjs
 
+      - name: German and English catalogues match (keys, placeholders, nothing untranslated)
+        run: node --experimental-strip-types --test tests/i18n-catalogue.test.mjs
+      - name: Typed prices (comma or dot, exact cents)
+        run: node --experimental-strip-types --test tests/listing-price.test.mjs
+      - name: Moderation notices render in German with user content unchanged
+        run: node --experimental-strip-types --test tests/notice-text.test.mjs
+
       - name: Install browser for account regression tests
         run: npx playwright install --with-deps chromium
 
@@ -244,7 +251,7 @@ jobs:
           EXPO_PUBLIC_STUORA_AI_ASSISTANT: enabled
         run: |
           npm run export:web
-          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts tests/web/city-lookup.spec.ts tests/web/bot-ai.spec.ts tests/web/bot.spec.ts
+          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts tests/web/city-lookup.spec.ts tests/web/bot-ai.spec.ts tests/web/bot.spec.ts tests/web/a11y-provider-details.spec.ts
 
       - name: Test trusted listing photo upload in a photo-enabled web build
         env:
@@ -287,6 +294,10 @@ jobs:
           persist-credentials: false
       - name: Deletion versus quota writes in separate sessions (R0-R10)
         run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/rate-windows-sessions.sh
+      - name: Shared external-provider limits across parallel instances (Q1-Q3)
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/external-quota-sessions.sh
+      - name: Visibility while accounts are suspended, changed and deleted (V1-V5)
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/visibility-sessions.sh
 
   edge-origin-package:
     # Origin-only Edge Function package built from the LIVE staging sources
@@ -317,4 +328,14 @@ jobs:
             done
             deno check --no-lock --config "$d/group-file-download/deno.json" "$d/group-file-download/index.ts"
             deno check --no-lock --config "$d/listing-photo-intake/listing-photo-intake/deno.json" "$d/listing-photo-intake/listing-photo-intake/index.ts"
+          done
+      - name: "#76 delete-account package: guard (live v16 baseline, only PR #76 files change)"
+        run: node --test deploy/delete-codes-20261214/package-guard.test.mjs
+      - name: "#76 delete-account package: behaviour on the packaged code"
+        run: deno test --allow-read --no-lock --node-modules-dir=none deploy/delete-codes-20261214/core.test.ts
+      - name: "#76 delete-account package: type-check baseline and patched"
+        run: |
+          set -euo pipefail
+          for kind in baseline patched; do
+            deno check --no-lock --config deploy/delete-codes-20261214/$kind/deno.json deploy/delete-codes-20261214/$kind/delete-account/index.ts
           done

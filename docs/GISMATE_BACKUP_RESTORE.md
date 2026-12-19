@@ -22,11 +22,12 @@ Supabase Free has no automatic backups. Supabase's own guidance is a logical dum
 | `platform-ddl.sql` | Replayable GISMATE triggers on auth/storage tables and all auth/storage policies |
 | `manifest.tsv` | Rows + content hash per table |
 
+- **Consistency:** an exported read-only Repeatable Read snapshot is shared by both dumps and the DDL/manifest queries. The exporter stays open until capture completes; failure aborts capture. The backup needs a session-capable database connection and sufficient time for the transaction; it does not pause ordinary writes.
 - **Encryption:** age with the owner's **public** key only (`GISMATE_BACKUP_AGE_RECIPIENT`). The private key never enters GitHub, the repository or a log.
-- **Storage:** the encrypted file is kept as a GitHub Actions artifact for 30 days, with its SHA-256 alongside. GitHub is off-site relative to Supabase and costs €0 within the free artifact allowance.
+- **Storage:** not in GitHub. The repository is public, so the workflow refuses to store a backup as an artifact there. A private, access-controlled place is an open owner decision; until then the owner runs the backup by hand and keeps the encrypted file.
 - **Retention:** the owner downloads a copy monthly to their own encrypted storage, for retention beyond 30 days.
 
-**Not included:** Storage *file contents* (listing photos, group files). These are objects in Supabase Storage, not database rows. A €0 option is a separate job that lists and downloads bucket objects with a service key and encrypts them the same way. It needs the service-role key as a GitHub secret, which is an owner decision. Until then, photo and file loss on a project failure is an accepted, documented risk.
+**Not included:** Storage *file contents* (listing photos, group files). These are objects in Supabase Storage, not database rows. A €0 option is a separate job that lists and downloads bucket objects with a service key and encrypts them the same way. It needs the service-role key as a GitHub secret, which is an owner decision. The separate procedure and what is still open: [STORAGE_OBJECT_RECOVERY](ga/STORAGE_OBJECT_RECOVERY.md).
 
 ## Verified locally: `scripts/backup/restore-drill.sh` (also a CI job)
 
@@ -47,6 +48,7 @@ Result on 2026-12-13 (`restore-drill.sh`, PostgreSQL 16):
   - one changed byte in the ciphertext is rejected;
   - the file is unreadable as a tar without decryption.
 - **Mutation:** the old `--no-privileges` dump fails the drill.
+- **Concurrent-write regression:** the drill deliberately deletes a synthetic account and updates a profile between the two dumps; only a consistent pre-mutation snapshot can restore with matching foreign keys and manifest. CI must demonstrate this before promotion.
 
 ## Restoring
 

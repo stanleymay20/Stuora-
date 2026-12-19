@@ -16,7 +16,7 @@ as_pg "$PGBIN/pg_ctl" -D "$root/data" -l "$root/log" -o "-c listen_addresses='' 
 url() { echo "postgresql:///$1?host=$sock&port=$port&user=postgres"; }
 export PGOPTIONS="-c client_min_messages=warning"
 q() { psql "$(url "$1")" -X -q -v ON_ERROR_STOP=1 "${@:2}"; }
-for db in src dst; do psql "$(url postgres)" -X -q -c "create database $db" ; q "$db" -f "$here/supabase-shim.sql"; done
+for db in src dst; do psql "$(url postgres)" -X -q -c "create database $db" ; q "$db" -f "$here/supabase-shim.sql" -f "$here/hosted-shape.sql"; done
 
 # Source: every migration in order, then synthetic data.
 for f in "$repo"/supabase/migrations/*.sql; do q src -f "$f" >/dev/null; done
@@ -25,10 +25,18 @@ begin;
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-4000-8000-00000000000a', 'drill-a@example.invalid', now()),
   ('00000000-0000-4000-8000-00000000000b', 'drill-b@example.invalid', now()),
-  ('00000000-0000-4000-8000-00000000000c', 'drill-c@example.invalid', null);
+  ('00000000-0000-4000-8000-00000000000c', 'drill-c@example.invalid', null),
+  ('00000000-0000-4000-8000-00000000000d', 'drill-d@example.invalid', now());
+update auth.users set encrypted_password = '$2a$10$drilldrilldrilldrilldrilldrilldrilldrilldrilldrilldri', aud = 'authenticated', role = 'authenticated',
+  raw_app_meta_data = '{"provider":"email"}', created_at = now() where id <> '00000000-0000-4000-8000-00000000000c';
+insert into auth.identities (provider_id, user_id, identity_data, provider, created_at)
+  select id::text, id, jsonb_build_object('sub', id, 'email', upper(email)), 'email', now() from auth.users;
+insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret) values
+  ('00000000-0000-4000-8000-0000000000f1', '00000000-0000-4000-8000-00000000000a', 'Phone', 'totp', 'verified', now(), now(), 'DRILLSECRET');
 insert into public.profiles (id, display_name, city, is_discoverable) values
   ('00000000-0000-4000-8000-00000000000a', 'Drill A', 'Potsdam', true),
-  ('00000000-0000-4000-8000-00000000000b', 'Drill B', 'Berlin', false);
+  ('00000000-0000-4000-8000-00000000000b', 'Drill B', 'Berlin', false),
+  ('00000000-0000-4000-8000-00000000000d', 'Drill D', 'Berlin', false);
 insert into public.listings (id, owner_id, kind, status, title, city, price_cents) values
   ('00000000-0000-4000-8000-0000000000a1', '00000000-0000-4000-8000-00000000000a', 'housing', 'active', 'Drill room ü ß', 'Potsdam', 50000),
   ('00000000-0000-4000-8000-0000000000a2', '00000000-0000-4000-8000-00000000000a', 'marketplace', 'draft', 'Drill draft', 'Potsdam', null);
@@ -44,10 +52,49 @@ SQL
 
 age-keygen -o "$root/identity" 2>/dev/null; recipient="$(age-keygen -y "$root/identity")"
 age-keygen -o "$root/wrong-identity" 2>/dev/null
-DB_URL="$(url src)" RECIPIENT="$recipient" "$here/gismate-backup.sh" "$root/backup.tar.age"
+# Deterministic concurrent-write regression: mutate the source after the first
+# dump finishes but before the platform dump and manifest begin. In particular,
+# deleting D must not leave the archive with D's profile but no auth.users row.
+cat > "$root/pg-dump-race" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+"$REAL_PG_DUMP" "$@"
+for arg in "$@"; do
+  if [ "$arg" = "--schema=public" ]; then
+    "$REAL_PSQL" "$RACE_DB_URL" -X -q -v ON_ERROR_STOP=1 <<'SQL'
+begin;
+delete from auth.users where id='00000000-0000-4000-8000-00000000000d';
+update public.profiles set display_name='Drill B updated during backup'
+  where id='00000000-0000-4000-8000-00000000000b';
+commit;
+SQL
+    : > "$RACE_MARKER"
+    break
+  fi
+done
+SH
+chmod 700 "$root/pg-dump-race"
+REAL_PG_DUMP="${PG_DUMP:-pg_dump}" REAL_PSQL="${PSQL:-psql}" RACE_DB_URL="$(url src)" \
+  RACE_MARKER="$root/mutation-done" DB_URL="$(url src)" RECIPIENT="$recipient" \
+  PG_DUMP="$root/pg-dump-race" "$here/gismate-backup.sh" "$root/backup.tar.age"
+[ -f "$root/mutation-done" ] || { echo "FAIL: concurrent mutation did not run" >&2; exit 1; }
 if tar -tf "$root/backup.tar.age" >/dev/null 2>&1; then echo "FAIL: backup is readable without decryption" >&2; exit 1; fi
 [ -n "${DRILL_KEEP:-}" ] && cp "$root/backup.tar.age" "$root/identity" "$DRILL_KEEP/"
 TARGET_URL="$(url dst)" IDENTITY="$root/identity" "$here/gismate-restore.sh" "$root/backup.tar.age"
+
+# The source actually changed; restored app and platform rows are from BEFORE
+# that commit. Without the shared snapshot this must fail (FK or manifest).
+d_id='00000000-0000-4000-8000-00000000000d'
+b_id='00000000-0000-4000-8000-00000000000b'
+[ "$(q src -At -c "select count(*) from auth.users where id='$d_id'")" = 0 ]
+[ "$(q dst -At -c "select count(*) from auth.users where id='$d_id'")" = 1 ]
+[ "$(q dst -At -c "select count(*) from public.profiles where id='$d_id'")" = 1 ]
+[ "$(q src -At -c "select display_name from public.profiles where id='$b_id'")" = "Drill B updated during backup" ]
+[ "$(q dst -At -c "select display_name from public.profiles where id='$b_id'")" = "Drill B" ]
+[ "$(q dst -At -c "select count(*)||'/'||count(i.id)||'/'||count(*) filter (where u.encrypted_password like '\$2a\$10\$%')||'/'||bool_and(i.email=u.email) from auth.users u join auth.identities i on i.user_id=u.id")" = "4/4/3/true" ]
+[ "$(q dst -At -c "select friendly_name||secret from auth.mfa_factors")" = "PhoneDRILLSECRET" ]
+echo "accounts: 4 users with their sign-in identities, password hashes and second factor restored"
+echo "shared snapshot: concurrent account deletion and profile update excluded from restored archive"
 
 for db in src dst; do q "$db" -At -f "$here/restore-catalog.sql" > "$root/catalog.$db"; done
 if ! diff -u "$root/catalog.src" "$root/catalog.dst" > "$root/catalog.diff"; then

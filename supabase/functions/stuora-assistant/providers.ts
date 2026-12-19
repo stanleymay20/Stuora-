@@ -59,14 +59,16 @@ type ChatBody = { messages?: { role: string; content: string }[]; response_forma
 
 /**
  * Conservative token reservation for ONE attempt, computed from what is actually sent:
- * the student's text at one token per character (the worst case, e.g. non-Latin script),
+ * the student's text at one token per UTF-8 BYTE (no tokeniser produces a token shorter than a
+ * byte, so this cannot be exceeded; one per character can: rare symbols cost up to three),
  * our own fixed English text (system prompt, JSON schema, framing) at one token per two
- * characters (real tokenisers average 3–4), 32 tokens of per-message overhead, plus the
- * full completion cap (reasoning tokens count against it). Settlement refunds the excess.
+ * characters (measured: 256 tokens for 1,105 characters, so more than twice the real cost),
+ * 32 tokens of per-message overhead, plus the full completion cap (reasoning tokens count
+ * against it). Settlement refunds the excess.
  */
 export function reservationFor(body: ChatBody): number {
   const messages = body.messages ?? [];
-  const student = messages.filter(m => m.role === "user").reduce((n, m) => n + m.content.length, 0);
+  const student = messages.filter(m => m.role === "user").reduce((n, m) => n + new TextEncoder().encode(m.content).length, 0);
   const fixed = messages.filter(m => m.role !== "user").reduce((n, m) => n + m.content.length, 0)
     + JSON.stringify(body.response_format ?? null).length;
   const completion = body.max_completion_tokens ?? body.max_tokens ?? 1024;
@@ -144,7 +146,22 @@ export function groqProvider(env: { GROQ_API_KEY?: string; GROQ_MODEL?: string }
   };
 }
 
-/** Cloudflare Workers AI through its OpenAI-compatible endpoint (fallback). */
+/**
+ * Cloudflare bills "neurons", not tokens: 10,000 a day are free, and beyond them a Workers Paid
+ * account is charged. The shared budget counts tokens, so a model is accepted only if its
+ * dearest token, at the daily limit of 100,000 tokens, stays under 9,000 neurons. Rates are
+ * neurons per million [input, output] tokens, from Cloudflare's pricing page (19 Dec 2026).
+ * There is no default: llama-3.1-8b-instruct, the former one, was withdrawn on 30 May 2026.
+ * The 10,000 are shared with anything else that uses Workers AI in the same account.
+ */
+export const CLOUDFLARE_DAY_TOKENS = 100_000;
+export const CLOUDFLARE_MODELS: Readonly<Record<string, readonly [number, number]>> = {
+  "@cf/zai-org/glm-4.7-flash": [5_500, 36_400],
+  "@cf/google/gemma-4-26b-a4b-it": [9_091, 27_273],
+  "@cf/openai/gpt-oss-20b": [18_182, 27_273],
+};
+
+/** Cloudflare Workers AI through its OpenAI-compatible endpoint (fallback). Off without an accepted model. */
 export function cloudflareProvider(
   env: { CLOUDFLARE_ACCOUNT_ID?: string; CLOUDFLARE_AI_TOKEN?: string; CLOUDFLARE_AI_MODEL?: string },
   timeoutMs = 6000,
@@ -152,7 +169,11 @@ export function cloudflareProvider(
   const account = env.CLOUDFLARE_ACCOUNT_ID?.trim();
   const key = env.CLOUDFLARE_AI_TOKEN?.trim();
   if (!account || !key || !/^[a-f0-9]{32}$/i.test(account)) return null;
-  const model = env.CLOUDFLARE_AI_MODEL?.trim() || "@cf/meta/llama-3.1-8b-instruct";
+  const model = env.CLOUDFLARE_AI_MODEL?.trim() ?? "";
+  if (!Object.hasOwn(CLOUDFLARE_MODELS, model)) {
+    console.warn(JSON.stringify({ event: "provider_disabled", provider: "cloudflare", reason: model ? "model not accepted" : "no model set" }));
+    return null;
+  }
   return {
     id: "cloudflare",
     label: "Cloudflare Workers AI",

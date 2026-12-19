@@ -64,6 +64,12 @@ The per-student quotas (5/min, 40/day) and the platform-wide quota (5,000/day) c
 - **Access:** only `service_role` may execute the functions; no client role can read or change budgets or limits.
 - **Tests:** PGlite 10/10 (repeat, unknown, delayed minute and day, larger count, purge, privileges, rollback); sessions B1–B5.
 
+## Rolling back, measuring and choosing a fallback (19 December 2026)
+
+- **Rolling back the lock order** (`20261219070000…down.sql`): switch the assistant off or redeploy the function from before the budget, wait five minutes, then run the file. It refuses while a reservation is younger than five minutes. Counters survive deployment, rollback and reapplication.
+- **Actual usage:** `scripts/ai/usage-report.sql` (read-only) shows reserved against provider-reported tokens per provider. Compare it with the provider consoles for the same UTC day before raising any limit. Not yet done: no budgeted call has been made.
+- **Fallback model:** none is qualified. `scripts/ai/qualify-model.ts` runs 20 invented German and English requests through the real code; a model must pass before `CLOUDFLARE_AI_MODEL` is set. The withdrawn llama-3.1-8b-instruct stays refused in code. Without a fallback, keyword search answers.
+
 ## 3. Deployment order (each step needs approval)
 
 1. Apply migration `20261213190000` to staging (rehearse first, as for `20261213150000`).

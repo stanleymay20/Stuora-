@@ -4,8 +4,14 @@ import { ServiceError } from '../backend/externalData';
 import {
   confirmInstitutionCode, removeAffiliation, requestInstitution, sendInstitutionCode, type StudentVerification,
 } from './verification';
+import { VerificationError } from './verification';
+import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
+import type { MessageKey } from '../i18n/messages';
 
-const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { timeZone: 'Europe/Berlin' });
+// A message key (translated at render), or text a server function produced ({ raw }).
+type Copy = { key: MessageKey; vars?: Record<string, string | number> } | { raw: string } | null;
+
+const date = (iso: string, locale: string) => new Date(iso).toLocaleDateString(locale, { timeZone: 'Europe/Berlin' });
 
 /**
  * Optional: prove you study somewhere by receiving a code at your university
@@ -14,106 +20,106 @@ const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { time
 export default function UniversityVerification({ state, loading, failed, onChanged }: {
   state: StudentVerification | null; loading: boolean; failed: boolean; onChanged: () => void;
 }) {
+  const { t, language } = useLanguage();
+  const show = (c: Copy) => !c ? '' : 'raw' in c ? translateKnown(language, c.raw) : t(c.key, c.vars);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
-  const [issue, setIssue] = useState('');
-  const [notice, setNotice] = useState('');
+  const [issue, setIssue] = useState<Copy>(null);
+  const [notice, setNotice] = useState<Copy>(null);
   const [requestOpen, setRequestOpen] = useState(false);
   const [uni, setUni] = useState({ name: '', domain: '', country: '', website: '' });
 
   async function run(task: () => Promise<void>) {
-    setBusy(true); setIssue(''); setNotice('');
+    setBusy(true); setIssue(null); setNotice(null);
     try { await task(); } catch (e) {
-      setIssue(e instanceof ServiceError ? e.message : 'Something went wrong. Try again.');
+      // Our own errors carry a key; the institution-email function's text is shown as received.
+      setIssue(e instanceof VerificationError ? { key: e.key } : e instanceof ServiceError ? { raw: e.message } : { key: 'verify.generic' });
     } finally { setBusy(false); }
   }
   const send = () => run(async () => {
     const r = await sendInstitutionCode(email);
     setStep('code'); setCode('');
-    setNotice(`We sent an 8-digit code to ${email.trim().toLowerCase()}${r.institution ? ` (${r.institution})` : ''}. It is valid for 15 minutes.`);
+    setNotice({ key: 'verify.sent', vars: { email: email.trim().toLowerCase(), institution: r.institution ? ` (${r.institution})` : '' } });
   });
   const confirm = () => run(async () => {
     const r = await confirmInstitutionCode(code);
-    if (!r.ok) { setIssue(r.message); return; }
+    if (!r.ok) { setIssue({ key: r.key, vars: r.vars }); return; }
     setStep('email'); setEmail(''); setCode('');
-    setNotice(r.verifiedStudent ? 'Verified. Student-only features are now open to you.'
-      : 'Address confirmed. Student status at this institution needs a separate review, which is not available yet.');
+    setNotice({ key: r.verifiedStudent ? 'verify.verified' : 'verify.addressConfirmed' });
     onChanged();
   });
-  const remove = (id: string) => run(async () => { await removeAffiliation(id); setNotice('Address removed.'); onChanged(); });
+  const remove = (id: string) => run(async () => { await removeAffiliation(id); setNotice({ key: 'verify.removed' }); onChanged(); });
   const submitRequest = () => run(async () => {
     await requestInstitution(uni.name, uni.domain, uni.country, uni.website);
     setRequestOpen(false); setUni({ name: '', domain: '', country: '', website: '' });
-    setNotice('Thanks. An administrator will check the university and its student email domain.');
+    setNotice({ key: 'verify.requested' });
     onChanged();
   });
 
   const verified = state?.verified_student === true;
   return <View style={s.card} testID="university-verification">
-    <Text accessibilityRole="header" style={s.heading}>Student verification (optional)</Text>
+    <Text accessibilityRole="header" style={s.heading}>{t('verify.heading')}</Text>
     {loading && !state ? <ActivityIndicator /> : null}
-    {failed && !state ? <Text accessibilityRole="alert" style={s.error}>Your verification status could not be loaded. Try again later.</Text> : null}
-    <Text style={s.body}>{verified
-      ? state?.via_login_email ? 'You are a verified student through your GISMA login email.' : 'You are a verified student.'
-      : 'GISMATE is open to everyone. Verify a university email to unlock student discounts and student-only communities and opportunities. Your university address is never shown to other members.'}</Text>
+    {failed && !state ? <Text accessibilityRole="alert" style={s.error}>{t('verify.loadFailed')}</Text> : null}
+    <Text style={s.body}>{t(verified ? (state?.via_login_email ? 'verify.viaLogin' : 'verify.isVerified') : 'verify.intro')}</Text>
 
     {state?.affiliations.map(a => <View key={a.id} style={s.row}>
       <View style={s.rowText}>
         <Text style={s.rowTitle}>{a.institution}</Text>
-        <Text style={s.meta}>{a.email} · {a.grants_student ? `Student until ${date(a.expires_at)}` : 'Address confirmed · student status needs review'}</Text>
+        <Text style={s.meta}>{a.email} · {a.grants_student ? t('verify.studentUntil', { date: date(a.expires_at, localeTag(language)) }) : t('verify.needsReview')}</Text>
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel={`Remove ${a.email}`} disabled={busy} onPress={() => void remove(a.id)}>
-        <Text style={s.link}>Remove</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={t('verify.removeLabel', { email: a.email })} disabled={busy} onPress={() => void remove(a.id)}>
+        <Text style={s.link}>{t('verify.remove')}</Text>
       </Pressable>
     </View>)}
 
     {step === 'email' ? <>
-      <Text style={s.label}>University email</Text>
-      <TextInput accessibilityLabel="University email" autoCapitalize="none" autoComplete="email" keyboardType="email-address"
+      <Text style={s.label}>{t('verify.email')}</Text>
+      <TextInput accessibilityLabel={t('verify.email')} autoCapitalize="none" autoComplete="email" keyboardType="email-address"
         placeholder="name@student.university.edu" value={email} onChangeText={setEmail} editable={!busy} style={s.input} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Send verification code" disabled={busy || !email.trim()}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('verify.send')} disabled={busy || !email.trim()}
         onPress={() => void send()} style={[s.button, (busy || !email.trim()) && s.disabled]}>
-        <Text style={s.buttonText}>{busy ? 'Please wait…' : 'Send code'}</Text>
+        <Text style={s.buttonText}>{busy ? t('verify.wait') : t('verify.send')}</Text>
       </Pressable>
     </> : <>
-      <Text style={s.label}>8-digit code</Text>
-      <TextInput accessibilityLabel="Verification code" keyboardType="number-pad" autoComplete="one-time-code" maxLength={8}
+      <Text style={s.label}>{t('verify.code')}</Text>
+      <TextInput accessibilityLabel={t('verify.codeLabel')} keyboardType="number-pad" autoComplete="one-time-code" maxLength={8}
         value={code} onChangeText={setCode} editable={!busy} style={s.input} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Confirm code" disabled={busy || code.length !== 8}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('verify.confirm')} disabled={busy || code.length !== 8}
         onPress={() => void confirm()} style={[s.button, (busy || code.length !== 8) && s.disabled]}>
-        <Text style={s.buttonText}>{busy ? 'Please wait…' : 'Confirm'}</Text>
+        <Text style={s.buttonText}>{busy ? t('verify.wait') : t('verify.confirm')}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setStep('email'); setIssue(''); setNotice(''); }}>
-        <Text style={s.link}>Use a different address or send a new code</Text>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => { setStep('email'); setIssue(null); setNotice(null); }}>
+        <Text style={s.link}>{t('verify.different')}</Text>
       </Pressable>
     </>}
-    {issue ? <Text accessibilityRole="alert" style={s.error}>{issue}</Text> : null}
-    {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{notice}</Text> : null}
+    {issue ? <Text accessibilityRole="alert" style={s.error}>{show(issue)}</Text> : null}
+    {notice ? <Text accessibilityLiveRegion="polite" style={s.notice}>{show(notice)}</Text> : null}
 
     {state?.pending_requests.length ? <Text style={s.meta}>
-      Requested: {state.pending_requests.map(r => `${r.institution_name} (${r.email_domain})`).join(', ')}
+      {t('verify.requestedList', { list: state.pending_requests.map(r => `${r.institution_name} (${r.email_domain})`).join(', ') })}
     </Text> : null}
     {!requestOpen ? <Pressable accessibilityRole="button" disabled={busy} onPress={() => setRequestOpen(true)}>
-      <Text style={s.link}>My university is not supported yet</Text>
+      <Text style={s.link}>{t('verify.notSupported')}</Text>
     </Pressable> : <View style={s.request}>
-      <Text style={s.label}>University name</Text>
-      <TextInput accessibilityLabel="University name" maxLength={200} value={uni.name} onChangeText={name => setUni(u => ({ ...u, name }))} editable={!busy} style={s.input} />
-      <Text style={s.label}>Student email domain</Text>
-      <TextInput accessibilityLabel="Student email domain" autoCapitalize="none" placeholder="student.university.edu" maxLength={253}
+      <Text style={s.label}>{t('verify.uniName')}</Text>
+      <TextInput accessibilityLabel={t('verify.uniName')} maxLength={200} value={uni.name} onChangeText={name => setUni(u => ({ ...u, name }))} editable={!busy} style={s.input} />
+      <Text style={s.label}>{t('verify.domain')}</Text>
+      <TextInput accessibilityLabel={t('verify.domain')} autoCapitalize="none" placeholder="student.university.edu" maxLength={253}
         value={uni.domain} onChangeText={domain => setUni(u => ({ ...u, domain }))} editable={!busy} style={s.input} />
-      <Text style={s.label}>Country code (optional)</Text>
-      <TextInput accessibilityLabel="Country code" autoCapitalize="characters" placeholder="DE" maxLength={2}
+      <Text style={s.label}>{t('verify.country')}</Text>
+      <TextInput accessibilityLabel={t('verify.countryLabel')} autoCapitalize="characters" placeholder="DE" maxLength={2}
         value={uni.country} onChangeText={country => setUni(u => ({ ...u, country }))} editable={!busy} style={s.input} />
-      <Text style={s.label}>Website (optional)</Text>
-      <TextInput accessibilityLabel="University website" autoCapitalize="none" placeholder="https://…" maxLength={300}
+      <Text style={s.label}>{t('verify.website')}</Text>
+      <TextInput accessibilityLabel={t('verify.websiteLabel')} autoCapitalize="none" placeholder="https://…" maxLength={300}
         value={uni.website} onChangeText={website => setUni(u => ({ ...u, website }))} editable={!busy} style={s.input} />
-      <Pressable accessibilityRole="button" accessibilityLabel="Send university request" disabled={busy || !uni.name.trim() || !uni.domain.trim()}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('verify.sendRequest')} disabled={busy || !uni.name.trim() || !uni.domain.trim()}
         onPress={() => void submitRequest()} style={[s.button, (busy || !uni.name.trim() || !uni.domain.trim()) && s.disabled]}>
-        <Text style={s.buttonText}>Send request</Text>
+        <Text style={s.buttonText}>{t('verify.sendRequest')}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={() => setRequestOpen(false)}><Text style={s.link}>Cancel</Text></Pressable>
+      <Pressable accessibilityRole="button" disabled={busy} onPress={() => setRequestOpen(false)}><Text style={s.link}>{t('verify.cancel')}</Text></Pressable>
     </View>}
   </View>;
 }

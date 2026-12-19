@@ -5,6 +5,12 @@ import { supabase } from '../backend/supabase';
 import type { Database } from '../backend/database.types';
 import { ActivityComposer } from './ActivityActions';
 import { employerErrorNotice } from './employerNotice';
+import { useLanguage } from '../i18n/LanguageProvider';
+import type { MessageKey } from '../i18n/messages';
+
+// employerErrorNotice (tested in Node, no React imports) returns fixed English sentences. Known ones map
+// to catalogue keys here; anything else is the server's own validation sentence and is shown as sent.
+const NOTICE_KEYS: Record<string, MessageKey> = {"This vacancy is not currently available.": "employer.n.vacancy", "Employer review is not open in this environment, or this account is not the platform administrator.": "employer.n.reviewClosed", "Employer registration is not open right now, or this account cannot use it yet. It needs a confirmed email and a completed profile.": "employer.n.registerClosed", "Could not reach GISMATE. Check your connection and try again.": "employer.n.offline", "Decision not saved. Refresh before retrying.": "employer.n.decisionNotSaved", "Request not sent. Refresh your status before retrying.": "employer.n.requestNotSent", "Could not confirm the latest status. Refresh before retrying.": "employer.n.unconfirmed", "Decision saved.": "employer.n.saved", "Request sent for independent review.": "employer.n.sent"};
 
 type Entry = Database['public']['Functions']['employer_requests']['Returns'][number];
 type Props = { review: true } | { review?: false; city: string; onPublished: () => void };
@@ -29,7 +35,8 @@ export function EmployerBadge({ listing }: { listing: string }) {
     const listener = AppState.addEventListener('change', refresh);
     return () => { generation++; clearInterval(timer); listener.remove(); };
   }, [key, listing, session]);
-  return verified === key ? <Text style={s.title}>Posted by a verified employer</Text> : null;
+  const { t } = useLanguage();
+  return verified === key ? <Text style={s.title}>{t('employer.badge')}</Text> : null;
 }
 
 export function EmployerPanel(props: Props) {
@@ -38,10 +45,13 @@ export function EmployerPanel(props: Props) {
 }
 
 function AccountPanel(props: Props) {
+  const { t } = useLanguage();
+  const state = (value: string) => ['pending', 'approved', 'rejected', 'revoked'].includes(value) ? t(`employer.state.${value}` as MessageKey) : value;
   const [entries, setEntries] = useState<Entry[] | null>(null);
   const [company, setCompany] = useState('');
   const [domain, setDomain] = useState('');
   const [notice, setNotice] = useState('');
+  const shown = notice && NOTICE_KEYS[notice] ? t(NOTICE_KEYS[notice]) : notice;
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState('');
   const lock = useRef(false);
@@ -67,41 +77,42 @@ function AccountPanel(props: Props) {
   const button = (label: string, press: () => void) =>
     <Pressable key={label} accessibilityRole="button" disabled={busy} onPress={press}
       style={[s.button, busy && { opacity: 0.6 }]}><Text style={s.label}>{label}</Text></Pressable>;
-  const decision = (row: Entry, action: 'approved'|'rejected'|'revoked', label: string) => {
+  const decision = (row: Entry, action: 'approved'|'rejected'|'revoked', key: MessageKey) => {
     const id = row.request_id + action;
-    return button((confirm === id ? 'Confirm: ' : '') + label + ' ' + row.company, () => {
+    const label = t(key, { company: row.company });
+    return button(confirm === id ? t('employer.confirm', { action: label }) : label, () => {
       if (confirm !== id) { setConfirm(id); return; }
       void run(() => supabase.rpc('decide_employer', { p_request: row.request_id, p_action: action }));
     });
   };
   return <View style={s.panel}>
-    <Text accessibilityRole="header" style={s.title}>{props.review ? 'Employer review' : 'Hiring for your organisation?'}</Text>
-    {button(entries ? 'Refresh employer status' : props.review ? 'Review employers' : 'Register or check employer status', () => void run())}
-    {notice ? <Text accessibilityRole="alert">{notice}</Text> : null}
+    <Text accessibilityRole="header" style={s.title}>{t(props.review ? 'employer.reviewTitle' : 'employer.hiringTitle')}</Text>
+    {button(t(entries ? 'employer.refresh' : props.review ? 'employer.review' : 'employer.check'), () => void run())}
+    {shown ? <Text accessibilityRole="alert">{shown}</Text> : null}
     {entries && (props.review ? <>
-      <Text>Check the legal register and official website. Confirm this person’s authority through an independently sourced company contact. A matching domain alone is insufficient.</Text>
-      {!entries.length && <Text>No pending or approved employers.</Text>}
+      <Text>{t('employer.reviewHint')}</Text>
+      {!entries.length && <Text>{t('employer.none')}</Text>}
       {entries.map(row => <View key={row.request_id} style={s.panel}>
-        <Text selectable>{row.company} · {row.state}</Text>
+        <Text selectable>{row.company} · {state(row.state)}</Text>
         <Text selectable>{row.domain} · {row.work_email}</Text>
         {row.state === 'pending' ? <>
-          {decision(row, 'approved', 'I verified authority. Approve')}
-          {decision(row, 'rejected', 'Reject')}
-        </> : decision(row, 'revoked', 'Revoke approval for')}
+          {decision(row, 'approved', 'employer.approve')}
+          {decision(row, 'rejected', 'employer.reject')}
+        </> : decision(row, 'revoked', 'employer.revoke')}
       </View>)}
-      {confirm ? button('Cancel decision', () => setConfirm('')) : null}
+      {confirm ? button(t('employer.cancel'), () => setConfirm('')) : null}
     </> : <>
-      {entries[0] && <Text>{entries[0].company} · {entries[0].state}</Text>}
+      {entries[0] && <Text>{entries[0].company} · {state(entries[0].state)}</Text>}
       {entries[0]?.state === 'approved' && <ActivityComposer key={entries[0].request_id} employer={entries[0]}
         category="Jobs" city={props.city} onSignIn={() => setEntries(null)} onPublished={props.onPublished} />}
-      {entries[0]?.state === 'rejected' && <Text>You can reapply after 24 hours.</Text>}
+      {entries[0]?.state === 'rejected' && <Text>{t('employer.reapply')}</Text>}
       {(!entries.length || entries[0].state === 'rejected') && <>
-        <Text>Use a confirmed work account and complete your profile first. A platform administrator will see your account email and check your authority. Every vacancy still requires moderation.</Text>
-        <Text>Legal organisation name</Text>
-        <TextInput accessibilityLabel="Legal organisation name" style={s.field} maxLength={160} value={company} onChangeText={setCompany} />
-        <Text>Work email domain</Text>
-        <TextInput accessibilityLabel="Work email domain" style={s.field} autoCapitalize="none" autoCorrect={false} maxLength={253} value={domain} onChangeText={setDomain} />
-        {button('Request employer verification', () => void run(() => supabase.rpc('request_employer_review',
+        <Text>{t('employer.intro')}</Text>
+        <Text>{t('employer.company')}</Text>
+        <TextInput accessibilityLabel={t('employer.company')} style={s.field} maxLength={160} value={company} onChangeText={setCompany} />
+        <Text>{t('employer.domain')}</Text>
+        <TextInput accessibilityLabel={t('employer.domain')} style={s.field} autoCapitalize="none" autoCorrect={false} maxLength={253} value={domain} onChangeText={setDomain} />
+        {button(t('employer.request'), () => void run(() => supabase.rpc('request_employer_review',
           { p_company: company.trim(), p_domain: domain.trim().toLowerCase() })))}
       </>}
     </>)}
