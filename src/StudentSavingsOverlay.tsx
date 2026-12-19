@@ -6,11 +6,16 @@ import StudentFunding from './StudentFunding';
 import { useAuth } from './account/AuthProvider';
 import { catalogueAccess } from './account/studentAccess';
 import { useStudentVerification } from './account/verification';
+import { modalAnimation } from './ui/modalAnimation';
+import { localeTag, useLanguage } from './i18n/LanguageProvider';
 type Benefit = Database['public']['Tables']['student_benefits']['Row'];
-function euro(cents: number, currency: string) { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(cents / 100); }
-function date(value: string | null) { return value ? new Date(value).toLocaleDateString(undefined, { timeZone: 'Europe/Berlin' }) : 'No end date specified'; }
+// Amounts and dates follow the app language (not the device).
+function euro(cents: number, currency: string, locale: string) { return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 100); }
+function date(value: string, locale: string) { return new Date(value).toLocaleDateString(locale, { timeZone: 'Europe/Berlin' }); }
 export default function StudentSavingsOverlay({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const { session } = useAuth();
+  const { t, language } = useLanguage();
+  const locale = localeTag(language);
   const canBrowse = catalogueAccess(session) === 'member';
   // Partner student offers are returned by the server to verified students only.
   const { verifiedStudent } = useStudentVerification(open ? session : null);
@@ -46,47 +51,47 @@ export default function StudentSavingsOverlay({ open, onOpenChange }: { open: bo
     void load(); return () => { clearTimeout(timeout); ac.abort(); };
   }, [open, pages, revision, filter]);
   return <>
-    <Modal visible={open} animationType="slide" onRequestClose={() => onOpenChange(false)}><SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}><View><Text style={styles.eyebrow}>GISMATE SAVINGS</Text><Text style={styles.title}>{funding ? 'Scholarships and grants' : 'Student life for less.'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Close Student Savings" onPress={() => onOpenChange(false)} style={styles.closeButton}><Text style={styles.closeText}>Close</Text></Pressable></View>
+    <Modal visible={open} animationType={modalAnimation('slide')} onRequestClose={() => onOpenChange(false)}><SafeAreaView style={styles.safeArea}>
+      <View style={styles.header}><View><Text style={styles.eyebrow}>{t('save.eyebrow')}</Text><Text style={styles.title}>{t(funding ? 'save.funding' : 'save.title')}</Text></View><Pressable accessibilityRole="button" accessibilityLabel={t('save.close')} onPress={() => onOpenChange(false)} style={styles.closeButton}><Text style={styles.closeText}>{t('save.closeShort')}</Text></Pressable></View>
       <ScrollView contentContainerStyle={styles.page}>
         {funding && canBrowse && session ? <>
-          <Pressable accessibilityRole="button" onPress={() => setFunding(false)}><Text style={styles.closeText}>Back to savings</Text></Pressable>
+          <Pressable accessibilityRole="button" onPress={() => setFunding(false)}><Text style={styles.closeText}>{t('save.back')}</Text></Pressable>
           <StudentFunding userId={session.user.id} />
         </> : <>
         {/* Scholarships are always available, so they lead; partner offers follow. */}
-        {canBrowse && <Pressable accessibilityRole="button" accessibilityLabel="Browse scholarships and grants" onPress={() => setFunding(true)} style={({ pressed }) => [styles.fundingCard, pressed && styles.pressed]}><Text style={styles.fundingTitle}>Scholarships and grants</Text><Text style={styles.fundingText}>Funding open to international students in Germany →</Text></Pressable>}
-        <Text style={styles.sectionTitle}>Partner discounts</Text>
-        {canBrowse && !verifiedStudent ? <Text testID="savings-verify-hint" style={styles.integrityText}>Student offers appear here once you verify a university email in Profile.</Text> : null}
-        {benefits.length || filter !== 'all' ? <><View style={styles.integrityCard}><Text style={styles.integrityTitle}>Verified partner benefits</Text><Text style={styles.integrityText}>Check eligibility and terms before redeeming with the partner.</Text></View>
+        {canBrowse && <Pressable accessibilityRole="button" accessibilityLabel={t('save.browseFunding')} onPress={() => setFunding(true)} style={({ pressed }) => [styles.fundingCard, pressed && styles.pressed]}><Text style={styles.fundingTitle}>{t('save.funding')}</Text><Text style={styles.fundingText}>{t('save.fundingText')}</Text></Pressable>}
+        <Text style={styles.sectionTitle}>{t('save.partner')}</Text>
+        {canBrowse && !verifiedStudent ? <Text testID="savings-verify-hint" style={styles.integrityText}>{t('save.verifyHint')}</Text> : null}
+        {benefits.length || filter !== 'all' ? <><View style={styles.integrityCard}><Text style={styles.integrityTitle}>{t('save.verifiedTitle')}</Text><Text style={styles.integrityText}>{t('save.verifiedText')}</Text></View>
         <View style={styles.filterRow}>
-          {([['all', 'All offers'], ['subscription', 'Free subscriptions'], ['coupon', 'Coupons']] as const).map(([value, label]) => (
+          {([['all', 'save.all'], ['subscription', 'save.subscriptions'], ['coupon', 'save.coupons']] as const).map(([value, labelKey]) => (
             <Pressable key={value} accessibilityRole="button" accessibilityState={{ selected: filter === value }}
               style={[styles.filterPill, filter === value && styles.filterPillActive]}
               onPress={() => { setPages(1); setFilter(value); setLinkError(false); }}>
-              <Text style={styles.filterText}>{label}</Text>
+              <Text style={styles.filterText}>{t(labelKey)}</Text>
             </Pressable>
           ))}
         </View></> : null}
-        {linkError && <Text accessibilityRole="alert">Could not open the partner link.</Text>}
-        {loading ? <ActivityIndicator accessibilityLabel="Loading benefits" /> : issue ? <View><Text accessibilityRole="alert">Could not load benefits. Check your connection and retry.</Text><Pressable accessibilityRole="button" onPress={() => setRevision(v => v + 1)}><Text style={styles.closeText}>Retry benefits</Text></Pressable></View> : <>
-          {!benefits.length ? <Text style={styles.emptyText}>No verified benefits available yet.</Text> : null}
-          <Pressable accessibilityRole="button" accessibilityLabel="Refresh benefits" onPress={() => setRevision(v => v + 1)} style={styles.quiet}><Text style={styles.quietText}>Refresh</Text></Pressable>
+        {linkError && <Text accessibilityRole="alert">{t('save.linkFailed')}</Text>}
+        {loading ? <ActivityIndicator accessibilityLabel={t('save.loading')} /> : issue ? <View><Text accessibilityRole="alert">{t('save.failed')}</Text><Pressable accessibilityRole="button" onPress={() => setRevision(v => v + 1)}><Text style={styles.closeText}>{t('save.retry')}</Text></Pressable></View> : <>
+          {!benefits.length ? <Text style={styles.emptyText}>{t('save.empty')}</Text> : null}
+          <Pressable accessibilityRole="button" accessibilityLabel={t('save.refreshLabel')} onPress={() => setRevision(v => v + 1)} style={styles.quiet}><Text style={styles.quietText}>{t('save.refresh')}</Text></Pressable>
           {benefits.map(benefit => {
             const priced = benefit.original_price_cents !== null && benefit.student_price_cents !== null;
             const saving = priced ? benefit.original_price_cents! - benefit.student_price_cents! : null;
-            return <View key={benefit.id} style={styles.benefitCard}><Text style={styles.benefitTitle}>{benefit.title}</Text><Text style={styles.sponsor}>Funded by {benefit.sponsor_name}</Text><Text>{benefit.description}</Text><Text>Verification: verified</Text>
-              {priced ? <View style={styles.priceRow}><View><Text style={styles.priceLabel}>Normal</Text><Text style={styles.normalPrice}>{euro(benefit.original_price_cents!, benefit.currency)}</Text></View><View><Text style={styles.priceLabel}>Student</Text><Text style={styles.studentPrice}>{euro(benefit.student_price_cents!, benefit.currency)}</Text></View><View><Text style={styles.priceLabel}>Save</Text><Text style={styles.saveValue}>{euro(saving!, benefit.currency)}{benefit.original_price_cents! > 0 ? ` (${Math.round(saving! / benefit.original_price_cents! * 100)}%)` : ''}</Text></View></View> : <Text>Price comparison not provided by the sponsor.</Text>}
-              <Text>Eligibility: {benefit.eligibility_text || 'Not provided'}</Text><Text>Valid from: {benefit.starts_at ? date(benefit.starts_at) : 'No start date specified'}</Text><Text>Valid until: {date(benefit.ends_at)}</Text><Text selectable>Terms: {benefit.terms_url || 'No terms link provided'}</Text>{benefit.sponsor_url ? <Text selectable>Source: {benefit.sponsor_url}</Text> : null}
-              {benefit.subscription_terms && <Text>Subscription terms: {benefit.subscription_terms}</Text>}
+            return <View key={benefit.id} style={styles.benefitCard}><Text style={styles.benefitTitle}>{benefit.title}</Text><Text style={styles.sponsor}>{t('save.fundedBy', { sponsor: benefit.sponsor_name })}</Text><Text>{benefit.description}</Text><Text>{t('save.verification')}</Text>
+              {priced ? <View style={styles.priceRow}><View><Text style={styles.priceLabel}>{t('save.normal')}</Text><Text style={styles.normalPrice}>{euro(benefit.original_price_cents!, benefit.currency, locale)}</Text></View><View><Text style={styles.priceLabel}>{t('save.student')}</Text><Text style={styles.studentPrice}>{euro(benefit.student_price_cents!, benefit.currency, locale)}</Text></View><View><Text style={styles.priceLabel}>{t('save.save')}</Text><Text style={styles.saveValue}>{euro(saving!, benefit.currency, locale)}{benefit.original_price_cents! > 0 ? ` (${Math.round(saving! / benefit.original_price_cents! * 100)}%)` : ''}</Text></View></View> : <Text>{t('save.noComparison')}</Text>}
+              <Text>{t('save.eligibility', { text: benefit.eligibility_text || t('save.notProvided') })}</Text><Text>{t('save.validFrom', { date: benefit.starts_at ? date(benefit.starts_at, locale) : t('save.noStart') })}</Text><Text>{t('save.validUntil', { date: benefit.ends_at ? date(benefit.ends_at, locale) : t('save.noEnd') })}</Text><Text selectable>{t('save.terms', { terms: benefit.terms_url || t('save.noTerms') })}</Text>{benefit.sponsor_url ? <Text selectable>{t('save.source', { url: benefit.sponsor_url })}</Text> : null}
+              {benefit.subscription_terms && <Text>{t('save.subscriptionTerms', { terms: benefit.subscription_terms })}</Text>}
               {benefit.redemption_instructions && <Text selectable>{benefit.redemption_instructions}</Text>}
               {benefit.redemption_url?.startsWith('https://') && <Pressable accessibilityRole="link"
                 onPress={async () => {
                   setLinkError(false);
                   try { await Linking.openURL(benefit.redemption_url!); } catch { setLinkError(true); }
-                }}><Text style={styles.closeText}>Redeem with partner</Text></Pressable>}
+                }}><Text style={styles.closeText}>{t('save.redeem')}</Text></Pressable>}
             </View>;
           })}
-          {more ? <Pressable accessibilityRole="button" onPress={() => setPages(v => v + 1)}><Text style={styles.closeText}>Load more benefits</Text></Pressable> : null}
+          {more ? <Pressable accessibilityRole="button" onPress={() => setPages(v => v + 1)}><Text style={styles.closeText}>{t('save.more')}</Text></Pressable> : null}
         </>}
         </>}
       </ScrollView>
