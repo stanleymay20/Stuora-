@@ -19,12 +19,14 @@ export function allowedOrigins(raw: string | undefined): Set<string> {
     .filter(v => /^https:\/\/[a-z0-9.-]+(?::[0-9]{2,5})?$/.test(v) || /^http:\/\/(localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(v)));
 }
 
-// Only the GISMATE staging project serves the stable Cloudflare Pages site.
-// Keep preview subdomains and unrelated projects outside this exception.
+// Only the GISMATE staging project serves the stable Cloudflare Pages site and the
+// stable alias of the employer QA preview (branch qa/employer-e04). Exact origins only:
+// preview hash subdomains, other aliases and unrelated projects stay outside.
 export function appOrigins(raw: string | undefined, projectUrl: string | undefined): Set<string> {
   const origins = allowedOrigins(raw);
   if (projectUrl === "https://uptjcspizukpjcoayhtn.supabase.co") {
     origins.add("https://gismate-staging.pages.dev");
+    origins.add("https://qa-employer-e04.gismate-staging.pages.dev");
   }
   return origins;
 }

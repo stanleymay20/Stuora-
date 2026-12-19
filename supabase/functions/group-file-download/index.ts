@@ -10,6 +10,9 @@ const url = Deno.env.get("SUPABASE_URL");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
 const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 const allowedOrigin = Deno.env.get("STUORA_ALLOWED_WEB_ORIGIN") ?? "";
+// Exact browser origins: the configured one plus, on the staging project only, the
+// employer QA preview alias. No wildcard. The single secret still drives the gates.
+const allowedOrigins = new Set([allowedOrigin, ...(url === STAGING_URL ? ["https://qa-employer-e04.gismate-staging.pages.dev"] : [])].filter(o => o !== ""));
 const admin = url === STAGING_URL && secret
   ? createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } })
   : null;
@@ -21,7 +24,7 @@ function headers(origin: string | null): Record<string,string> {
     "X-Content-Type-Options": "nosniff",
     "Vary": "Origin",
   };
-  if (origin && origin === allowedOrigin) {
+  if (origin && allowedOrigins.has(origin)) {
     result["Access-Control-Allow-Origin"] = origin;
     result["Access-Control-Allow-Methods"] = "GET, OPTIONS";
     result["Access-Control-Allow-Headers"] = "authorization, apikey, x-client-info";
@@ -76,7 +79,7 @@ Deno.serve(async (request) => {
       url !== STAGING_URL || !anonKey || !admin ||
       Deno.env.get("STUORA_GROUP_FILES_ACTIVATION") !== "STAGING_APPROVED")
     return errorResponse(503, "File downloads are not enabled", origin);
-  if (origin && origin !== allowedOrigin)
+  if (origin && !allowedOrigins.has(origin))
     return errorResponse(403,"Unapproved origin",null);
   if (request.method === "OPTIONS") return new Response(null, {status: 204,headers:headers(origin)});
   if (request.method !== "GET") return errorResponse(405,"Method not allowed",origin);

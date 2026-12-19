@@ -259,7 +259,10 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
       setCitySource(cityAttribution(reply.attribution));
       if (!reply.candidates.length) setCityError('No matching city found. Check the spelling or save it anyway.');
     } catch (error) {
-      setCityError(error instanceof ServiceError && error.code === 'AUTH' ? 'Sign in to check a city name.' : error instanceof ServiceError ? error.message : 'City check is unavailable right now.');
+      setCityError(error instanceof ServiceError && error.code === 'AUTH' ? 'Sign in to check a city name.'
+        : error instanceof ServiceError && error.code === 'STUDENT_REQUIRED' ? 'City checks are available to confirmed GISMATE members. You can still save the city.'
+        : error instanceof ServiceError && error.code === 'NO_RESPONSE' ? 'City check could not reach the server. Check your connection, or save the city anyway.'
+        : error instanceof ServiceError ? error.message : 'City check is unavailable right now.');
     } finally { setCityChecking(false); }
   };
   const [draftType, setDraftType] = useState<PostCategory>(initialWebDestination.draftType);
@@ -401,7 +404,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
               <Text style={styles.heroText}>Housing, things, trips, jobs and student communities — all in one trusted local network.</Text>
               {access === 'member' ? (
                 <View style={styles.heroSearchWrap}>
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow} accessibilityLabel="Choose search category">
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow} role="group" accessibilityLabel="Choose search category">
                     {(['Housing','Marketplace','Events','Trips','Jobs','People'] as const).map(item => <Pressable key={item} accessibilityRole="button" accessibilityLabel={`Search in ${item}`} accessibilityState={{selected: homeSearchCategory === item}} onPress={() => setHomeSearchCategory(item)} style={({ pressed }) => [styles.pillHit, pressed && styles.pressed]}><Pill active={homeSearchCategory === item}>{item}</Pill></Pressable>)}
                   </ScrollView>
                   <SearchField value={search} onChangeText={setSearch} label={homeSearchCategory === 'People' ? 'Search people by name' : `Search ${homeSearchCategory.toLowerCase()} listings`} placeholder={homeSearchCategory === 'People' ? 'Search people…' : `Search ${homeSearchCategory.toLowerCase()} listings…`} onSubmit={() => { setCategory(homeSearchCategory); setTab('explore'); }} />
@@ -624,12 +627,19 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
               onPress={() => setSelectedCity('__all__')} style={({ pressed }) => [styles.cityAllOption, pressed && styles.pressed]}>
               <Text style={styles.cityAllOptionText}>Show listings from all cities</Text>
             </Pressable>
+            {features.cityLookup && access !== 'member' ? (
+              // The server only answers city checks for confirmed members (JWT + student access),
+              // so the action is not offered to guests or unconfirmed accounts.
+              <Text style={styles.cityHint}>
+                {access === 'signed-out' ? 'Sign in to check a city name. You can still save any city.' : 'Confirm your email to check a city name. You can still save any city.'}
+              </Text>
+            ) : null}
             <View style={styles.cityActions}>
               <Pressable accessibilityRole="button" accessibilityLabel="Cancel city selection"
                 onPress={() => setCityPickerOpen(false)} style={styles.cityActionSecondary}>
                 <Text style={styles.cityActionSecondaryText}>Cancel</Text>
               </Pressable>
-              {features.cityLookup ? (
+              {features.cityLookup && access === 'member' ? (
                 <Pressable accessibilityRole="button" accessibilityLabel="Check city name" disabled={cityChecking}
                   onPress={() => void checkCity()} style={styles.cityActionSecondary}>
                   <Text style={styles.cityActionSecondaryText}>{cityChecking ? 'Checking…' : 'Check city'}</Text>
@@ -711,6 +721,7 @@ const styles = StyleSheet.create({
   cityCandidate: { minHeight: 44, borderRadius: 11, borderWidth: 1, borderColor: BRAND.line, paddingHorizontal: 12, paddingVertical: 8, justifyContent: 'center' },
   cityCandidateName: { fontSize: 14, fontWeight: '800', color: BRAND.ink },
   cityCandidateMeta: { fontSize: 12, color: BRAND.muted },
+  cityHint: { fontSize: 13, lineHeight: 18, color: BRAND.muted, paddingVertical: 4 },
   cityAttribution: { fontSize: 11, color: BRAND.muted, textDecorationLine: 'underline', paddingVertical: 6 },
   cityAllOption: { minHeight: 44, justifyContent: 'center' },
   cityAllOptionText: { fontSize: 14, fontWeight: '800', color: BRAND.purpleText, textDecorationLine: 'underline' },

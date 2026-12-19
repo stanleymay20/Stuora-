@@ -51,3 +51,14 @@ test('HTML injection refuses an unexpected template', () => {
   assert.throws(() => injectHtml('<html><body></body></html>'));
   assert.equal(manifest().theme_color, '#17152F');
 });
+
+test('a static boot shell paints before the bundle: inside #root, no inline script, announced as status', () => {
+  const out = injectHtml(html);
+  assert.match(out, /<div id="root"><div id="gismate-boot" role="status" aria-live="polite"/);
+  assert.match(out, /Loading GISMATE…/);
+  const shell = out.slice(out.indexOf('<div id="root">'), out.indexOf('<script'));
+  assert.doesNotMatch(shell, /<script/i, 'no inline script (CSP script-src self)');
+  assert.doesNotMatch(shell, /on[a-z]+=/i, 'no inline event handlers');
+  assert.equal(injectHtml(out), out, 'idempotent');
+  assert.throws(() => injectHtml(html.replace('<div id="root"></div>', '<div id="app"></div>')), /#root/);
+});
