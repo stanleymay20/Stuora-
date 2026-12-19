@@ -31,12 +31,14 @@ export interface AssistantDeps {
 // request, no AI provider is called. What counts as explained: category words, the
 // place(s), price and date numbers, quoted text and common German/English filler.
 // At most one unexplained word may remain; anything longer goes to the provider.
+// A single unknown marketplace item is an explicit keyword, not disposable filler.
 const FILLER = new Set(`a an the i im i'm me my some any please need want looking look find show search for of to in at on
 near around close under below less than up max maximum budget with from this next today tomorrow weekend cheap affordable
 student students eur euro euros per month monthly room rooms
+item items listing listings offer offers product products thing things
 ich mir mich mein meine suche suchen brauche zeig zeige bitte gibt es ein eine einen einem der die das den dem des in im am an
 bei nach von ab bis zu unter maximal für mit nähe heute morgen wochenende günstig günstige günstiges billig euro eur pro monat
-studierende studenten und oder`.split(/\s+/));
+studierende studenten artikel anzeigen angebote produkte sachen und oder`.split(/\s+/));
 const MARKETPLACE_GENERIC = /^(marketplace|marktplatz|buy|sell|kaufen|verkaufen|second|hand|used)$/i;
 export function localUnderstanding(query: string): { sufficient: boolean; itemWords: string[] } {
   const rules = parseBotIntent(query);
@@ -45,7 +47,14 @@ export function localUnderstanding(query: string): { sufficient: boolean; itemWo
   for (const place of [rules.city, rules.destination]) if (place) rest = rest.split(place.toLowerCase()).join(" ");
   const words = rest.split(/[^\p{L}'-]+/u).filter(Boolean);
   const itemWords = words.filter(w => rules.domain === "marketplace" && parseBotIntent(w).domain === "marketplace" && !MARKETPLACE_GENERIC.test(w));
-  const unexplained = words.filter(w => !FILLER.has(w) && parseBotIntent(w).domain === null);
+  const unexplained = words.filter(w => !FILLER.has(w) && parseBotIntent(w).domain === null
+    && !(rules.domain === "marketplace" && MARKETPLACE_GENERIC.test(w)));
+  if (rules.domain === "marketplace" && !rules.search && !itemWords.length && unexplained.length === 1) {
+    // E.g. "buy a desk in Berlin" / "Schreibtisch kaufen in Berlin". The local
+    // shortcut must not turn a specific item request into an unconstrained search.
+    if (unexplained[0].length > 60) return { sufficient: false, itemWords: [] };
+    itemWords.push(unexplained[0]);
+  }
   return { sufficient: unexplained.length <= 1, itemWords: itemWords.slice(0, 2) };
 }
 
