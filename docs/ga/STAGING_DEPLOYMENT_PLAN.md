@@ -1,4 +1,4 @@
-# Staging deployment plan: budget migrations, then functions (2026-12-19)
+# Staging deployment plan: five migrations, then two functions (2026-12-19)
 
 **Target:** `stuora-staging`, project `uptjcspizukpjcoayhtn`, eu-central-1, PostgreSQL 17. Nothing else.
 **State:** rehearsed locally, **not executed**. It starts only after independent review and QA integration of #91–#95.
@@ -10,23 +10,31 @@ The approval requires a recoverable backup first. None exists:
 - `ops-monitor.yml` (weekly backup, six-hourly health check) is not on `main`. GitHub runs schedules only from the default branch, so it has never run; there are no backup artifacts.
 - The connected Supabase tools cannot run `pg_dump`.
 
-**Owner step, once,** on a computer with `pg_dump` 17 and `age`:
+**Owner step, once** (PostgreSQL 17 and `age` installed; macOS: `brew install postgresql@17 age`), from a checkout of #99:
 
-1. `age-keygen -o gismate-backup.key` and store the key outside GitHub and chat.
-2. `DB_URL='<session pooler string from the Supabase dashboard>' RECIPIENT='age1…' scripts/backup/gismate-backup.sh staging.tar.age` from a checkout that includes #91.
-3. Restore it into an empty local PostgreSQL with `scripts/backup/gismate-restore.sh` (`TARGET_URL`, `IDENTITY`). It verifies row counts and hashes itself.
+```
+mkdir -p ~/gismate-backup
+scripts/backup/staging-backup-and-verify.sh ~/gismate-backup
+```
 
-Storage files are not in this backup. `docs/GISMATE_BACKUP_RESTORE.md` covers them.
+It asks for the session-pooler connection string without showing it, accepts only project `uptjcspizukpjcoayhtn`, makes one consistent encrypted backup, restores it into a throwaway local database, compares every table and writes a proof file without personal data: recovery point, SHA-256, row counts, broken links. **Send only the proof file.** Keep the key apart from the backup.
+
+Staging holds no stored files today (checked 19 December), so the database backup covers everything there except settings, secrets and function code. Auth sessions are not included: everyone signs in again after a restore.
 
 ## Order
 
-| Step | Action | Check | Rollback |
-|---|---|---|---|
-| 0 | Confirm project id and name; backup restored and verified | `get_project`; restore output | n/a |
-| 1 | `20261212121000_ticketmaster_budget` | function exists; `service_role` only; table RLS on | see note |
-| 2 | `20261213190000_ai_provider_budget` | as above; 3 tables, 2 limit rows | `supabase/rollback/…ai_provider_budget.down.sql` |
-| 3 | Deploy `external-data` (live: v31) | signed-in event search; 401 without token; logs show no `QUOTA` | redeploy `deploy/edge-origin-20261213/patched/external-data` |
-| 4 | Deploy `stuora-assistant` (live: v23) | local query uses no provider; complex query reserves and settles | redeploy `deploy/edge-origin-20261213/patched/stuora-assistant` |
+| Step | Action | Approved? | Check | Rollback |
+|---|---|---|---|---|
+| 0 | Project id and name; proof file reviewed | yes | `get_project`; proof | n/a |
+| 1 | `20261212121000_ticketmaster_budget` | yes | function and grants | refuses within 24 h of use |
+| 2 | `20261213190000_ai_provider_budget` | yes | 3 tables, 2 limit rows | refuses within 24 h of use |
+| 3 | `20261219070000_ai_budget_lock_order` (#100) | **no, new** | two functions replaced | down script, any time |
+| 4 | `20261219050000_vbb_cache` (#96) | conditionally | typed text refused | down script, any time |
+| 5 | `20261219060000_fast_visibility_rules` (#97) | conditionally | five policies, one foreign key; private schema not reachable by API | down script, any time |
+| 6 | Deploy `external-data` (live: v31) | yes, after 1 and 4 | event and journey search; 401 without token | redeploy `patched/external-data` |
+| 7 | Deploy `stuora-assistant` (live: v23) | yes, after 2 and 3 | local query uses no provider; complex query reserves and settles | redeploy `patched/stuora-assistant` |
+
+Steps 2 and 3 belong together: without step 3 the budget has the deadlock found in review (AI-01).
 
 On 19 December both live functions were compared file by file with those `patched/` directories: **identical**. They are the rollback packages.
 
@@ -34,21 +42,15 @@ On 19 December both live functions were compared file by file with those `patche
 - Functions first, database second. The other way round breaks the running function.
 - The Ticketmaster down script refuses while any slot is under 24 hours old (it protects the provider quota). Within that window, roll back the function only; the unused table is harmless.
 
-## Rehearsal (isolated PostgreSQL 16, synthetic data)
+## Rehearsal (isolated PostgreSQL 16, staging's table shapes, synthetic data)
 
-Both migrations are older than one already applied on staging, so they were applied on top of every later migration, as they will be there.
+All five were applied in this order on top of every migration staging already has, rolled back in reverse, and applied again.
 
-- Applied in 53–57 ms. Catalogue change: 4 functions and 4 tables, nothing else.
-- All four functions pin `search_path`. `anon` and `authenticated` can execute none of them. All four tables have RLS and no API-role access, including `service_role`.
-- Fail-safe: second slot within 510 ms refused; slot at the 4,500/day cap refused; unknown provider, missing token count and over-limit reservation refused; unknown settlement changes nothing.
-- Parallel sessions never overshoot: CI job `ai-budget-concurrency`.
-- Rollback and reinstall, twice: catalogue identical to the start (421 entries).
+- 35 to 56 ms each. Full rollback: catalogue identical to the start (421 entries). Reinstall: identical.
+- Budget functions: `service_role` only. Visibility functions: `authenticated` only. Every one pins `search_path`.
+- Steps 3 to 5 set `lock_timeout` to 3 seconds, so a busy table makes them fail cleanly.
 
 **If the database refuses or errors:** no AI provider is called and keyword search answers; Ticketmaster reports unavailable.
-
-## Not covered by the current approval
-
-`20261219050000_vbb_cache` (#96) and `20261219060000_fast_visibility_rules` (#97) are new. Each needs its own approval.
 
 ## Acceptance afterwards
 

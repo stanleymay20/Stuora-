@@ -9,12 +9,12 @@
 | Condition | Status | Evidence or reason |
 |---|---|---|
 | No open critical or high security finding | **Partly verified** | None known. Staging permissions pattern-checked read only. No external penetration test |
-| No release-blocking defect | **Failed until merged** | Listing search took 26 s at 20,000 listings (fix: #97) |
+| No release-blocking defect | **Failed until merged** | Listing search took 42 s at 20,000 listings (fix: #97) |
 | No known cross-account leak | **Partly verified** | CI database tests; STAGING 17 Dec with six accounts on an older build (PR #85) |
 | CI green on the exact release candidate | **Blocked** | No release candidate yet; per-pull-request results are in the review package |
-| Independent review | **Blocked** | Codex limit reached; ChatGPT review pending |
+| Independent review | **Blocked** | Preliminary review 19 Dec: #96, #97 changes requested (answered), others on hold. No approval yet |
 | Staging acceptance | **Blocked** | Needs merge, backup and network access |
-| Recovery exercise | **Partly verified** | CI, synthetic data. No backup of staging has ever been made. Files not covered |
+| Recovery exercise | **Partly verified** | CI drill now with real account shapes; owner command tested locally. **No backup of staging has ever been made** |
 | Performance against an agreed workload | **Not met** | LOCAL database only. No workload agreed |
 | Legal documents approved | **Blocked** | Needs a lawyer and owner facts |
 | Monitoring and incident procedures | **Not met** | Runbook written; monitoring does not run |
@@ -29,9 +29,9 @@
 | Web / PWA | NO-GO | Build, offline shell, DE/EN, axe, keyboard test | merge, staging run, email, legal, real screen reader |
 | iOS | NO-GO | JavaScript bundle | membership status, new build, device test |
 | Android | NO-GO | JavaScript bundle, older signed build | new build, device test, Play setup |
-| Backend | NO-GO | Authorization and concurrency tests | two approved migrations, two new ones, backup, monitoring |
+| Backend | NO-GO | Authorization and concurrency tests | five migrations, backup, monitoring |
 | Employer platform | NO-GO (stays off) | 42 database tests in its suite pass | live approval, vacancy and revocation run with the owner as admin |
-| AI assistant | NO-GO | Grounding, fallback and budget tests | shared budget is **not active** on staging; provider agreement |
+| AI assistant | NO-GO | Grounding, fallback and budget tests | shared budget **not active** on staging; fallback model withdrawn by Cloudflare; provider agreement |
 
 ## Defects found on 19 December
 
@@ -46,18 +46,14 @@
 | 7 | Four unpinned workflow actions | Low | Fixed in #96 |
 | 8 | Anyone can merge over red CI | Medium | Proposal written |
 | 9 | Legal pages English only | Owner decision | Open |
+| 10 | AI budget deadlock, under-reservation, rollback forgetting usage | Medium | Fixed in #100, unreviewed |
+| 11 | AI fallback model withdrawn on 30 May 2026 | Medium | #100; needs a tested replacement |
+| 12 | Restore never proven for real account records | High | Fixed with #99, unreviewed |
+| 13 | Backups would be stored in a public repository | High | Blocked in #99; private storage needed |
 
-## Load test (LOCAL, 2 cores, database only, 20 concurrent readers, 5,000 members, 20,000 listings)
+## Load test
 
-| Query | Before p50 | After p50 | After p95 | After req/s |
-|---|---|---|---|---|
-| Browse marketplace | 26,528 ms | 92 ms | 110 ms | 216 |
-| Search, no match | 26,237 ms | 56 ms | 64 ms | 360 |
-| Conversations | 8 ms | 9 ms | 15 ms | 2,209 |
-| Messages | 1 ms | 1 ms | 1 ms | 19,790 |
-| People search | 3,740 ms | 15 ms | 22 ms | 1,358 |
-
-Proposed target to agree: p95 under 500 ms at 20 concurrent readers through the real API. Not measured: API, sign-in, functions, uploads, web vitals.
+Isolated database only; figures and method in `REVIEW_RESPONSE_20261219.md`. Mixed queries, 20 readers: p95 348 ms (normal data), 430 ms (adverse). Proposed acceptance limit: p95 below 500 ms at 20 readers **through the real staging API**. Not measured: API, sign-in, functions, uploads, web vitals.
 
 ## Corrections to earlier statements
 

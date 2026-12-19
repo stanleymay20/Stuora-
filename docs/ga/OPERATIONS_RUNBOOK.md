@@ -5,7 +5,7 @@
 | Signal | Where | Act when |
 |---|---|---|
 | Auth and API up | `ops-monitor`, every 6 h (a failure emails the owner) | any failure |
-| Weekly backup | `ops-monitor`, Sundays | missing, failed or under 10 kB |
+| Backup | By hand: `scripts/backup/staging-backup-and-verify.sh`. The scheduled job refuses while the repository is public | older than 7 days |
 | Function errors | Supabase logs: `request_refused`, `provider_failed`, `cache_write_failed` | repeated `UNAVAILABLE` or `QUOTA`; any `cache_write_failed` |
 | AI budget | `private.ai_provider_budget` against `ai_provider_limits` | day tokens over 80% |
 | Slow queries | Supabase query performance | p95 over 500 ms |
@@ -18,6 +18,7 @@ A 6-hourly check means up to 6 hours before an outage is noticed. Proposed targe
 
 | Problem | Stop the harm | Recover |
 |---|---|---|
+| AI fallback silent | Logs show `provider_disabled`: set `CLOUDFLARE_AI_MODEL` to a listed model | test one question |
 | AI assistant wrong or costly | Edge secret `STUORA_AI_ASSISTANT` off; the app falls back to keyword search | redeploy the last good version |
 | Event or VBB provider failing | remove that provider's secret; the app shows a notice | restore the secret |
 | Employer platform abused | delete the row in `private.employer_window`; vacancies disappear at once | reopen deliberately |
