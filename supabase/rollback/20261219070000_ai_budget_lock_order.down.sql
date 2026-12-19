@@ -1,6 +1,21 @@
 -- Restores the functions of 20261213190000 exactly. Counters and ledger are kept.
+-- The old functions can deadlock, so provider calls must stop first:
+--   1. switch the assistant off (STUORA_AI_ASSISTANT) or redeploy the function version from before the budget;
+--   2. wait five minutes, so that every call has ended (one call is cut off after seconds);
+--   3. run this file. It refuses while a reservation is younger than five minutes.
+-- Keep the assistant off, or reapply the migration, before provider calls start again.
 begin;
 set local lock_timeout = '3s';
+do $$
+declare v_last timestamptz;
+begin
+  -- Nobody may reserve or settle between this check and the commit.
+  lock table private.ai_provider_budget, private.ai_provider_reservations in exclusive mode;
+  select max(reserved_at) into v_last from private.ai_provider_reservations;
+  if v_last > now() - interval '5 minutes' then
+    raise exception 'AI provider calls are still running: switch the assistant off and wait until %', v_last + interval '5 minutes' using errcode = '55000';
+  end if;
+end $$;
 
 create or replace function public.reserve_ai_provider_call(p_provider text, p_tokens integer)
 returns uuid language plpgsql security definer set search_path = '' as $$
