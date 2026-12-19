@@ -232,6 +232,8 @@ jobs:
         run: node --experimental-strip-types --test tests/i18n-catalogue.test.mjs
       - name: Typed prices (comma or dot, exact cents)
         run: node --experimental-strip-types --test tests/listing-price.test.mjs
+      - name: Moderation notices render in German with user content unchanged
+        run: node --experimental-strip-types --test tests/notice-text.test.mjs
 
       - name: Install browser for account regression tests
         run: npx playwright install --with-deps chromium
@@ -322,4 +324,14 @@ jobs:
             done
             deno check --no-lock --config "$d/group-file-download/deno.json" "$d/group-file-download/index.ts"
             deno check --no-lock --config "$d/listing-photo-intake/listing-photo-intake/deno.json" "$d/listing-photo-intake/listing-photo-intake/index.ts"
+          done
+      - name: "#76 delete-account package: guard (live v16 baseline, only PR #76 files change)"
+        run: node --test deploy/delete-codes-20261214/package-guard.test.mjs
+      - name: "#76 delete-account package: behaviour on the packaged code"
+        run: deno test --allow-read --no-lock --node-modules-dir=none deploy/delete-codes-20261214/core.test.ts
+      - name: "#76 delete-account package: type-check baseline and patched"
+        run: |
+          set -euo pipefail
+          for kind in baseline patched; do
+            deno check --no-lock --config deploy/delete-codes-20261214/$kind/deno.json deploy/delete-codes-20261214/$kind/delete-account/index.ts
           done

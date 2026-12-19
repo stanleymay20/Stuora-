@@ -1,22 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useLanguage } from './i18n/LanguageProvider';
+import type { MessageKey } from './i18n/messages';
 
 const opportunities = [
   {
-    id: 'erasmus-traineeship',
-    title: 'Erasmus+ traineeship abroad',
-    details: 'For an internship abroad related to your degree. Enrolled master’s students at universities with an Erasmus Charter can apply through their international office.',
-    terms: 'Ask your university about available places, the grant amount and its deadline. A funded GISMA place has yet to be confirmed.',
+    id: 'erasmus-traineeship', copy: 'erasmus',
     url: 'https://erasmus-plus.ec.europa.eu/opportunities/individuals/students/traineeships-abroad-for-students',
   },
   {
-    id: 'fes-international',
-    title: 'Friedrich-Ebert-Stiftung scholarship',
-    details: 'For international students at a state or state-recognised German university. The foundation considers grades and civic engagement. German at B2 level is accepted, also without a certificate, even if your degree is taught in English.',
-    terms: 'Up to €992 a month plus health insurance; income above €400 a month is deducted. Master’s students apply before or at the start of the first semester: by 30 November (winter) or 31 May (summer). Programmes shorter than three semesters are not funded.',
+    id: 'fes-international', copy: 'fes',
     url: 'https://www.fes.de/studienfoerderung/stipendium/grundfoerderung-fuer-auslaender-innen',
-    moreUrl: 'https://www.fes.de/studienfoerderung/information-in-english/', moreLabel: 'FES information in English',
+    moreUrl: 'https://www.fes.de/studienfoerderung/information-in-english/', moreLabel: 'funding.fes.more' as MessageKey,
   },
 ];
 
@@ -24,15 +20,17 @@ type Progress = 'Saved' | 'Applied' | null;
 
 function FundingCard({ award, userId }: { award: typeof opportunities[number]; userId: string }) {
   const key = 'funding:' + userId + ':' + award.id;
+  const { t } = useLanguage();
+  const text = (part: 'title' | 'details' | 'terms') => t(`funding.${award.copy}.${part}` as MessageKey);
   const [progress, setProgress] = useState<Progress>(null);
   const [ready, setReady] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<MessageKey | ''>('');
   const writing = useRef(false);
   useEffect(() => {
     let active = true;
     AsyncStorage.getItem(key).then(value => {
       if (active) { setProgress(value === 'Saved' || value === 'Applied' ? value : null); setReady(true); }
-    }).catch(() => { if (active) setError('Could not read your tracker. Reopen Funding to retry.'); });
+    }).catch(() => { if (active) setError('funding.readFailed'); });
     return () => { active = false; };
   }, [key]);
   async function update(value: Progress) {
@@ -42,31 +40,32 @@ function FundingCard({ award, userId }: { award: typeof opportunities[number]; u
       if (value) await AsyncStorage.setItem(key, value);
       else await AsyncStorage.removeItem(key);
       setProgress(value); setError('');
-    } catch { setError('Could not save your update. Please retry.'); }
+    } catch { setError('funding.saveFailed'); }
     finally { writing.current = false; }
   }
   return <View style={styles.card}>
-    <Text style={styles.title}>{award.title}</Text>
-    <Text>{award.details}</Text><Text>{award.terms}</Text>
-    <Pressable accessibilityRole="link" onPress={() => Linking.openURL(award.url).catch(() => setError('Could not open the programme website.'))}>
-      <Text style={styles.action}>Official programme details</Text>
+    <Text style={styles.title}>{text('title')}</Text>
+    <Text>{text('details')}</Text><Text>{text('terms')}</Text>
+    <Pressable accessibilityRole="link" onPress={() => Linking.openURL(award.url).catch(() => setError('funding.linkFailed'))}>
+      <Text style={styles.action}>{t('funding.official')}</Text>
     </Pressable>
-    {'moreUrl' in award && !!award.moreUrl && <Pressable accessibilityRole="link" onPress={() => Linking.openURL(award.moreUrl).catch(() => setError('Could not open the programme website.'))}>
-      <Text style={styles.action}>{award.moreLabel}</Text>
+    {'moreUrl' in award && !!award.moreUrl && <Pressable accessibilityRole="link" onPress={() => Linking.openURL(award.moreUrl).catch(() => setError('funding.linkFailed'))}>
+      <Text style={styles.action}>{t(award.moreLabel)}</Text>
     </Pressable>}
-    {progress && <Text>My status: {progress}</Text>}
+    {progress && <Text>{t('funding.status', { status: t(`funding.status.${progress}`) })}</Text>}
     <View style={styles.row}>
-      {progress === null && <Pressable accessibilityRole="button" disabled={!ready} onPress={() => update('Saved')}><Text style={styles.action}>Save opportunity</Text></Pressable>}
-      {progress !== 'Applied' && <Pressable accessibilityRole="button" disabled={!ready} onPress={() => update('Applied')}><Text style={styles.action}>Mark as applied</Text></Pressable>}
-      {progress && <Pressable accessibilityRole="button" onPress={() => update(null)}><Text style={styles.action}>Clear status</Text></Pressable>}
+      {progress === null && <Pressable accessibilityRole="button" disabled={!ready} onPress={() => update('Saved')}><Text style={styles.action}>{t('funding.save')}</Text></Pressable>}
+      {progress !== 'Applied' && <Pressable accessibilityRole="button" disabled={!ready} onPress={() => update('Applied')}><Text style={styles.action}>{t('funding.markApplied')}</Text></Pressable>}
+      {progress && <Pressable accessibilityRole="button" onPress={() => update(null)}><Text style={styles.action}>{t('funding.clear')}</Text></Pressable>}
     </View>
-    {!!error && <Text accessibilityRole="alert">{error}</Text>}
+    {!!error && <Text accessibilityRole="alert">{t(error)}</Text>}
   </View>;
 }
 
 export default function StudentFunding({ userId }: { userId: string }) {
+  const { t } = useLanguage();
   return <View style={styles.list}>
-    <Text>Apply with the provider. You can track your progress on this device.</Text>
+    <Text>{t('funding.intro')}</Text>
     {opportunities.map(award => <FundingCard key={userId + award.id} userId={userId} award={award} />)}
   </View>;
 }

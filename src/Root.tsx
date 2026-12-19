@@ -4,14 +4,14 @@ import { SafeAreaProvider, SafeAreaView, initialWindowMetrics } from 'react-nati
 import App from '../App';
 import AccountPanel from './account/AccountPanel';
 import { AuthProvider, useAuth } from './account/AuthProvider';
-import { LanguageProvider, useLanguage } from './i18n/LanguageProvider';
+import { LanguageProvider, translateKnown, useLanguage } from './i18n/LanguageProvider';
 import StudentSavingsOverlay from './StudentSavingsOverlay';
 import ErrorBoundary from './ui/ErrorBoundary';
 
 // A password-recovery session must not expose the rest of the app.
 function RootContent() {
   const { recoveryMode, recoveryComplete, linkNotice, dismissLinkNotice, session, dismissRecovery } = useAuth();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const [savingsOpen, setSavingsOpen] = useState(false);
   if (recoveryMode || recoveryComplete) {
     return (
@@ -25,7 +25,7 @@ function RootContent() {
   }
   const banner = linkNotice ? (
     <View accessibilityRole="alert" testID="auth-link-notice" style={styles.banner}>
-      <Text style={styles.bannerText}>{linkNotice}</Text>
+      <Text style={styles.bannerText}>{translateKnown(language, linkNotice)}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel={t('root.dismiss')} onPress={dismissLinkNotice} style={styles.bannerClose}><Text style={styles.bannerCloseText}>OK</Text></Pressable>
     </View>
   ) : null;

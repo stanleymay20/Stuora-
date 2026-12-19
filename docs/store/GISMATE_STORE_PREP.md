@@ -4,6 +4,8 @@ Nothing submitted, nothing paid. Text below is ready to paste once the domain an
 
 ## 1. Accounts (reuse, no new registration)
 
+> **Superseded in part (14 Dec):** the current store state (TestFlight 0.1.7 (2), Play internal 0.1.7 (8), both listings still named Stuora, Apple EU trader declaration pending, Play 0/12 setup and 0 closed testers) is in `GISMATE_MOBILE_STORE_20261214.md`, which also has the checklist and updated DE/EN listing drafts. The table below is the 9 Dec state.
+
 | Store | Existing record | What to confirm |
 |---|---|---|
 | Google Play | App `4972345199985000037`, package `com.stuora.app`, release 0.1.5 (6) on Internal testing since 19 Nov 2026 | The $25 registration is already paid. Developer account in good standing; developer name and contact email can be changed to GISMATE in Play Console settings. Personal developer accounts created after Nov 2023 must run a closed test with at least 12 testers for 14 days before production access: check the Dashboard |

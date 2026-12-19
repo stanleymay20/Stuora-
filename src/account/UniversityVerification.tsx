@@ -5,7 +5,7 @@ import {
   confirmInstitutionCode, removeAffiliation, requestInstitution, sendInstitutionCode, type StudentVerification,
 } from './verification';
 import { VerificationError } from './verification';
-import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
 import type { MessageKey } from '../i18n/messages';
 
 // A message key (translated at render), or text a server function produced ({ raw }).
@@ -21,7 +21,7 @@ export default function UniversityVerification({ state, loading, failed, onChang
   state: StudentVerification | null; loading: boolean; failed: boolean; onChanged: () => void;
 }) {
   const { t, language } = useLanguage();
-  const show = (c: Copy) => !c ? '' : 'raw' in c ? c.raw : t(c.key, c.vars);
+  const show = (c: Copy) => !c ? '' : 'raw' in c ? translateKnown(language, c.raw) : t(c.key, c.vars);
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [step, setStep] = useState<'email' | 'code'>('email');

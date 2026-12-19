@@ -28,6 +28,19 @@ export function translate(language: Language, key: MessageKey, vars: Record<stri
   return catalogues[language][key].replace(/\{(\w+)\}/g, (match, name: string) => name in vars ? String(vars[name]) : match);
 }
 
+/**
+ * Some pure modules (photo upload, group files, email-link notice, journey planner) return fixed
+ * English sentences. Shown through this, a sentence that matches an English catalogue entry
+ * appears in the current language; anything else (user content, server text) is returned unchanged.
+ */
+let english: Map<string, MessageKey> | null = null;
+export function translateKnown(language: Language, text: string): string {
+  if (language === 'en' || !text) return text;
+  english ??= new Map((Object.keys(catalogues.en) as MessageKey[]).map(key => [catalogues.en[key], key] as const).reverse());
+  const key = english.get(text);
+  return key ? catalogues[language][key] : text;
+}
+
 type LanguageContextValue = {
   language: Language;
   setLanguage: (next: Language) => void;
