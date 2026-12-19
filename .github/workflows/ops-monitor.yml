@@ -90,7 +90,7 @@ jobs:
           size=$(stat -c %s "out/gismate-$stamp.tar.age")
           if [ "$size" -lt 10000 ]; then echo "::error::Backup is suspiciously small ($size bytes)"; exit 1; fi
           sha256sum "out/gismate-$stamp.tar.age" | tee "out/gismate-$stamp.sha256"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: hashFiles('out/*.tar.age') != ''
         with:
           name: gismate-backup

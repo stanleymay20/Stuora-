@@ -123,6 +123,38 @@ Deno.test("outages, refused keys and malformed replies become one safe 503 witho
   } finally { console.warn = warn; }
 });
 
+Deno.test("a refused key or a struggling VBB is left alone; an unreadable answer is not a reason to pause", async () => {
+  const warn = console.warn; console.warn = () => {};
+  try {
+    for (const [route, seconds] of [
+      [{ status: 403, body: {} }, 3600], [{ status: 429, body: {} }, 600], [{ status: 503, body: {} }, 60], ["throw", 60], [{ status: 200, body: { errorCode: "SVC_PARAM" } }, 0],
+    ] as const) {
+      const calls: string[] = [], ttl: Record<string, number> = {}; const cache = new Map<string, unknown>(); let quota = 0;
+      const { d } = deps({
+        fetcher: fetcher({ "location.name": route as never }, calls), consumeQuota: async () => { quota++; return true; },
+        cacheGet: async (p, k) => cache.get(`${p}|${k}`) ?? null, cachePut: async (p, k, v, s) => { cache.set(`${p}|${k}`, v); ttl[p] = s; },
+      });
+      const unavailable = (e: unknown) => (e as HttpError).code === "TRANSIT_UNAVAILABLE";
+      await assert.rejects(planJourney(d, "Alexanderplatz", "Potsdam Hbf"), unavailable);
+      const before = calls.length;
+      await assert.rejects(planJourney(d, "Zoologischer Garten", "Potsdam Hbf"), unavailable);
+      assert.equal(ttl["vbb-pause"] ?? 0, seconds);
+      assert.equal(calls.length > before, seconds === 0, "a paused VBB is not called for another student");
+      assert.equal(quota, seconds ? 1 : 2, "a paused search costs the student nothing");
+    }
+  } finally { console.warn = warn; }
+});
+
+Deno.test("matched stops are cached; an address a student typed is not", async () => {
+  const { d, cache } = deps({ fetcher: (async (url: string) => {
+    const u = new URL(url);
+    const body = u.pathname.endsWith("/trip") ? TRIP : u.searchParams.get("input")!.startsWith("Alex") ? LOC_ALEX : LOC_CAMPUS;
+    return new Response(JSON.stringify(body));
+  }) as typeof fetch });
+  await planJourney(d, "Alexanderplatz", "Donaustraße 42, 12043 Berlin");
+  assert.deepEqual([...cache.keys()].filter(k => k.startsWith("vbb-place")), ["vbb-place|test|alexanderplatz"]);
+});
+
 Deno.test("input is validated and the feature is off without a key", async () => {
   await assert.rejects(planJourney(deps({ transit: null }).d, "A", "B"), (e: unknown) => (e as HttpError).code === "FEATURE_DISABLED");
   for (const bad of ["", "x", "a".repeat(121), "Alex<script>", 42]) {

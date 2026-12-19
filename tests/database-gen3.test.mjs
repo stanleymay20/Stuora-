@@ -300,6 +300,12 @@ test('AI and external data quotas are service-only, fair and throttled', async (
   assert.deepEqual((await svc(`select public.external_cache_get('ticketmaster','koeln') p`)).rows[0].p, { items: [1] });
   await assert.rejects(svc(`select public.external_cache_put('ticketmaster','k','{}'::jsonb, 10)`), e => e.code === '22023');
   await assert.rejects(svc(`select public.external_cache_put('evil','k','{}'::jsonb, 600)`), e => e.code === '23514');
+  // Every provider name the Edge code caches under must pass the database allow-list:
+  // a mismatch fails silently at runtime (this is how VBB went uncached).
+  const edge = ['core.ts', 'transit.ts', 'index.ts'].map(f => readFileSync(new URL('../supabase/functions/external-data/' + f, import.meta.url), 'utf8')).join('\n');
+  const names = [...new Set([...edge.matchAll(/cachePut\(\s*"([a-z-]+)"/g), ...edge.matchAll(/external_cache_put", \{ p_provider: "([a-z-]+)"/g)].map(m => m[1]))];
+  assert.ok(names.includes('vbb-trip') && names.includes('vbb-place') && names.includes('nominatim'), names.join());
+  for (const name of names) await svc(`select public.external_cache_put('${name}','contract','{"a":1}'::jsonb, 60)`);
   await db.exec(`update private.external_cache set fetched_at = now() - interval '2 hours', expires_at = now() - interval '1 hour'`);
   assert.equal((await svc(`select public.external_cache_get('ticketmaster','koeln') p`)).rows[0].p, null);
   await db.close();

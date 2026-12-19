@@ -192,7 +192,20 @@ function cleanPlaceText(value: unknown, field: string): string {
   return v;
 }
 
-/** Plan a journey: both places resolved (cached for a week), trips cached for one minute. */
+/**
+ * How long to leave VBB alone after a failure, shared by every Edge instance. VBB may switch
+ * an ID off when it overloads the system, so a refused key or a struggling server must not
+ * be asked again for every student. Other failures (an unreadable answer) do not pause it.
+ */
+export function pauseSeconds(err: unknown): number {
+  const reason = err instanceof TransitFailure ? err.message : "";
+  if (reason === "vbb auth") return 3600;
+  if (reason === "vbb 429") return 600;
+  return reason === "vbb timeout" || /^vbb 5\d\d$/.test(reason) ? 60 : 0;
+}
+const unavailable = () => new HttpError(503, "TRANSIT_UNAVAILABLE", "VBB journey planning is unavailable right now. Use the VBB planner link instead.");
+
+/** Plan a journey: matched stops cached for a week (typed addresses are not), trips for one minute. */
 export async function planJourney(deps: JourneyDeps, rawFrom: unknown, rawTo: unknown): Promise<JourneyReply> {
   if (!deps.transit) throw new HttpError(503, "FEATURE_DISABLED", "Journey planning is not enabled");
   const fromText = cleanPlaceText(rawFrom, "starting point"), toText = cleanPlaceText(rawTo, "destination");
@@ -203,6 +216,7 @@ export async function planJourney(deps: JourneyDeps, rawFrom: unknown, rawTo: un
   const tripKey = `${t.environment}|${fromText.toLowerCase()}|${toText.toLowerCase()}|${minute}`;
   const cached = await deps.cacheGet("vbb-trip", tripKey);
   if (cached && typeof cached === "object") return cached as JourneyReply;
+  if (await deps.cacheGet("vbb-pause", t.environment)) throw unavailable();
   if (!(await deps.consumeQuota())) throw new HttpError(429, "RATE_LIMIT", "Too many lookups. Try again later.");
   try {
     const place = async (text: string) => {
@@ -210,7 +224,7 @@ export async function planJourney(deps: JourneyDeps, rawFrom: unknown, rawTo: un
       const hit = await deps.cacheGet("vbb-place", key);
       if (hit && typeof hit === "object") return hit as TransitPlace;
       const found = await t.findPlace(text, deps.fetcher);
-      if (found) await deps.cachePut("vbb-place", key, found, 7 * 86400);
+      if (found?.kind === "stop") await deps.cachePut("vbb-place", key, found, 7 * 86400);
       return found;
     };
     const [from, to] = await Promise.all([place(fromText), place(toText)]);
@@ -223,6 +237,8 @@ export async function planJourney(deps: JourneyDeps, rawFrom: unknown, rawTo: un
     const reason = err instanceof TransitFailure ? err.message : err instanceof Error ? err.name : "unknown";
     console.warn(JSON.stringify({ event: "provider_failed", provider: "vbb", reason }));
     if (err instanceof HttpError) throw err;
-    throw new HttpError(503, "TRANSIT_UNAVAILABLE", "VBB journey planning is unavailable right now. Use the VBB planner link instead.");
+    const pause = pauseSeconds(err);
+    if (pause) await deps.cachePut("vbb-pause", t.environment, { reason }, pause);
+    throw unavailable();
   }
 }
