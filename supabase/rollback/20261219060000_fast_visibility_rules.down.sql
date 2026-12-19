@@ -16,6 +16,9 @@ alter policy a_member_only_read on public.profiles
 alter policy profiles_read_consented_or_self on public.profiles
   using (id = (select auth.uid())
          or (is_discoverable and discoverable_consented_at is not null and not private.is_suspended(id)));
+alter table private.employer_jobs drop constraint employer_jobs_listing_is_job;
+alter table private.employer_jobs drop column listing_kind;
+alter table public.listings drop constraint listings_id_kind_key;
 drop function private.current_user_audiences();
 drop function private.suspended_user_ids();
 drop function private.unconfirmed_listing_owner_ids();
