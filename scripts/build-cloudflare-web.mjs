@@ -56,6 +56,38 @@ export function deriveCloudflareOrigins(env) {
   return { origin: url, alias: alias ? `https://${alias}.${name}.pages.dev` : null };
 }
 
+export const EMPLOYER_QA_BRANCH = 'qa/employer-e04';
+export const EMPLOYER_QA_PROJECT = 'gismate-staging';
+
+/**
+ * The employer review UI is enabled ONLY for the approved QA preview: the
+ * qa/employer-e04 branch of the gismate-staging Pages project, built against
+ * the staging backend. Every other build gets it explicitly disabled, so a
+ * value inherited from the Pages dashboard or the shell can never switch it on.
+ * The database still refuses every employer action unless the owner opens a
+ * window; this only decides whether the screens are shipped in the bundle.
+ */
+export function employerPreviewEnabled(env) {
+  return env.CF_PAGES === '1'
+    && env.CF_PAGES_BRANCH === EMPLOYER_QA_BRANCH
+    && (env.GISMATE_PAGES_PROJECT ?? 'gismate') === EMPLOYER_QA_PROJECT
+    && env.EXPO_PUBLIC_STUORA_ENV === 'staging'
+    && env.EXPO_PUBLIC_SUPABASE_URL === STAGING_URL;
+}
+
+/**
+ * The AI assistant UI (calls to the stuora-assistant Edge Function) is switched on
+ * ONLY for the same approved QA preview as the employer screens. Every other
+ * Cloudflare Pages build gets it explicitly removed, so a value inherited from the
+ * Pages dashboard or the shell can never activate it outside the approved scope.
+ * (Mobile EAS profiles are configured separately in eas.json.) The server remains
+ * the gate: STUORA_AI_ASSISTANT, provider keys, JWT, student access and the
+ * per-student quota; on any failure the client falls back to keyword search.
+ */
+export function aiAssistantPreviewEnabled(env) {
+  return employerPreviewEnabled(env);
+}
+
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   try {
     const derived = deriveCloudflareOrigins(process.env);
@@ -65,6 +97,14 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
       if (derived.alias) env.EXPO_PUBLIC_STUORA_WEB_ORIGIN_ALIAS = derived.alias;
       else delete env.EXPO_PUBLIC_STUORA_WEB_ORIGIN_ALIAS;
       console.log(`GISMATE Cloudflare export for ${derived.origin}${derived.alias ? ' (alias ' + derived.alias + ')' : ''}`);
+    }
+    if (env.CF_PAGES === '1') {
+      if (employerPreviewEnabled(env)) env.EXPO_PUBLIC_GISMATE_EMPLOYERS = 'enabled';
+      else delete env.EXPO_PUBLIC_GISMATE_EMPLOYERS;
+      console.log(`GISMATE employer review UI: ${env.EXPO_PUBLIC_GISMATE_EMPLOYERS === 'enabled' ? 'ENABLED (QA preview ' + EMPLOYER_QA_BRANCH + ')' : 'disabled'}`);
+      if (aiAssistantPreviewEnabled(env)) env.EXPO_PUBLIC_STUORA_AI_ASSISTANT = 'enabled';
+      else delete env.EXPO_PUBLIC_STUORA_AI_ASSISTANT;
+      console.log(`GISMATE AI assistant UI: ${env.EXPO_PUBLIC_STUORA_AI_ASSISTANT === 'enabled' ? 'ENABLED (QA preview ' + EMPLOYER_QA_BRANCH + ')' : 'disabled'}`);
     }
     const cmd = process.platform === 'win32' ? 'npm.cmd' : 'npm';
     const result = spawnSync(cmd, ['run', 'export:web'], { stdio: 'inherit', env });

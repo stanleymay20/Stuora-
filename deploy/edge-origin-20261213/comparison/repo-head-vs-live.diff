@@ -1,0 +1,461 @@
+### external-data: external-data/index.ts  (live blob ed4cb0b40de8 -> repo supabase/functions/external-data/index.ts @ c72a545)
+--- live/external-data/external-data/index.ts
++++ repo@c72a545/supabase/functions/external-data/index.ts
+@@ -24,7 +24,7 @@
+   for (const origin of allowedOrigins(env.STUORA_STAGING_WEB_ORIGIN)) origins.add(origin);
+ }
+ const admin = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } });
+-const feeds = [ticketmasterProvider(env), adzunaProvider(env), bundesagenturProvider(env)]
++const feeds = [ticketmasterProvider(env, 5000, () => rpcBoolean("take_ticketmaster_slot")), adzunaProvider(env), bundesagenturProvider(env)]
+   .filter((p): p is FeedProvider => p !== null);
+ // Stored beside cached cities; city keys always start with a letter, so this cannot collide.
+ const BREAKER_KEY = "__refused__";
+### external-data: _shared/http.ts  (live blob 30eb573c210c -> repo supabase/functions/_shared/http.ts @ c72a545)
+--- live/external-data/_shared/http.ts
++++ repo@c72a545/supabase/functions/_shared/http.ts
+@@ -19,16 +19,31 @@
+     .filter(v => /^https:\/\/[a-z0-9.-]+(?::[0-9]{2,5})?$/.test(v) || /^http:\/\/(localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(v)));
+ }
+ 
+-// Only the GISMATE staging project serves the stable Cloudflare Pages site.
+-// Keep preview subdomains and unrelated projects outside this exception.
++// Only the GISMATE staging project serves these Cloudflare Pages origins: the
++// stable staging site and the stable alias of the branch-scoped employer QA
++// preview (branch qa/employer-e04). Exact strings only: per-deployment hash
++// subdomains, other branch aliases and unrelated projects stay rejected.
++export const STAGING_PROJECT_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
++export const STAGING_PAGES_ORIGINS: readonly string[] = Object.freeze([
++  "https://gismate-staging.pages.dev",
++  "https://qa-employer-e04.gismate-staging.pages.dev",
++]);
++
+ export function appOrigins(raw: string | undefined, projectUrl: string | undefined): Set<string> {
+   const origins = allowedOrigins(raw);
+-  if (projectUrl === "https://uptjcspizukpjcoayhtn.supabase.co") {
+-    origins.add("https://gismate-staging.pages.dev");
++  if (projectUrl === STAGING_PROJECT_URL) {
++    for (const origin of STAGING_PAGES_ORIGINS) origins.add(origin);
+   }
+   return origins;
+ }
+ 
++/** For functions configured with the single-origin STUORA_ALLOWED_WEB_ORIGIN secret. */
++export function singleSecretOrigins(single: string | undefined, projectUrl: string | undefined): Set<string> {
++  const origins = appOrigins(undefined, projectUrl);
++  for (const origin of allowedOrigins(single)) origins.add(origin);
++  return origins;
++}
++
+ export function corsHeaders(origin: string | null, allowed: Set<string>, methods = "POST, OPTIONS"): Record<string, string> {
+   const headers: Record<string, string> = { "Vary": "Origin" };
+   if (origin && allowed.has(origin)) {
+### external-data: external-data/providers.ts  (live blob 257fca92cf03 -> repo supabase/functions/external-data/providers.ts @ c72a545)
+--- live/external-data/external-data/providers.ts
++++ repo@c72a545/supabase/functions/external-data/providers.ts
+@@ -58,7 +58,7 @@
+ };
+ 
+ /** Ticketmaster Discovery API v2 (5,000 calls/day, 5 req/s on the default key). */
+-export function ticketmasterProvider(env: Env, timeoutMs = 5000): FeedProvider | null {
++export function ticketmasterProvider(env: Env, timeoutMs = 5000, acquire?: () => Promise<boolean>): FeedProvider | null {
+   const key = env.TICKETMASTER_API_KEY?.trim();
+   if (!key) return null;
+   const country = (env.TICKETMASTER_COUNTRY_CODE ?? "DE").trim().toUpperCase();
+@@ -81,11 +81,17 @@
+         params.set("city", city);
+       }
+       if (query) params.set("keyword", query);
++      if (acquire && !(await acquire())) throw new Error("ticketmaster 429");
+       const res = await fetchWithTimeout(fetcher, `https://app.ticketmaster.com/discovery/v2/events.json?${params}`, {
+         headers: { Accept: "application/json" },
+       }, timeoutMs);
+       if (!res.ok) throw new Error(`ticketmaster ${res.status}`);
+-      const data = await res.json() as { _embedded?: { events?: unknown[] } };
++      const data = await res.json() as { _embedded?: { events?: unknown[] }; page?: { totalElements?: number } };
++      if (!Array.isArray(data?._embedded?.events)) {
++        if (data?.page?.totalElements === 0 && data?._embedded?.events === undefined) return [];
++        throw new Error("ticketmaster invalid response");
++      }
++      if (!data._embedded.events.length && (data.page?.totalElements ?? 0) > 0) throw new Error("ticketmaster missing results");
+       return (data._embedded?.events ?? []).slice(0, 20).flatMap((raw): Opportunity[] => {
+         const e = raw as Record<string, any>;
+         const url = safeUrl(e.url, /^(?:[a-z0-9-]+\.)*(?:ticketmaster\.(?:de|com|co\.uk|at|ch|nl|be|fr|es|it|ie|pl|dk|se|no|fi)|livenation\.(?:de|com|co\.uk))$/);
+### stuora-assistant: _shared/http.ts  (live blob 30eb573c210c -> repo supabase/functions/_shared/http.ts @ c72a545)
+--- live/stuora-assistant/_shared/http.ts
++++ repo@c72a545/supabase/functions/_shared/http.ts
+@@ -19,16 +19,31 @@
+     .filter(v => /^https:\/\/[a-z0-9.-]+(?::[0-9]{2,5})?$/.test(v) || /^http:\/\/(localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(v)));
+ }
+ 
+-// Only the GISMATE staging project serves the stable Cloudflare Pages site.
+-// Keep preview subdomains and unrelated projects outside this exception.
++// Only the GISMATE staging project serves these Cloudflare Pages origins: the
++// stable staging site and the stable alias of the branch-scoped employer QA
++// preview (branch qa/employer-e04). Exact strings only: per-deployment hash
++// subdomains, other branch aliases and unrelated projects stay rejected.
++export const STAGING_PROJECT_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
++export const STAGING_PAGES_ORIGINS: readonly string[] = Object.freeze([
++  "https://gismate-staging.pages.dev",
++  "https://qa-employer-e04.gismate-staging.pages.dev",
++]);
++
+ export function appOrigins(raw: string | undefined, projectUrl: string | undefined): Set<string> {
+   const origins = allowedOrigins(raw);
+-  if (projectUrl === "https://uptjcspizukpjcoayhtn.supabase.co") {
+-    origins.add("https://gismate-staging.pages.dev");
++  if (projectUrl === STAGING_PROJECT_URL) {
++    for (const origin of STAGING_PAGES_ORIGINS) origins.add(origin);
+   }
+   return origins;
+ }
+ 
++/** For functions configured with the single-origin STUORA_ALLOWED_WEB_ORIGIN secret. */
++export function singleSecretOrigins(single: string | undefined, projectUrl: string | undefined): Set<string> {
++  const origins = appOrigins(undefined, projectUrl);
++  for (const origin of allowedOrigins(single)) origins.add(origin);
++  return origins;
++}
++
+ export function corsHeaders(origin: string | null, allowed: Set<string>, methods = "POST, OPTIONS"): Record<string, string> {
+   const headers: Record<string, string> = { "Vary": "Origin" };
+   if (origin && allowed.has(origin)) {
+### delete-account: _shared/http.ts  (live blob 30eb573c210c -> repo supabase/functions/_shared/http.ts @ c72a545)
+--- live/delete-account/_shared/http.ts
++++ repo@c72a545/supabase/functions/_shared/http.ts
+@@ -19,16 +19,31 @@
+     .filter(v => /^https:\/\/[a-z0-9.-]+(?::[0-9]{2,5})?$/.test(v) || /^http:\/\/(localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(v)));
+ }
+ 
+-// Only the GISMATE staging project serves the stable Cloudflare Pages site.
+-// Keep preview subdomains and unrelated projects outside this exception.
++// Only the GISMATE staging project serves these Cloudflare Pages origins: the
++// stable staging site and the stable alias of the branch-scoped employer QA
++// preview (branch qa/employer-e04). Exact strings only: per-deployment hash
++// subdomains, other branch aliases and unrelated projects stay rejected.
++export const STAGING_PROJECT_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
++export const STAGING_PAGES_ORIGINS: readonly string[] = Object.freeze([
++  "https://gismate-staging.pages.dev",
++  "https://qa-employer-e04.gismate-staging.pages.dev",
++]);
++
+ export function appOrigins(raw: string | undefined, projectUrl: string | undefined): Set<string> {
+   const origins = allowedOrigins(raw);
+-  if (projectUrl === "https://uptjcspizukpjcoayhtn.supabase.co") {
+-    origins.add("https://gismate-staging.pages.dev");
++  if (projectUrl === STAGING_PROJECT_URL) {
++    for (const origin of STAGING_PAGES_ORIGINS) origins.add(origin);
+   }
+   return origins;
+ }
+ 
++/** For functions configured with the single-origin STUORA_ALLOWED_WEB_ORIGIN secret. */
++export function singleSecretOrigins(single: string | undefined, projectUrl: string | undefined): Set<string> {
++  const origins = appOrigins(undefined, projectUrl);
++  for (const origin of allowedOrigins(single)) origins.add(origin);
++  return origins;
++}
++
+ export function corsHeaders(origin: string | null, allowed: Set<string>, methods = "POST, OPTIONS"): Record<string, string> {
+   const headers: Record<string, string> = { "Vary": "Origin" };
+   if (origin && allowed.has(origin)) {
+### institution-email: _shared/http.ts  (live blob 30eb573c210c -> repo supabase/functions/_shared/http.ts @ c72a545)
+--- live/institution-email/_shared/http.ts
++++ repo@c72a545/supabase/functions/_shared/http.ts
+@@ -19,16 +19,31 @@
+     .filter(v => /^https:\/\/[a-z0-9.-]+(?::[0-9]{2,5})?$/.test(v) || /^http:\/\/(localhost|127\.0\.0\.1):[0-9]{2,5}$/.test(v)));
+ }
+ 
+-// Only the GISMATE staging project serves the stable Cloudflare Pages site.
+-// Keep preview subdomains and unrelated projects outside this exception.
++// Only the GISMATE staging project serves these Cloudflare Pages origins: the
++// stable staging site and the stable alias of the branch-scoped employer QA
++// preview (branch qa/employer-e04). Exact strings only: per-deployment hash
++// subdomains, other branch aliases and unrelated projects stay rejected.
++export const STAGING_PROJECT_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
++export const STAGING_PAGES_ORIGINS: readonly string[] = Object.freeze([
++  "https://gismate-staging.pages.dev",
++  "https://qa-employer-e04.gismate-staging.pages.dev",
++]);
++
+ export function appOrigins(raw: string | undefined, projectUrl: string | undefined): Set<string> {
+   const origins = allowedOrigins(raw);
+-  if (projectUrl === "https://uptjcspizukpjcoayhtn.supabase.co") {
+-    origins.add("https://gismate-staging.pages.dev");
++  if (projectUrl === STAGING_PROJECT_URL) {
++    for (const origin of STAGING_PAGES_ORIGINS) origins.add(origin);
+   }
+   return origins;
+ }
+ 
++/** For functions configured with the single-origin STUORA_ALLOWED_WEB_ORIGIN secret. */
++export function singleSecretOrigins(single: string | undefined, projectUrl: string | undefined): Set<string> {
++  const origins = appOrigins(undefined, projectUrl);
++  for (const origin of allowedOrigins(single)) origins.add(origin);
++  return origins;
++}
++
+ export function corsHeaders(origin: string | null, allowed: Set<string>, methods = "POST, OPTIONS"): Record<string, string> {
+   const headers: Record<string, string> = { "Vary": "Origin" };
+   if (origin && allowed.has(origin)) {
+### institution-email: institution-email/core.ts  (live blob 07ac2767e48d -> repo supabase/functions/institution-email/core.ts @ c72a545)
+--- live/institution-email/institution-email/core.ts
++++ repo@c72a545/supabase/functions/institution-email/core.ts
+@@ -30,7 +30,7 @@
+ 
+ export function normaliseEmail(value: unknown): string {
+   const email = typeof value === "string" ? value.trim().toLowerCase() : "";
+-  if (email.length > 254 || !EMAIL.test(email)) throw new HttpError(400, "EMAIL", "Enter a valid university email address");
++  if (email.length > 254 || /[\x00-\x1f\x7f]/.test(email) || !EMAIL.test(email)) throw new HttpError(400, "EMAIL", "Enter a valid university email address");
+   return email;
+ }
+ 
+@@ -125,7 +125,7 @@
+   const password = env("GISMATE_SMTP_PASSWORD"), from = env("GISMATE_MAIL_FROM")?.trim();
+   const port = Number(env("GISMATE_SMTP_PORT") ?? "465");
+   if (!host || !username || !password || !from || port !== 465) return null;
+-  if (!/^[a-z0-9.-]+$/i.test(host) || /[\r\n]/.test(from) || !/<[^<>\s@]+@[^<>\s@]+>$|^[^<>\s@]+@[^<>\s@]+$/.test(from)) return null;
++  if (!/^[a-z0-9.-]+$/i.test(host) || !validSender(from) || /[\0\r\n]/.test(username + password)) return null;
+   return { host, port, username, password, from };
+ }
+ 
+@@ -134,8 +134,14 @@
+   return m ? m[1] : from;
+ }
+ 
++function validSender(from: string): boolean {
++  const mailbox = address(from);
++  if (mailbox.length > 254 || !EMAIL.test(mailbox.toLowerCase()) || /[\x00-\x1f\x7f]/.test(from)) return false;
++  return from === mailbox || /^[^<>,;:]*<[^<>]+>$/.test(from);
++}
++
+ export function encodeMessage(cfg: SmtpConfig, msg: { to: string; subject: string; text: string }, date = new Date(), id = crypto.randomUUID()): string {
+-  if (/[\r\n]/.test(msg.to + msg.subject) || !EMAIL.test(msg.to)) throw new Error("unsafe header");
++  if (!validSender(cfg.from) || /[\x00-\x1f\x7f]/.test(msg.to + msg.subject) || msg.to.length > 254 || !EMAIL.test(msg.to)) throw new Error("unsafe header");
+   const body = msg.text.replace(/\r?\n/g, "\r\n").split("\r\n").map(l => (l.startsWith(".") ? "." + l : l)).join("\r\n");
+   return [
+     `From: ${cfg.from}`,
+@@ -159,7 +165,14 @@
+     for (;;) {
+       const lines = pending.split("\r\n");
+       for (let i = 0; i < lines.length - 1; i++) {
+-        if (/^\d{3} /.test(lines[i])) {
++        if (!/^\d{3}[ -]/.test(lines[i]) || lines[i].slice(0, 3) !== lines[0].slice(0, 3)) {
++          throw new Error("Malformed SMTP reply");
++        }
++        if (lines[i][3] === " ") {
++          // No pipelining. A reply for a command we haven't sent is invalid.
++          if (lines.length !== i + 2 || lines[i + 1] !== "" || pending.length > 16_384) {
++            throw new Error("Unexpected SMTP reply");
++          }
+           const text = lines.slice(0, i + 1).join("\n");
+           pending = lines.slice(i + 1).join("\r\n");
+           return { code: Number(lines[i].slice(0, 3)), text };
+@@ -176,21 +189,30 @@
+     if (line !== null) {
+       const data = enc.encode(line + "\r\n");
+       let off = 0;
+-      while (off < data.length) off += await conn.write(data.subarray(off));
++      while (off < data.length) {
++        const written = await conn.write(data.subarray(off));
++        if (written <= 0) throw new Error("SMTP write failed");
++        off += written;
++      }
+     }
+     const r = await reply();
+     if (!expect.includes(r.code)) throw new Error(`SMTP ${r.code}`);
+     return r;
+   }
+   try {
++    const message = encodeMessage(cfg, msg);
+     await command(null, [220]);
+-    await command("EHLO [127.0.0.1]", [250]);
++    const hello = await command("EHLO [127.0.0.1]", [250]);
++    const supported = hello.text.split("\n").slice(1).some(line =>
++      /^250[ -]AUTH[ =]/i.test(line) && line.slice(9).toUpperCase().split(/\s+/).includes("PLAIN")
++    );
++    if (!supported) throw new Error("SMTP relay does not advertise AUTH PLAIN");
+     const plain = btoa(String.fromCharCode(...enc.encode(`\u0000${cfg.username}\u0000${cfg.password}`)));
+     await command(`AUTH PLAIN ${plain}`, [235]);
+     await command(`MAIL FROM:<${address(cfg.from)}>`, [250]);
+     await command(`RCPT TO:<${msg.to}>`, [250, 251]);
+     await command("DATA", [354]);
+-    await command(encodeMessage(cfg, msg) + "\r\n.", [250]);
++    await command(message + "\r\n.", [250]);
+     await command("QUIT", [221]).catch(() => undefined);
+   } finally {
+     conn.close();
+### group-file-download: index.ts  (live blob 5241145d825b -> repo supabase/functions/group-file-download/index.ts @ c72a545)
+--- live/group-file-download/index.ts
++++ repo@c72a545/supabase/functions/group-file-download/index.ts
+@@ -1,6 +1,7 @@
+ // Disabled-by-default staging-only read gateway. No public URLs or signed links.
+ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+ import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.117.3";
++import { singleSecretOrigins } from "../_shared/http.ts";
+ import { authorizedGroupDownload, DownloadDenied, type DownloadDeps, type FileRecord } from "./core.ts";
+ 
+ const STAGING_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
+@@ -10,6 +11,9 @@
+ const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+ const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ const allowedOrigin = Deno.env.get("STUORA_ALLOWED_WEB_ORIGIN") ?? "";
++// Matching set: the configured origin plus, on the staging project only, the exact
++// shared staging Pages origins. The single secret still drives the release gates.
++const allowedOrigins = singleSecretOrigins(allowedOrigin, url ?? undefined);
+ const admin = url === STAGING_URL && secret
+   ? createClient(url, secret, { auth: { persistSession: false, autoRefreshToken: false } })
+   : null;
+@@ -21,7 +25,7 @@
+     "X-Content-Type-Options": "nosniff",
+     "Vary": "Origin",
+   };
+-  if (origin && origin === allowedOrigin) {
++  if (origin !== null && allowedOrigins.has(origin)) {
+     result["Access-Control-Allow-Origin"] = origin;
+     result["Access-Control-Allow-Methods"] = "GET, OPTIONS";
+     result["Access-Control-Allow-Headers"] = "authorization, apikey, x-client-info";
+@@ -76,7 +80,7 @@
+       url !== STAGING_URL || !anonKey || !admin ||
+       Deno.env.get("STUORA_GROUP_FILES_ACTIVATION") !== "STAGING_APPROVED")
+     return errorResponse(503, "File downloads are not enabled", origin);
+-  if (origin && origin !== allowedOrigin)
++  if (origin && !allowedOrigins.has(origin))
+     return errorResponse(403,"Unapproved origin",null);
+   if (request.method === "OPTIONS") return new Response(null, {status: 204,headers:headers(origin)});
+   if (request.method !== "GET") return errorResponse(405,"Method not allowed",origin);
+### group-file-intake: group-file-intake/index.ts  (live blob 8934b38a33f1 -> repo supabase/functions/group-file-intake/index.ts @ c72a545)
+--- live/group-file-intake/group-file-intake/index.ts
++++ repo@c72a545/supabase/functions/group-file-intake/index.ts
+@@ -2,6 +2,7 @@
+ // is publicly readable, and the listing-media cutover remains untouched.
+ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+ import { createClient } from "npm:@supabase/supabase-js@2.117.3";
++import { singleSecretOrigins } from "../_shared/http.ts";
+ import { decodeAndEncode } from "../listing-photo-intake/processor.ts";
+ import { STAGING_API_URL } from "../listing-photo-intake/releaseGate.ts";
+ import { safeOriginalName, downloadableName, plausiblePdfHeader } from "./preflight.ts";
+@@ -16,6 +17,9 @@
+ const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+ const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ const webOrigin = Deno.env.get("STUORA_ALLOWED_WEB_ORIGIN") ?? "";
++// Matching set: the configured origin plus, on the staging project only, the exact
++// shared staging Pages origins. The single secret still drives the release gates.
++const webOrigins = singleSecretOrigins(webOrigin, url ?? undefined);
+ const admin = url === STAGING_API_URL && serviceKey
+   ? createClient(url, serviceKey, {auth:{persistSession:false,autoRefreshToken:false}})
+   : null;
+@@ -30,7 +34,7 @@
+     "X-Content-Type-Options":"nosniff",
+     "Vary":"Origin",
+   };
+-  if (origin && origin === webOrigin) {
++  if (origin !== null && webOrigins.has(origin)) {
+     headers["Access-Control-Allow-Origin"] = origin;
+     headers["Access-Control-Allow-Headers"] = "authorization, apikey, content-type, x-client-info";
+     headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
+@@ -85,7 +89,7 @@
+       Deno.env.get("STUORA_GROUP_FILES_ACTIVATION")!=="STAGING_APPROVED" ||
+       !/^https:\/\/[a-z0-9.-]+$/.test(webOrigin))
+     return reply(503,{error:"Group file uploads are not enabled"},origin);
+-  if (origin && origin!==webOrigin) return reply(403,{error:"Unapproved origin"},null);
++  if (origin && !webOrigins.has(origin)) return reply(403,{error:"Unapproved origin"},null);
+   if (request.method==="OPTIONS")return reply(200,{ok:true},origin);
+   if (request.method!=="POST")return reply(405,{error:"Method not allowed"},origin);
+ 
+### group-file-intake: listing-photo-intake/core.ts  (live blob 6391ad912274 -> repo supabase/functions/listing-photo-intake/core.ts @ c72a545)
+--- live/group-file-intake/listing-photo-intake/core.ts
++++ repo@c72a545/supabase/functions/listing-photo-intake/core.ts
+@@ -5,7 +5,9 @@
+  * No service keys are accepted or used here.
+  */
+ export const PHOTO_LIMIT = 6;
+-export const MAX_INPUT_BYTES = 5 * 1024 * 1024;
++// Clients upload a prepared photo (long edge <= 1600 px, JPEG); this bounds
++// upload size and decode cost per request on the free-tier Edge runtime.
++export const MAX_INPUT_BYTES = 2 * 1024 * 1024;
+ export const MAX_OUTPUT_BYTES = 5 * 1024 * 1024;
+ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+ 
+@@ -35,7 +37,7 @@
+   if (!validUuid(studentId) || !validUuid(listingId))
+     throw new MediaRejection('INVALID_ID', 400, 'Invalid listing identity');
+   if (!raw.length || raw.length > MAX_INPUT_BYTES)
+-    throw new MediaRejection('SIZE_LIMIT', 413, 'Photo exceeds the 5 MB upload limit');
++    throw new MediaRejection('SIZE_LIMIT', 413, 'Photo exceeds the 2 MB upload limit');
+   const listing = await deps.getListing(listingId);
+   requireListing(listing, studentId);
+   if (listing!.status !== 'active')
+### group-file-intake: listing-photo-intake/imagePreflight.ts  (live blob cefcffb56871 -> repo supabase/functions/listing-photo-intake/imagePreflight.ts @ c72a545)
+--- live/group-file-intake/listing-photo-intake/imagePreflight.ts
++++ repo@c72a545/supabase/functions/listing-photo-intake/imagePreflight.ts
+@@ -2,8 +2,8 @@
+ // BEFORE passing attacker-controlled bytes to ImageMagick WASM. These are not
+ // a substitute for the post-decode checks or the hosted runtime limits.
+ import { MAX_INPUT_BYTES, MediaRejection } from "./core.ts";
+-export const MAX_DECODED_PIXELS = 16_000_000;
+-export const MAX_IMAGE_SIDE = 8192;
++export const MAX_DECODED_PIXELS = 4_194_304; // 2048 x 2048: prepared photos only
++export const MAX_IMAGE_SIDE = 2048;
+ export type ImageHeader = { format: 'jpeg'|'png'|'webp'; width: number; height: number };
+ 
+ const bad = (code = "INVALID_IMAGE"): never => {
+@@ -113,7 +113,7 @@
+ }
+ export function inspectImageHeader(raw: Uint8Array): ImageHeader {
+   if (!(raw instanceof Uint8Array) || !raw.length || raw.length > MAX_INPUT_BYTES)
+-    throw new MediaRejection('SIZE_LIMIT',413,'Photo exceeds the 5 MB upload limit');
++    throw new MediaRejection('SIZE_LIMIT',413,'Photo exceeds the 2 MB upload limit');
+   if (raw.length >= 8 &&
+     [137,80,78,71,13,10,26,10].every((n,i)=>raw[i]===n)) return png(raw);
+   if (raw.length >= 4 && raw[0]===255 && raw[1]===216) return jpeg(raw);
+### group-file-intake: listing-photo-intake/releaseGate.ts  (live blob 6f7e9ea1b77b -> repo supabase/functions/listing-photo-intake/releaseGate.ts @ c72a545)
+--- live/group-file-intake/listing-photo-intake/releaseGate.ts
++++ repo@c72a545/supabase/functions/listing-photo-intake/releaseGate.ts
+@@ -6,7 +6,7 @@
+  * policy/client cutover. Environment variables can never activate it alone.
+  */
+ export const STAGING_API_URL = "https://uptjcspizukpjcoayhtn.supabase.co";
+-export const TRUSTED_MEDIA_WRITES_COMPILED_IN = false;
++export const TRUSTED_MEDIA_WRITES_COMPILED_IN = true;
+ export function trustedMediaWriteGate(
+   activation: string | undefined, apiUrl: string | undefined, webOrigin: string | undefined,
+ ): boolean {
+### listing-photo-intake: listing-photo-intake/index.ts  (live blob 02e46805a8a5 -> repo supabase/functions/listing-photo-intake/index.ts @ c72a545)
+--- live/listing-photo-intake/listing-photo-intake/index.ts
++++ repo@c72a545/supabase/functions/listing-photo-intake/index.ts
+@@ -3,6 +3,7 @@
+ // Real student images are never sent to an external LLM or third-party URL.
+ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+ import { createClient } from "npm:@supabase/supabase-js@2.117.3";
++import { singleSecretOrigins } from "../_shared/http.ts";
+ import { decodeAndEncode } from "./processor.ts";
+ import { STAGING_API_URL, trustedMediaWriteGate } from "./releaseGate.ts";
+ import {
+@@ -14,6 +15,9 @@
+ const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
+ const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+ const allowedOrigin = Deno.env.get("STUORA_ALLOWED_WEB_ORIGIN") ?? "";
++// Matching set: the configured origin plus, on the staging project only, the exact
++// shared staging Pages origins. The single secret still drives the release gates.
++const allowedOrigins = singleSecretOrigins(allowedOrigin, url ?? undefined);
+ // Missing custom browser-origin configuration is acceptable for DISABLED
+ // staging startup; never let it silently authorize mutations.
+ if (url !== STAGING_API_URL || !anonKey || !serviceKey)
+@@ -25,7 +29,7 @@
+     "Content-Type": "application/json", "Cache-Control": "no-store",
+     "Vary": "Origin",
+   };
+-  if (origin === allowedOrigin) {
++  if (origin !== null && allowedOrigins.has(origin)) {
+     headers["Access-Control-Allow-Origin"] = origin;
+     headers["Access-Control-Allow-Headers"] = "authorization, apikey, content-type, x-client-info";
+     headers["Access-Control-Allow-Methods"] = "POST, DELETE, OPTIONS";
+@@ -115,7 +119,7 @@
+   // and the coordinated client/Storage migration have been approved.
+   if (!trustedMediaWriteGate(Deno.env.get("STUORA_TRUSTED_MEDIA_ACTIVATION"), url, allowedOrigin))
+     return response(503, { code: "FEATURE_DISABLED", error: "Trusted uploads are not enabled" }, origin);
+-  if (origin && origin !== allowedOrigin) return response(403, { error: "Unapproved origin" }, null);
++  if (origin && !allowedOrigins.has(origin)) return response(403, { error: "Unapproved origin" }, null);
+   if (req.method === "OPTIONS") return response(200, { ok: true }, origin);
+   if (req.method !== "POST" && req.method !== "DELETE") return response(405, { error: "Unsupported method" }, origin);
+   let processingLease: { studentId: string; requestId: string } | null = null;

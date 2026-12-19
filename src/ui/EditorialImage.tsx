@@ -35,6 +35,8 @@ export function EditorialImage({ kind, style, label, cover = true }: {
       style={style}
       resizeMode={cover ? 'cover' : 'contain'}
       accessibilityLabel={label}
+      // role="img" on web: ARIA forbids naming a generic div, so screen readers skipped these labels.
+      accessibilityRole="image"
       accessible={true}
     />
   );
