@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { HttpError } from "../_shared/http.ts";
 import {
   type ChallengeResult, encodeMessage, generateCode, hashCode, type InstitutionEmailDeps, normaliseEmail, SENT_FLOOR_MS,
-  type SmtpConnection, smtpConfig, smtpSend, startVerification,
+  type SmtpConnection, smtpConfig, smtpSend, verificationEmail, startVerification,
 } from "./core.ts";
 
 const user = "11111111-1111-4111-8111-111111111111";
@@ -188,5 +188,16 @@ Deno.test("SMTP: require an advertised PLAIN mechanism and consistent replies", 
     await assert.rejects(smtpSend(s.conn,cfg,{to:"a@uni.example",subject:"Check",text:"body"}));
     assert.equal(s.received.length,1);
     assert.ok(s.isClosed());
+  }
+});
+
+Deno.test("the code email carries the code and the same promises in German and English, with an ASCII subject", () => {
+  for (const student of [true, false]) {
+    const { subject, text } = verificationEmail("a@uni.example", "01234567", "Universität Köln", student);
+    assert.match(subject, /^[\x20-\x7e]+$/, "a non-ASCII subject would need encoding");
+    const [de, en] = text.split("----------");
+    for (const part of [de, en]) { assert.ok(part.includes("01234567") && part.includes("a@uni.example") && part.includes("15 ") && part.includes("Universität Köln")); }
+    assert.equal(/ein Jahr lang/.test(de), student); assert.equal(/for one year/.test(en), student);
+    assert.ok(text.split("\r\n").every(line => new TextEncoder().encode(line).length < 998), "SMTP line limit");
   }
 });

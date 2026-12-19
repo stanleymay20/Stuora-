@@ -54,7 +54,22 @@ export async function hashCode(salt: string, code: string): Promise<string> {
 }
 
 export function verificationEmail(to: string, code: string, institution: string, grantsStudent: boolean) {
+  // Both languages in every message: the server does not know the reader's app language.
   const lines = [
+    "Hallo,",
+    "",
+    `dein GISMATE-Bestätigungscode lautet: ${code}`,
+    "",
+    `Gib ihn innerhalb von 15 Minuten in der GISMATE-App ein. So bestätigst du, dass du unter ${to} (${institution}) E-Mails empfangen kannst.`,
+    grantsStudent
+      ? "Danach gilt dein GISMATE-Konto ein Jahr lang als verifiziertes Studierendenkonto."
+      : "Das bestätigt nur die Adresse. Der Studierendenstatus an dieser Einrichtung wird gesondert geprüft.",
+    "",
+    "Wenn du das nicht angefordert hast, ignoriere diese E-Mail. Ohne dein GISMATE-Konto kann niemand den Code verwenden.",
+    "GISMATE fragt dich nie per Telefon, Chat oder E-Mail nach diesem Code.",
+    "",
+    "----------",
+    "",
     "Hello,",
     "",
     `Your GISMATE verification code is: ${code}`,
@@ -67,7 +82,7 @@ export function verificationEmail(to: string, code: string, institution: string,
     "If you did not ask for this, ignore this email. Nobody can use the code without your GISMATE account.",
     "GISMATE will never ask you for this code by phone, chat or email.",
   ];
-  return { to, subject: "Your GISMATE verification code", text: lines.join("\r\n") };
+  return { to, subject: "GISMATE: Code / Your verification code", text: lines.join("\r\n") };
 }
 
 // Statuses that would reveal whether someone else verified an address share one message.
