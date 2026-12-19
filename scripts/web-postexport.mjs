@@ -144,11 +144,23 @@ const HEAD_TAGS = [
   '<meta name="description" content="Housing, marketplace, jobs, trips, events and community for students and newcomers. Independent platform, open to everyone." />',
 ];
 
+// Painted immediately, before the JavaScript bundle arrives; React's first render
+// replaces everything inside #root. Static markup and inline styles only (the CSP
+// allows inline styles, not inline scripts). Contrast: #11162F and #4325C9 on
+// #F7F7FB both exceed 4.5:1. role=status announces loading to screen readers.
+export const BOOT_SHELL = '<div id="root"><div id="gismate-boot" role="status" aria-live="polite" '
+  + 'style="display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;min-height:100%;'
+  + 'background:#F7F7FB;color:#11162F;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;gap:12px">'
+  + '<span style="font-size:28px;font-weight:800;letter-spacing:0.5px">GISMATE</span>'
+  + '<span style="font-size:15px;color:#4325C9">Loading GISMATE…</span></div></div>';
+
 export function injectHtml(html) {
   if (!html.includes('</head>') || !html.includes('</body>')) throw new Error('Unexpected index.html layout');
   if (html.includes('rel="manifest"')) return html; // idempotent
+  if (!html.includes('<div id="root"></div>')) throw new Error('Unexpected index.html layout: empty #root not found');
   return html
     .replace('</head>', HEAD_TAGS.join('\n') + '\n</head>')
+    .replace('<div id="root"></div>', BOOT_SHELL)
     .replace('</body>', '<script src="/register-sw.js" defer></script>\n</body>');
 }
 

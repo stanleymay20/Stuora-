@@ -114,6 +114,18 @@ jobs:
       - name: Test account deletion, AI grounding, provider licensing and intent parity
         run: deno test --allow-read --config supabase/functions/deno.json supabase/functions/_shared supabase/functions/delete-account supabase/functions/external-data supabase/functions/stuora-assistant supabase/functions/institution-email
 
+  ai-budget-concurrency:
+    # Parallel PostgreSQL sessions (Supabase role split) reserve the shared AI provider
+    # budget at once, including overlapping transactions: limits never overshoot.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Shared request and token budget under concurrency (B1-B4)
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/ai-budget-sessions.sh
+
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -139,7 +151,7 @@ jobs:
         run: node --test tests/dependency-security.test.mjs
 
       - name: Bound Edge JSON bodies and reject stalled uploads
-        run: node --test tests/edge-http.test.mjs
+        run: node --test tests/edge-http.test.mjs tests/employer-notice.test.mjs
 
       - name: Test environment isolation
         run: node --test tests/backend-config.test.mjs
@@ -201,6 +213,8 @@ jobs:
 
       - name: Test database authorization
         run: npm run test:database
+      - name: Acceptance runner evidence rules
+        run: npm run test:staging-evidence
 
       - name: Typecheck
         run: npm run typecheck
@@ -225,11 +239,12 @@ jobs:
       - name: Verify external Jobs and Events browser flows (mocked external-data)
         env:
           EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS: enabled
+          EXPO_PUBLIC_STUORA_CITY_LOOKUP: enabled
           EXPO_PUBLIC_GISMATE_EMPLOYERS: enabled
           EXPO_PUBLIC_STUORA_AI_ASSISTANT: enabled
         run: |
           npm run export:web
-          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts tests/web/bot-ai.spec.ts tests/web/bot.spec.ts
+          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts tests/web/city-lookup.spec.ts tests/web/bot-ai.spec.ts tests/web/bot.spec.ts
 
       - name: Test trusted listing photo upload in a photo-enabled web build
         env:
@@ -245,3 +260,61 @@ jobs:
       # Keep this a mandatory failing gate; evaluate it after all independent checks.
       - name: Check Expo dependency compatibility
         run: npx expo install --check
+
+  backup-restore-drill:
+    # Proves backup -> age encryption -> restore keeps data, RLS, policies, triggers and
+    # every REVOKE, against an isolated throwaway cluster with synthetic rows only.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install age
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
+      - name: Restore drill
+        run: PGBIN=/usr/lib/postgresql/16/bin scripts/backup/restore-drill.sh
+
+  quota-deletion-concurrency:
+    # Real PostgreSQL 16 sessions with Supabase's role split (non-superuser postgres runs the
+    # migrations; supabase_auth_admin deletes users). Races account/listing deletion against
+    # quota writes: no orphan rows, late writes refused, limits unchanged, rollback/reinstall.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Deletion versus quota writes in separate sessions (R0-R10)
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/rate-windows-sessions.sh
+
+  edge-origin-package:
+    # Origin-only Edge Function package built from the LIVE staging sources
+    # (deploy/edge-origin-20261213). Proves: reproducible from recorded live blobs;
+    # only origin lines differ; behaviour; baseline and patched both type-check.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Install Deno
+        uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with:
+          deno-version: v2.x
+      - name: Guard (reproducible, origin lines only, no repository-only changes)
+        run: node --test deploy/edge-origin-20261213/package-guard.test.mjs
+      - name: Behaviour
+        run: deno test --allow-read --no-lock --node-modules-dir=none deploy/edge-origin-20261213/package.test.ts
+      - name: Type-check every packaged entry point (baseline and patched)
+        run: |
+          set -euo pipefail
+          for kind in baseline patched; do
+            d=deploy/edge-origin-20261213/$kind
+            for fn in external-data stuora-assistant delete-account institution-email group-file-intake; do
+              deno check --no-lock --config "$d/$fn/deno.json" "$d/$fn/$fn/index.ts"
+            done
+            deno check --no-lock --config "$d/group-file-download/deno.json" "$d/group-file-download/index.ts"
+            deno check --no-lock --config "$d/listing-photo-intake/listing-photo-intake/deno.json" "$d/listing-photo-intake/listing-photo-intake/index.ts"
+          done

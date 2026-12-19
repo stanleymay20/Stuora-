@@ -10,13 +10,15 @@
 //
 //   node scripts/qa-accounts.mjs create <run>   -> manifest + .local/qa-accounts-<run>.sql
 //   node scripts/qa-accounts.mjs cleanup <run>  -> .local/qa-cleanup-<run>.sql (fallback)
+//   node scripts/qa-accounts.mjs forget-windows <run> -> .local/qa-forget-windows-<run>.sql (after delete-account)
+//   node scripts/qa-accounts.mjs residue <run>  -> .local/qa-residue-<run>.sql (read-only zero-residue check)
 //
 // Preferred cleanup is the delete-account Edge Function, signed in as each
 // account. The fallback SQL deletes only the exact UUIDs in the manifest and
 // aborts unless every remaining one still carries this run's QA metadata and
 // none is a platform administrator. Accounts already deleted are skipped, and
 // a changed email address does not matter because nothing is matched by email.
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -119,6 +121,18 @@ commit;
 `;
 }
 
+// Per-account rate-limit scopes, keyed by the account UUID. Migration
+// 20261213150000 removes exactly these when an account is deleted; until it is
+// applied, a QA run removes them for its own manifest UUIDs only (tested to stay
+// identical to the migration). Platform-wide windows (key 'all') are never touched.
+export const ACCOUNT_RATE_SCOPES = Object.freeze({
+  service_request_windows: Object.freeze(['ai_student_minute', 'ai_student_day', 'ext_student_minute', 'ext_student_day',
+    'delete_attempt_hour', 'export_student_day']),
+  listing_photo_attempt_windows: Object.freeze(['student_minute', 'student_hour']),
+});
+const rateWindowDeletes = idsSql => Object.entries(ACCOUNT_RATE_SCOPES).map(([table, scopes]) =>
+  `delete from private.${table} where scope in (${scopes.map(q).join(', ')}) and scope_key in (${idsSql}) returning 1`);
+
 export function buildCleanupSql(manifest, expectedRun = manifest?.run) {
   const m = validateManifest(manifest);
   if (m.run !== assertRun(expectedRun)) throw new Error(`QA manifest run mismatch: manifest ${m.run}, requested ${expectedRun}.`);
@@ -149,15 +163,98 @@ delete from public.moderators where user_id in (select id from _qa_manifest);
 create temporary table _qa_removed on commit drop as
   with gone as (delete from auth.users where id in (select id from _qa_manifest) returning id)
   select id from gone;
+-- Rate-limit windows of the removed accounts (allowlisted per-account scopes only;
+-- a no-op once migration 20261213150000's deletion trigger has already removed them).
+create temporary table _qa_windows on commit drop as
+  with w1 as (${rateWindowDeletes("select id::text from _qa_removed")[0]}),
+       w2 as (${rateWindowDeletes("select id::text from _qa_removed")[1]})
+  select (select count(*) from w1) + (select count(*) from w2) as n;
 select (select count(*) from _qa_removed)::int as qa_accounts_removed,
        ((select count(*) from _qa_manifest) - (select count(*) from _qa_removed))::int as already_absent,
-       (select count(*) from auth.users where id in (select id from _qa_manifest))::int as remaining;
+       (select count(*) from auth.users where id in (select id from _qa_manifest))::int as remaining,
+       (select n from _qa_windows)::int as rate_windows_removed;
 commit;
 `;
 }
 
+// After the preferred path (delete-account per account) and before migration
+// 20261213150000 is live: remove the run's own rate-limit windows. Refuses unless
+// every manifest account is already gone, so a live account's limits are never reset.
+export function buildForgetWindowsSql(manifest, expectedRun = manifest?.run) {
+  const m = validateManifest(manifest);
+  if (m.run !== assertRun(expectedRun)) throw new Error(`QA manifest run mismatch: manifest ${m.run}, requested ${expectedRun}.`);
+  const ids = m.accounts.map(a => `(${q(a.id)}::uuid)`).join(', ');
+  return `-- Rate-limit window cleanup for QA run ${m.run}: exact manifest UUIDs, allowlisted per-account scopes only.
+begin;
+create temporary table _qa_manifest (id uuid primary key) on commit drop;
+insert into _qa_manifest values ${ids};
+do $$
+begin
+  if exists (select 1 from auth.users u join _qa_manifest m on m.id = u.id)
+    then raise exception 'A manifest account still exists; delete the accounts first. Nothing removed.'; end if;
+end $$;
+create temporary table _qa_windows on commit drop as
+  with w1 as (${rateWindowDeletes("select id::text from _qa_manifest")[0]}),
+       w2 as (${rateWindowDeletes("select id::text from _qa_manifest")[1]})
+  select (select count(*) from w1) + (select count(*) from w2) as n;
+select (select n from _qa_windows)::int as rate_windows_removed;
+commit;
+`;
+}
+
+// Zero-residue check after cleanup. Read-only: one SELECT, no writes, no secrets
+// (it carries the manifest UUIDs only). Supported columns
+// (uuid, uuid[], text, varchar, json, jsonb, text[], varchar[]) in the public, private,
+// auth and storage schemas are scanned for the exact UUIDs. A table the session
+// cannot read raises an error. Active RLS makes the result inconclusive.
+// Text columns are also searched for each manifest address's email fingerprint
+// (sha256 of the trimmed, lower-cased address, as private.email_fingerprint
+// computes it), because a suspension keeps that fingerprint after deletion.
+// An address the account changed to during the run is not in the manifest:
+// check it privately without logging the address.
+// Any non-zero cell must be classified in the run record as either documented
+// retention (for example the Auth audit log) or residue, and residue fails the run.
+export const RESIDUE_SCHEMAS = ['public', 'private', 'auth', 'storage'];
+export function buildResidueSql(manifest, expectedRun = manifest?.run) {
+  const m = validateManifest(manifest);
+  if (m.run !== assertRun(expectedRun)) throw new Error(`QA manifest run mismatch: manifest ${m.run}, requested ${expectedRun}.`);
+  const ids = `'{${m.accounts.map(a => a.id.toLowerCase()).join(',')}}'`;
+  const prints = m.accounts.map(a => createHash('sha256').update(a.email.trim().toLowerCase(), 'utf8').digest('hex'));
+  const needles = `'{${[...m.accounts.map(a => a.id.toLowerCase()), ...prints].join(',')}}'`;
+  const schemas = RESIDUE_SCHEMAS.map(s => `'${s}'`).join(', ');
+  return `-- Zero-residue check for QA run ${m.run} (read-only; exact manifest UUIDs only).
+with ids as (select ${ids}::uuid[] as a, ${needles}::text[] as needles),
+cols as (
+  select n.nspname as s, c.relname as t, a.attname as col, row_security_active(c.oid) as filtered, format_type(a.atttypid, null) as ty
+  from pg_attribute a
+  join pg_class c on c.oid = a.attrelid
+  join pg_namespace n on n.oid = c.relnamespace
+  where c.relkind in ('r', 'p') and not c.relispartition
+    and n.nspname in (${schemas})
+    and a.attnum > 0 and not a.attisdropped
+    and format_type(a.atttypid, null) in ('uuid', 'uuid[]', 'text', 'character varying', 'json', 'jsonb', 'text[]', 'character varying[]')
+),
+hits as (
+  select s, t, col, ty, case when not filtered then ((xpath('/row/n/text()', query_to_xml(
+    case ty
+      when 'uuid' then format('select count(*) as n from %I.%I where %I = any(%L::uuid[])', s, t, col, (select a from ids))
+      when 'uuid[]' then format('select count(*) as n from %I.%I where %I && %L::uuid[]', s, t, col, (select a from ids))
+      else format('select count(*) as n from %I.%I x where exists (select 1 from unnest(%L::text[]) u where strpos(lower(x.%I::text), u) > 0)',
+                  s, t, (select needles from ids), col)
+    end, false, true, '')))[1])::text::bigint end as n
+  from cols
+)
+select (select count(*) from cols)::int as columns_checked,
+       count(*) filter (where n is null)::int as unchecked_columns,
+       case when count(n) = count(*) and count(*) > 0 then coalesce(sum(n),0)::int end as cells_with_references,
+       coalesce(jsonb_agg(jsonb_build_object('schema', s, 'table', t, 'column', col, 'type', ty, 'rows', n)
+                          order by s, t, col) filter (where n > 0), '[]'::jsonb) as references
+from hits;
+`;
+}
+
 async function main([mode, run]) {
-  if (!['create', 'cleanup'].includes(mode)) throw new Error('usage: qa-accounts.mjs create|cleanup <run>');
+  if (!['create', 'cleanup', 'forget-windows', 'residue'].includes(mode)) throw new Error('usage: qa-accounts.mjs create|cleanup|forget-windows|residue <run>');
   assertRun(run);
   const dir = secureDir('.local');
   const manifestPath = `${dir}/qa-accounts-${run}.json`;
@@ -169,10 +266,18 @@ async function main([mode, run]) {
     // sign-in on staging confirms this; if it fails, run the cleanup before anything else.
     writeSecretFile(`${dir}/qa-accounts-${run}.sql`, buildCreateSql(manifest, p => bcrypt.hashSync(p, 10)));
     console.log(`Wrote ${manifestPath} (passwords, 0600) and ${dir}/qa-accounts-${run}.sql (hashes only, 0600).`);
-  } else {
+  } else if (mode === 'cleanup') {
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
     writeSecretFile(`${dir}/qa-cleanup-${run}.sql`, buildCleanupSql(manifest, run));
     console.log(`Wrote ${dir}/qa-cleanup-${run}.sql (0600).`);
+  } else if (mode === 'forget-windows') {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    writeSecretFile(`${dir}/qa-forget-windows-${run}.sql`, buildForgetWindowsSql(manifest, run));
+    console.log(`Wrote ${dir}/qa-forget-windows-${run}.sql (0600).`);
+  } else {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+    writeSecretFile(`${dir}/qa-residue-${run}.sql`, buildResidueSql(manifest, run));
+    console.log(`Wrote ${dir}/qa-residue-${run}.sql (0600, read-only check).`);
   }
 }
 

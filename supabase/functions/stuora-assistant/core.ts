@@ -5,11 +5,11 @@
 // so the model can never invent a listing, price, partner or opportunity.
 import { HttpError } from "../_shared/http.ts";
 import {
-  type BotDomain, botGuidance, euroFromCents, isPlausibleCity, parseBotIntent, parseEuroAmount,
+  type BotDomain, botGuidance, euroFromCents, isPlausibleCity, parseBotIntent, parseEuroAmount, tripPlaces,
 } from "../_shared/intent.ts";
-import { INTENT_DOMAINS, type LlmProvider } from "./providers.ts";
+import { INTENT_DOMAINS, type LlmProvider, type ProviderMeter } from "./providers.ts";
 
-export type ResolvedIntent = { domain: BotDomain; city: string | null; maxPriceCents: number | null; search: string | null };
+export type ResolvedIntent = { domain: BotDomain; city: string | null; destination: string | null; maxPriceCents: number | null; search: string | null };
 export type AssistantResult = { id: string; title: string; description: string; domain: BotDomain };
 export type AssistantReply = {
   source: "groq" | "cloudflare" | "rules";
@@ -23,6 +23,30 @@ export interface AssistantDeps {
   providers: LlmProvider[];
   fetcher: typeof fetch;
   search(intent: ResolvedIntent): Promise<AssistantResult[]>;
+  /** Shared provider budget; without one, providers are called unmetered (tests only). */
+  meter?: ProviderMeter;
+}
+
+// Local search first (cost and privacy): when GISMATE's own parser explains the whole
+// request, no AI provider is called. What counts as explained: category words, the
+// place(s), price and date numbers, quoted text and common German/English filler.
+// At most one unexplained word may remain; anything longer goes to the provider.
+const FILLER = new Set(`a an the i im i'm me my some any please need want looking look find show search for of to in at on
+near around close under below less than up max maximum budget with from this next today tomorrow weekend cheap affordable
+student students eur euro euros per month monthly room rooms
+ich mir mich mein meine suche suchen brauche zeig zeige bitte gibt es ein eine einen einem der die das den dem des in im am an
+bei nach von ab bis zu unter maximal für mit nähe heute morgen wochenende günstig günstige günstiges billig euro eur pro monat
+studierende studenten und oder`.split(/\s+/));
+const MARKETPLACE_GENERIC = /^(marketplace|marktplatz|buy|sell|kaufen|verkaufen|second|hand|used)$/i;
+export function localUnderstanding(query: string): { sufficient: boolean; itemWords: string[] } {
+  const rules = parseBotIntent(query);
+  if (!rules.domain) return { sufficient: false, itemWords: [] };
+  let rest = query.toLowerCase().replace(/["“„][^"”“]*["”“]/g, " ").replace(/\d[\d.,:]*/g, " ").replace(/[€$]/g, " ");
+  for (const place of [rules.city, rules.destination]) if (place) rest = rest.split(place.toLowerCase()).join(" ");
+  const words = rest.split(/[^\p{L}'-]+/u).filter(Boolean);
+  const itemWords = words.filter(w => rules.domain === "marketplace" && parseBotIntent(w).domain === "marketplace" && !MARKETPLACE_GENERIC.test(w));
+  const unexplained = words.filter(w => !FILLER.has(w) && parseBotIntent(w).domain === null);
+  return { sufficient: unexplained.length <= 1, itemWords: itemWords.slice(0, 2) };
 }
 
 const fold = (value: string) => value.normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -61,7 +85,9 @@ const CATEGORY: Record<BotDomain, string> = {
 };
 
 export function deterministicAnswer(intent: ResolvedIntent, count: number): string {
-  const area = intent.city ? " in " + intent.city : "";
+  const area = intent.destination
+    ? (intent.city ? " from " + intent.city : "") + " to " + intent.destination
+    : intent.city ? " in " + intent.city : "";
   const budget = intent.maxPriceCents !== null ? " within " + euroFromCents(intent.maxPriceCents, "EUR") : "";
   const plural = CATEGORY[intent.domain];
   return count
@@ -77,30 +103,40 @@ export async function runAssistant(deps: AssistantDeps, rawQuery: unknown, rawSe
   if (!(await deps.consumeQuota())) throw new HttpError(429, "RATE_LIMIT", "You have reached the assistant limit. Try again later.");
 
   const rules = parseBotIntent(query);
+  const local = localUnderstanding(query);
   let grounded: GroundedIntent | null = null;
   let source: AssistantReply["source"] = "rules";
   let sourceLabel = "Keyword search";
-  for (const provider of deps.providers) {
+  for (const provider of local.sufficient ? [] : deps.providers) {
     try {
-      grounded = groundModelIntent(query, await provider.extract(query, deps.fetcher));
+      grounded = groundModelIntent(query, await provider.extract(query, deps.fetcher, deps.meter));
       source = provider.id; sourceLabel = provider.label;
       break;
     } catch (err) {
       // Provider failure or unusable output: try the next provider, then rules.
       // Log only our own fixed reason strings / error class, never model text or keys.
-      const reason = err instanceof Error && /^provider (status \d{3}( [a-z_]{3,40})?|returned no content)$|^no JSON object$/.test(err.message)
+      const reason = err instanceof Error && /^provider (status \d{3}( [a-z_]{3,40})?|returned no content|budget exhausted)$|^no JSON object$/.test(err.message)
         ? err.message : err instanceof Error ? err.name : "unknown";
       console.warn(JSON.stringify({ event: "provider_failed", provider: provider.id, reason }));
     }
   }
   const domain = grounded?.domain ?? rules.domain;
   if (!domain) return { source, sourceLabel, intent: null, results: [], answer: botGuidance() };
+  // Trips: the destination comes only from the deterministic parser ("nach Prag", "to
+  // Prague"). The model's city is then not trusted as the departure (it would read
+  // "Reise nach Prag" as trips leaving Prague), and the selected city is not imposed.
+  // Read the trip places for the FINAL category, even when the model chose trips and the
+  // keyword parser did not (e.g. "Reise nach Prag mit Freunden und Fahrrad im Frühling" parses as marketplace).
+  const trip = domain === "trips" ? tripPlaces(query) : null;
+  const destination = trip?.destination ?? null;
   const intent: ResolvedIntent = {
     domain,
-    city: grounded?.city ?? rules.city ?? selectedCity,
+    city: destination ? trip!.city : grounded?.city ?? rules.city ?? selectedCity,
+    destination,
     maxPriceCents: grounded?.maxPriceCents ?? rules.maxPriceCents,
     // Quoted text wins; model keywords only narrow marketplace item searches.
-    search: rules.search ?? (domain === "marketplace" ? grounded?.keywords ?? null : null),
+    search: rules.search ?? (domain === "marketplace"
+      ? grounded?.keywords ?? (local.sufficient && local.itemWords.length ? local.itemWords.join(" ") : null) : null),
   };
   const results = (await deps.search(intent)).slice(0, 6);
   return { source, sourceLabel, intent, results, answer: deterministicAnswer(intent, results.length) };

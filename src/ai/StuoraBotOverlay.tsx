@@ -29,7 +29,9 @@ async function askAssistant(prompt: string, preferredCity: string): Promise<BotR
 
 async function searchStuora(prompt: string, signal: AbortSignal, preferredCity = '', student = true): Promise<BotReply> {
   const intent = parseBotIntent(prompt);
-  const city = intent.city || preferredCity.trim();
+  // A trip destination ("Reise nach Prag") is searched on its own: the profile's city is
+  // not silently imposed as the departure; an explicit departure ("von Berlin") is.
+  const city = intent.city || (intent.destination ? '' : preferredCity.trim());
   if (!intent.domain) return { prompt, answer: botGuidance(), results: [], domain: null, sourceLabel: 'Keyword search' };
   // The server returns no student content to anyone else; say why instead of "no results".
   if (!student) return { prompt, results: [], domain: intent.domain, sourceLabel: 'Keyword search',
@@ -50,22 +52,25 @@ async function searchStuora(prompt: string, signal: AbortSignal, preferredCity =
     }));
   } else {
     let query = supabase.from('listings')
-      .select('id,kind,title,city,price_cents,currency')
+      .select(intent.destination ? 'id,kind,title,city,price_cents,currency,trip_details!inner(destination)' : 'id,kind,title,city,price_cents,currency')
       .eq('kind', listKinds[intent.domain]).eq('status', 'active')
       .order('created_at', { ascending: false }).order('id').limit(PAGE_SIZE)
       .abortSignal(signal);
     if (city) query = query.ilike('city', '%' + safeLike(city) + '%');
+    if (intent.destination) query = query.ilike('trip_details.destination', '%' + safeLike(intent.destination) + '%');
     if (intent.maxPriceCents !== null) query = query.lte('price_cents', intent.maxPriceCents);
     if (intent.search) query = query.ilike('title', '%' + safeLike(intent.search) + '%');
     const { data, error } = await query;
     if (error) throw error;
-    results = (data ?? []).map(listing => ({
+    results = ((data ?? []) as unknown as { id: string; title: string; city: string; price_cents: number | null; currency: string | null }[]).map(listing => ({
       id: listing.id, title: listing.title, domain: intent.domain!,
       description: listing.city + (intent.domain === 'housing' || intent.domain === 'marketplace'
         ? ' · ' + euroFromCents(listing.price_cents, listing.currency) : ''),
     }));
   }
-  const area = city ? ' in ' + city : '';
+  const area = intent.destination
+    ? (city ? ' from ' + city : '') + ' to ' + intent.destination
+    : city ? ' in ' + city : '';
   const budget = intent.maxPriceCents !== null ? ' within your maximum price' : '';
   const plural = resultCategories[intent.domain].toLowerCase();
   const label = intent.domain === 'housing' || intent.domain === 'marketplace' ? plural + ' listings' : plural;

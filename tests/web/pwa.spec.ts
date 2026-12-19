@@ -53,3 +53,23 @@ test('service worker serves the app shell offline and leaves backend requests al
   await expect(page.locator('#root')).not.toBeEmpty();
   await context.setOffline(false);
 });
+
+test('first paint shows the branded loading shell before the app, which then replaces it', async ({ page }) => {
+  test.skip(test.info().project.name !== 'desktop', 'one browser is enough for the boot contract');
+  await backend(page);
+  // Hold the bundle so the pre-JavaScript state can be observed deterministically.
+  let release!: () => void;
+  const held = new Promise<void>(r => { release = r; });
+  await page.route('**/_expo/static/js/web/*.js', async route => { await held; await route.continue(); });
+  await page.goto('/', { waitUntil: 'commit' }); // DOMContentLoaded waits for deferred scripts, which are held
+  await expect(page.getByRole('status')).toHaveText(/Loading GISMATE/);
+  const fcp = await page.evaluate(() => new Promise<number>(resolve => {
+    const done = () => resolve(performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? -1);
+    if (performance.getEntriesByName('first-contentful-paint').length) done();
+    else new PerformanceObserver(done).observe({ type: 'paint', buffered: true });
+  }));
+  expect(fcp).toBeGreaterThan(0);                      // painted while the bundle was still held
+  release();
+  await expect(page.getByText('Browse by category', { exact: true })).toBeVisible();
+  await expect(page.locator('#gismate-boot')).toHaveCount(0);
+});

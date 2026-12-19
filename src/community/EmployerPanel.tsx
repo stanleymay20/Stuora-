@@ -4,6 +4,7 @@ import { useAuth } from '../account/AuthProvider';
 import { supabase } from '../backend/supabase';
 import type { Database } from '../backend/database.types';
 import { ActivityComposer } from './ActivityActions';
+import { employerErrorNotice } from './employerNotice';
 
 type Entry = Database['public']['Functions']['employer_requests']['Returns'][number];
 type Props = { review: true } | { review?: false; city: string; onPublished: () => void };
@@ -49,18 +50,18 @@ function AccountPanel(props: Props) {
     lock.current = true;
     setBusy(true); setNotice(''); setConfirm('');
     try {
-      if (action && (await action()).error) {
-        setNotice(props.review ? 'Decision not saved. Refresh before retrying.' :
-          'Check your confirmed work domain, profile and request status before retrying.');
-        return;
+      if (action) {
+        const { error } = await action();
+        if (error) { setNotice(employerErrorNotice(error, !!props.review, 'action')); return; }
       }
       const result = await supabase.rpc('employer_requests', { p_review: !!props.review });
-      if (result.error || !result.data) throw new Error();
+      if (result.error) { setEntries(null); setNotice(employerErrorNotice(result.error, !!props.review, 'status')); return; }
+      if (!result.data) { setEntries(null); setNotice('Could not confirm the latest status. Refresh before retrying.'); return; }
       setEntries(result.data);
       if (action) setNotice(props.review ? 'Decision saved.' : 'Request sent for independent review.');
     } catch {
       setEntries(null);
-      setNotice('Could not confirm the latest status. Refresh before retrying.');
+      setNotice(employerErrorNotice(null, !!props.review, 'status'));
     } finally { lock.current = false; setBusy(false); }
   }
   const button = (label: string, press: () => void) =>
@@ -106,6 +107,7 @@ function AccountPanel(props: Props) {
     </>)}
   </View>;
 }
+
 
 const s = StyleSheet.create({
   panel: { padding: 14, gap: 10, backgroundColor: '#f1f6fc', borderRadius: 12 },
