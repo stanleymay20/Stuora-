@@ -74,7 +74,7 @@ Deno.serve(async req => {
     const { data: { user }, error } = await users.auth.getUser(token);
     if (error || !user) throw new HttpError(401, "AUTH", "Invalid user session");
     const { error: accessError } = await users.rpc("require_external_student");
-    if (accessError?.code === "42501") throw new HttpError(403, "STUDENT_REQUIRED", "A confirmed GISMA student account is required");
+    if (accessError?.code === "42501") throw new HttpError(403, "STUDENT_REQUIRED", "A confirmed GISMATE account is required");
     if (accessError) throw new HttpError(503, "UNAVAILABLE", "Student access could not be checked");
     const body = await readJson(req, 2048);
     const reply = await runAssistant({
