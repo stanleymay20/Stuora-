@@ -10,7 +10,7 @@ The approval requires a recoverable backup first. None exists:
 - `ops-monitor.yml` (weekly backup, six-hourly health check) is not on `main`. GitHub runs schedules only from the default branch, so it has never run; there are no backup artifacts.
 - The connected Supabase tools cannot run `pg_dump`.
 
-**Owner step, once** (PostgreSQL 17 and `age` installed; macOS: `brew install postgresql@17 age`), from a checkout of #99:
+**Owner step, once** (PostgreSQL 17 and `age` installed; macOS: `brew install postgresql@17 age`), from a checkout of the reviewed release candidate:
 
 ```
 mkdir -p ~/gismate-backup ~/gismate-key   # better: the key folder on a USB drive
@@ -28,10 +28,13 @@ Staging holds no stored files today (checked 19 December), so the database backu
 | 0 | Project id and name; proof file reviewed | yes | `get_project`; proof | n/a |
 | 1 | `20261212121000_ticketmaster_budget` | yes | function and grants | refuses within 24 h of use |
 | 2 | `20261213190000_ai_provider_budget` | yes | 3 tables, 2 limit rows | refuses within 24 h of use |
-| 3 | `20261219070000_ai_budget_lock_order` (#100) | **no, new** | two functions replaced | down script, any time |
+| 3 | `20261219070000_ai_budget_lock_order` (#100) | conditionally | two functions replaced | assistant off, wait 5 minutes, down script |
 | 4 | `20261219050000_vbb_cache` (#96) | conditionally | typed text refused | down script, any time |
-| 5 | `20261219060000_fast_visibility_rules` (#97) | conditionally | five policies, one foreign key; private schema not reachable by API | down script, any time |
-| 6 | Deploy `external-data` (live: v31) | yes, after 1 and 4 | event and journey search; 401 without token | redeploy `patched/external-data` |
+| 4a | **Gate:** `exposed-schema-probe.mjs` with `STAGING_PHASE=before` | required | PASS, or step 5 does not happen | n/a |
+| 5 | `20261219060000_fast_visibility_rules` (#97) | conditionally | probe again with `STAGING_PHASE=after`; five policies, one foreign key; private schema not reachable by API | down script, any time |
+| 5a | `20261220010000_conversation_owner_eligibility` (F-01) | **NO: needs separate approval** | do not apply | down script, any time |
+| 6 | Owner sets `VBB_CACHE_HMAC_SECRET`; deploy `external-data` (live: v31) | yes, after 1 and 4 | log says `transitCache: on`; `vbb_points` confirms the station rules; event and journey search; 401 without token | redeploy `patched/external-data` |
+| 6a | `delete-account` (live: v16) | **NO: not in the approved list** | the new app works with the old function | n/a |
 | 7 | Deploy `stuora-assistant` (live: v23) | yes, after 2 and 3 | local query uses no provider; complex query reserves and settles | redeploy `patched/stuora-assistant` |
 
 Steps 2 and 3 belong together: without step 3 the budget has the deadlock found in review (AI-01).

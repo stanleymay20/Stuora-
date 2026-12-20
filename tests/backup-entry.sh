@@ -7,7 +7,7 @@ repo="$(cd "$(dirname "$0")/.." && pwd -P)"; scripts="$repo/scripts/backup"; exp
 root="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/gbt.XXXXXX")" && pwd -P)"; chmod 700 "$root"; unset DB_URL
 stop() { "$PGBIN/pg_ctl" -D "$root/src" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"; }; trap stop EXIT
 fails=0; result() { echo "$2  $1 ${3:-}"; [ "$2" = PASS ] || fails=$((fails+1)); }
-python3 "$repo/tests/backup_connection_test.py" >"$root/py" 2>&1 && result "K1 only the staging address is accepted (50 cases)" PASS || { result "K1" FAIL; tail -20 "$root/py"; }
+python3 "$repo/tests/backup_connection_test.py" >"$root/py" 2>&1 && result "K1 only the staging address is accepted" PASS || { result "K1" FAIL; tail -20 "$root/py"; }
 
 # The real command: refusals before any connection. SECRET must never appear anywhere.
 mkdir "$root/b" "$root/k" "$root/tmp" "$root/git"; git -C "$root/git" init -q
