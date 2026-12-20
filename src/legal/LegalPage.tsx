@@ -1,6 +1,7 @@
 import React from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { features, operator } from '../backend/features';
+import { legalDraftNotice } from './operator';
 import { useLanguage, type Language } from '../i18n/LanguageProvider';
 import { documentsDe, INDEPENDENCE_NOTICE_DE, legalTitlesDe } from './de';
 
@@ -16,10 +17,10 @@ export type Section = { heading: string; body: string[] };
 
 function privacy(): Section[] {
   const optional: string[] = [];
-  if (features.aiAssistant) optional.push('GISMATE Bot (optional): when you ask the Bot a question, the text of that question — never your name, email or messages — is sent from our server to Groq, Inc. (USA) and, if Groq is unavailable, to Cloudflare, Inc. (USA) to recognise what you are looking for. Results always come from GISMATE itself. Transfers rely on the EU–US Data Privacy Framework or standard contractual clauses.');
+  if (features.aiAssistant) optional.push('GISMATE Bot (optional): when the Bot cannot interpret your question locally, the text you enter may be sent from our server to Groq, Inc. (USA) or, if enabled and needed, to Cloudflare, Inc. (USA) to recognise what you are looking for. Account details and message history are not automatically attached, but any personal information you type in the question may be included. Do not enter names, email addresses, private messages or other personal or sensitive information. Results always come from GISMATE itself. Transfers rely on the EU–US Data Privacy Framework or standard contractual clauses.');
   if (features.externalFeeds) optional.push('Jobs and events feeds (optional): the city and search words you choose are sent from our server — not from your device — to the listing providers that are switched on (currently Ticketmaster; Adzuna and the Bundesagentur für Arbeit only if enabled under their terms) to show their public listings. Each listing names its provider. Details open in GISMATE. Saving a result stores its provider ID on this device under your account until removed. Sharing sends the public link through the service you choose. External links open the provider, whose privacy notice applies.');
   if (features.cityLookup) optional.push('City check (optional, for signed-in members): the city name you type is first matched against GeoNames place data held in GISMATE’s own database, so no one else receives it (place data © GeoNames, CC BY 4.0). Only when that finds nothing — for example a city outside Germany — is the name sent from our server to OpenStreetMap Nominatim (OpenStreetMap Foundation, UK) or, if that is unavailable, to Photon (komoot GmbH, Germany), which uses the same OpenStreetMap data. No location, GPS or IP address of yours is shared.');
-  if (features.transitPlanner) optional.push('Journey planner (optional, for signed-in members): the start and destination you submit are sent from our server — not from your device — to VBB Verkehrsverbund Berlin-Brandenburg GmbH, Germany, to find public-transport connections. Your name, email and location are not sent. To reduce repeat requests, our server keeps a shared copy of each answer without any link to your account: connections for about a minute and matched stop names for up to a week.');
+  if (features.transitPlanner) optional.push('Journey planner (optional, for signed-in members): the start and destination you submit are sent from our server — not from your device — to VBB Verkehrsverbund Berlin-Brandenburg GmbH, Germany, to find public-transport connections. Your account name, email address and device location are not automatically attached to the request; an address you type may be sent to VBB as a start or destination. When caching is enabled, only qualifying station-to-station connections and matched stops are cached without a link to your account: connections can be reused for about a minute, matched stops for up to a week. Journey answers containing addresses are not cached, and typed addresses are not stored in the shared cache. Expired cache entries may remain until later cleanup.');
   if (features.employerReview) optional.push('Employer verification (optional, at your request, Art. 6(1)(b) GDPR): the legal organisation name and work email domain you enter, your account email address, the request status and decision dates. The platform administrator sees these to check your authority to post for the organisation. Vacancies you publish as a verified employer are linked to the request. The request is deleted with your account.');
   return [
     { heading: 'Controller', body: [`${operator.name}, ${operator.address}. Email: ${operator.email}. Privacy contact: ${operator.privacyContact}.`] },
@@ -65,7 +66,7 @@ function terms(): Section[] {
       'Only post genuine offers, jobs, trips and events that you are entitled to make. Do not post prohibited, illegal, discriminatory, misleading or unsafe content, and do not harass other members. Follow the community guidelines.',
       'You keep the rights to your content and allow GISMATE to display it within the service for as long as it is published.',
     ] },
-    { heading: 'Deals between students', body: ['GISMATE does not take part in, guarantee or process payments for deals between students. Never pay a deposit before viewing a room or meeting the seller, and never share bank or identity documents in messages.'] },
+    { heading: 'Deals between members', body: ['GISMATE does not take part in, guarantee or process payments for deals between members. Never pay a deposit before viewing a room or meeting the seller, and never share bank or identity documents in messages.'] },
     { heading: 'Moderation', body: ['We may remove content or suspend accounts that break these terms. You will be told why in your GISMATE notices and can reply to the contact address below if you disagree.'] },
     { heading: 'External listings', body: ['Jobs and events marked with a provider name come from that provider. GISMATE does not check or guarantee them, and the provider’s terms apply once you follow a link.'] },
     { heading: 'Liability', body: ['We are liable without limitation for intent and gross negligence and for injury to life, body or health. For slight negligence we are liable only for breaches of essential obligations and limited to typical, foreseeable damage. Statutory consumer rights are unaffected.'] },
@@ -150,19 +151,14 @@ const documents: Record<Language, Record<LegalDocument, () => Section[]>> = {
   en: { privacy, terms, imprint, safety, verification, moderation },
   de: documentsDe(features, operator),
 };
-// Shown until every operator detail is real AND the operator has confirmed the legal review.
-const DRAFT = {
-  en: { details: 'Draft for review: operator details are not complete yet. This build must not be used publicly.', review: 'Draft: this text has not been legally reviewed yet.' },
-  de: { details: 'Entwurf zur Prüfung: Die Betreiberangaben sind noch nicht vollständig. Diese Version darf nicht öffentlich genutzt werden.', review: 'Entwurf: Dieser Text ist noch nicht rechtlich geprüft.' },
-};
-
 export default function LegalPage({ document, onNavigate }: { document: LegalDocument; onNavigate: (doc: LegalDocument) => void }) {
   const { language } = useLanguage();
+  const draftNotice = legalDraftNotice(operator, language);
   return (
     <View style={styles.card} testID={`legal-${document}`}>
       <Text accessibilityRole="header" style={styles.title}>{legalTitles(language)[document]}</Text>
-      {operator.placeholder || !operator.legalReviewed ? (
-        <Text accessibilityRole="alert" style={styles.draft}>{[operator.placeholder && DRAFT[language].details, !operator.legalReviewed && DRAFT[language].review].filter(Boolean).join(' ')}</Text>
+      {draftNotice ? (
+        <Text accessibilityRole="alert" style={styles.draft}>{draftNotice}</Text>
       ) : null}
       {documents[language][document]().map(section => (
         <View key={section.heading} style={styles.section}>

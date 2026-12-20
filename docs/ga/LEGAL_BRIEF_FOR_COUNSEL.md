@@ -4,7 +4,7 @@
 
 **Service:** GISMATE, a web, iOS and Android platform for student life in Germany: housing and second-hand listings, groups, messages, member events, trips and jobs, optional university verification, optional employer vacancies, optional AI search. Free. Open to anyone aged 16 or over. No payments, advertising or analytics. Independent of any university.
 
-**Texts to review:** `src/legal/LegalPage.tsx` (imprint, privacy, terms, safety, verification, moderation). Background and provider variables: `docs/GISMATE_LEGAL_PACK.md`.
+**Texts to review:** `src/legal/LegalPage.tsx` (English) and `src/legal/de.ts` (German: imprint, privacy, terms, safety, verification, moderation). Background and provider variables: `docs/GISMATE_LEGAL_PACK.md`.
 
 ## Where data goes
 
@@ -12,7 +12,7 @@
 |---|---|---|
 | Supabase (Frankfurt) | all account data, files | yes |
 | Cloudflare Pages | web requests | yes (staging) |
-| Groq, Cloudflare AI (USA) | the text of an assistant question, no account data | staging only |
+| Groq, Cloudflare AI (USA) | the user's question if external classification is needed; may contain personal data typed by the user; no automatically appended account fields or message history | staging only |
 | Ticketmaster | city and search words | staging only |
 | VBB | typed start and destination, which can be a home address | test system only |
 | OpenStreetMap or komoot | a city name, only if our own list has no match | staging only |
@@ -20,10 +20,10 @@
 
 ## Questions
 
-1. Language: the product is German and English, but the legal pages shown are **English only**. Is a binding German version required before launch?
+1. Language: the product is German and English, but both legal-page drafts are implemented in English and German. Confirm semantic equivalence, applicable law and which version controls before launch.
 2. Minimum age 16 by self-declaration: sufficient, given private messaging and housing contacts with adults?
 3. Legal bases as listed in the privacy notice, especially the suspended-account email fingerprint and moderation records.
-4. AI questions sent to US providers: are the stated transfer grounds correct for Groq? Is any EU AI Act transparency wording needed beyond the existing "GISMATE Bot" label?
+4. AI questions sent to US providers: are the stated transfer grounds correct for Groq? Is any EU AI Act transparency wording needed beyond the existing "GISMATE Bot" label? Confirm the warning about personal data voluntarily entered into free-text prompts and whether further input minimisation is needed.
 5. Digital Services Act: are the reporting route, statement of reasons, contact point and the claimed small-enterprise exemptions correct?
 6. Housing and second-hand offers between private people: what must we say about consumer status and traders?
 7. Employer vacancies: any duties under job-placement, equal-treatment or pay-transparency law for a platform that only displays them?
@@ -46,3 +46,5 @@ Legal name and form, serviceable address, contact and privacy addresses, establi
 **German draft:** complete for all six pages, including the optional paragraphs. Unreviewed.
 
 **Changed on 19 December, still draft:** the VBB cache description now says stops, not addresses (#96); VBB credit added to the imprint (#96).
+
+**20 December correction:** both app languages and the German draft now distinguish station-only cache reuse from address-containing journey responses, and state that free-text AI questions may contain personal data. Expired VBB cache entries may remain until cleanup. These disclosures remain drafts; counsel must verify actual providers, transfer grounds and retention before public use.

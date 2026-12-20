@@ -27,7 +27,7 @@ Choose one:
 **A. `qa/**`**
 - Block deletion of `qa/employer-e04`; block force-push on it.
 - Require a pull request, resolved conversations and, with option 1, one approval; dismiss stale approvals.
-- Required checks, branch up to date: `verify`, `rls-authorization`, `trusted-media-edge`, `quota-deletion-concurrency`, `ai-budget-concurrency`, `backup-restore-drill`, `dependency-audit`, `edge-origin-package`.
+- Required checks, branch up to date: `verify`, `rls-authorization`, `trusted-media-edge`, `quota-deletion-concurrency`, `ai-budget-concurrency`, `backup-restore-drill`, `backup-macos`, `dependency-audit`, `edge-origin-package`, and `GitGuardian Security Checks`. Match check names to their trusted integrations; do not allow an untrusted status with the same name to satisfy a security gate.
 - Apply to `qa/employer-e04` only. Working branches such as `qa/gismate-integration-*` must stay editable.
 
 **B. `main`, `release*`, `production`**

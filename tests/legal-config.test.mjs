@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertLegalReady, readOperatorConfig } from '../scripts/load-legal-config.mjs';
+import { assertLegalReady, readOperatorConfig, legalDraftNotice } from '../scripts/load-legal-config.mjs';
 
 const complete = {
   EXPO_PUBLIC_STUORA_OPERATOR_NAME: 'GISMATE UG (haftungsbeschränkt)',
@@ -45,5 +45,20 @@ test('register and VAT ID may be omitted, but cannot publish draft strings', () 
   for (const key of ['EXPO_PUBLIC_STUORA_OPERATOR_REGISTER', 'EXPO_PUBLIC_STUORA_OPERATOR_VAT_ID']) {
     assert.doesNotThrow(() => assertLegalReady('production', { ...complete, [key]: '' }));
     assert.throws(() => assertLegalReady('production', { ...complete, [key]: 'TBD' }), new RegExp(key));
+  }
+});
+
+test('legal draft notice covers all operator and review combinations in both languages', () => {
+  for (const language of ['en', 'de']) {
+    const incomplete = language === 'de' ? /Betreiberangaben sind noch nicht vollständig/ : /operator details are not complete yet/;
+    const unreviewed = language === 'de' ? /noch nicht rechtlich geprüft/ : /has not been legally reviewed yet/;
+    for (const placeholder of [true, false]) {
+      for (const legalReviewed of [true, false]) {
+        const notice = legalDraftNotice({ placeholder, legalReviewed }, language);
+        assert.equal(incomplete.test(notice), placeholder);
+        assert.equal(unreviewed.test(notice), !legalReviewed);
+        assert.equal(notice === '', !placeholder && legalReviewed);
+      }
+    }
   }
 });

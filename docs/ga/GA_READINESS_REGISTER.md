@@ -18,7 +18,7 @@
 
 ## Gates before any staging change
 
-The owner approved migrations six and seven and the new `delete-account` on 20 December, for staging only, **after** all five gates. Order of work: `STAGING_DEPLOYMENT_PLAN.md`.
+The prior handover recommended conditional staging approval for migrations six and seven and the new `delete-account`. Before deployment, confirm explicit owner authorisation (not merely an AI recommendation) and that all five gates have passed. Order of work: `STAGING_DEPLOYMENT_PLAN.md`.
 
 | Gate | State | Passes when | Who |
 |---|---|---|---|
@@ -41,7 +41,7 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 | 5 | AI assistant | Grounding, quota and failure tests | Agreed question set in both languages; quota stops at the limit; provider failure falls back to keyword search | Migrations 2 and 3; a qualified fallback model |
 | 6 | VBB | B1 to B18, rollback steps | Never above our limits; limits of our own ID confirmed; planner link on refusal | Migration 7; VBB's answer. Until then VBB off |
 | 7 | Account deletion and data protection | Lost-answer and shared-device tests (simulated) | DATA-3, DATA-3-lost, DATA-3-shared; export complete; no session survives | G1 to G5 |
-| 8 | German and English | About 1,250 strings in each language; legal pages in both (draft) | Every screen walked in both languages | Nothing; signed-in part needs accounts |
+| 8 | German and English | About 1,250 strings in each language; legal pages in both (draft) | Every screen walked in both languages | Signed-in part needs accounts; lawyer must approve both legal texts |
 | 9 | Accessibility and performance | axe, keyboard, structure. Local database p95 348 to 430 ms at 20 readers | NVDA and VoiceOver run; p95 under 500 ms at 20 readers through the real API (**proposal, not agreed**) | Network; owner agrees the target |
 | 10 | Monitoring, alerts, recovery | Workflow, runbook, restore drill on synthetic data | Alert received after a forced failure; restore from a real staging backup | G2; schedules run only from `main` |
 | 11 | Signed iOS and Android builds | JavaScript bundles only | Current signed builds on real phones, test script passed | Store account status; build approval |
@@ -55,7 +55,7 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 | R-01 | Imprint without operator name, address, representative and email | Launch blocker | Owner facts needed. Production builds refuse to run without them |
 | R-02 | Legal pages and links English only in the German app | Launch blocker | German draft built in; needs a lawyer |
 | R-03 | "Draft" warning disappeared once operator details were entered, even without legal review | Medium | Fixed with R-02 |
-| R-04 | Live `external-data` v31 has no hourly VBB limit | Medium | Remove `VBB_ACCESS_ID` on staging until migration 7 is live |
+| R-04 | Live `external-data` v31 has no hourly VBB limit | Medium | Temporarily disable staging VBB only after owner authorisation and secure preservation of its access key; restore only after migration 7 and the budget-aware function are live |
 | R-05 | Monitoring and backup have never run | High | Open |
 | R-06 | AI fallback model withdrawn by Cloudflare | Medium | Fallback off; keyword search remains |
 | R-07 | QA and `main` can be merged with red checks | Medium | `BRANCH_PROTECTION_PROPOSAL.md`, owner decision |
@@ -70,3 +70,10 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 5. Private storage for backups (`BACKUP_LOCAL_AND_REMOTE.md`).
 6. Status of the Apple and Google developer accounts.
 7. Production approval: **not given**.
+
+## Follow-up legal draft corrections (20 December)
+
+- AI: free-text questions may contain personal data; account fields and message history are not automatically appended. Do not enter personal or sensitive information.
+- VBB: cached data is limited to eligible stop and station-to-station results; addresses are not stored in the shared cache. Expired entries may remain until cleanup.
+- Tests cover all four combinations of operator-details completeness and legal-review status in both languages. Optional-feature CI also runs the bilingual legal-page tests.
+- These are code/documentation changes, not legal approval or live acceptance. Keep the public launch blocked until the owner and counsel verify the release evidence.

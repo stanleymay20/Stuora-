@@ -32,6 +32,12 @@ for (const [slug, en, de] of PAGES) {
       await expect(page).toHaveTitle(`${language === 'de' ? de : en} · GISMATE`);
       await expect(page.locator('html')).toHaveAttribute('lang', language);
       await expect(r.card.getByRole('alert')).toHaveText(language === 'de' ? /^Entwurf zur Prüfung.*nicht rechtlich geprüft\.$/ : /^Draft for review.*not been legally reviewed yet\.$/);
+      if (slug === 'privacy' && process.env.EXPO_PUBLIC_STUORA_AI_ASSISTANT === 'enabled') {
+        expect(r.text).toContain(language === 'de' ? 'personenbezogene Angaben, die du selbst in die Frage eingibst' : 'any personal information you type in the question');
+      }
+      if (slug === 'privacy' && process.env.EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS === 'enabled' && process.env.EXPO_PUBLIC_STUORA_TRANSIT !== 'disabled') {
+        expect(r.text).toContain(language === 'de' ? 'Verbindungsergebnisse mit Adressen werden nicht zwischengespeichert' : 'Journey answers containing addresses are not cached');
+      }
       results.push(r);
       await context.close();
     }
