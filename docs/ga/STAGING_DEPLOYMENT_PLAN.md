@@ -32,9 +32,9 @@ Staging holds no stored files today (checked 19 December), so the database backu
 | 4 | `20261219050000_vbb_cache` (#96) | conditionally | typed text refused | down script, any time |
 | 4a | **Gate:** `exposed-schema-probe.mjs` with `STAGING_PHASE=before` | required | PASS, or step 5 does not happen | n/a |
 | 5 | `20261219060000_fast_visibility_rules` (#97) | conditionally | probe again with `STAGING_PHASE=after`; five policies, one foreign key; private schema not reachable by API | down script, any time |
-| 5a | `20261220010000_conversation_owner_eligibility` (F-01) | **NO: needs separate approval** | [package](../../deploy/delete-outcomes-20261220/README.md); do not apply yet | down script, any time |
+| 5a | `20261220010000_conversation_owner_eligibility` (F-01) | yes, 20 December, after the gates | [package](../../deploy/delete-outcomes-20261220/README.md) | down script, any time |
 | 6 | Owner sets `VBB_CACHE_HMAC_SECRET`; deploy `external-data` (live: v31) | yes, after 1 and 4 | log says `transitCache: on`; `vbb_points` confirms the station rules; event and journey search; 401 without token | **VBB off first**, see "Going back from the VBB budget"; then redeploy `patched/external-data` |
-| 6a | `delete-account` (live: **v17**) | **NO: needs separate approval** | [package](../../deploy/delete-outcomes-20261220/README.md); the new app also works with v17 | deploy its `baseline/` |
+| 6a | `delete-account` (live: **v17**) | yes, 20 December, after the gates | [package](../../deploy/delete-outcomes-20261220/README.md); the new app also works with v17 | deploy its `baseline/` |
 | 7 | Deploy `stuora-assistant` (live: v23) | yes, after 2 and 3 | local query uses no provider; complex query reserves and settles | redeploy `patched/stuora-assistant` |
 
 Steps 2 and 3 belong together: without step 3 the budget has the deadlock found in review (AI-01).
@@ -42,8 +42,9 @@ Steps 2 and 3 belong together: without step 3 the budget has the deadlock found 
 On 19 December both live functions were compared file by file with those `patched/` directories: **identical**. They are the rollback packages.
 
 **Rollback notes**
-- `20261220030000_suspended_group_owner` (R-09) is **not approved**. It depends on nothing else and can go last. Check afterwards with a suspended QA account: changing the group answers 403. Going back: the down script, any time; no data changes.
-- `20261220020000_vbb_budget` (VBB-01) is **not approved**; it needs review and separate approval. It goes after step 5 and **before step 6**: the release candidate's `external-data` contains the budget and sends nothing to VBB without it.
+- `20261220040000_keep_verified_group_history` (R-12): **not reviewed, not approved**. After R-09. Check: a verified-only QA group with one message cannot be opened (403, message in both languages). Going back: down script; no data changes.
+- `20261220030000_suspended_group_owner` (R-09): reviewed, **owner approval outstanding**. It depends on nothing else and can go last. Check afterwards with a suspended QA account: changing the group answers 403. Going back: the down script, any time; no data changes.
+- `20261220020000_vbb_budget` (VBB-01): reviewed and approved on 20 December. It goes after step 5 and **before step 6**: the release candidate's `external-data` contains the budget and sends nothing to VBB without it.
 - Functions first, database second. The other way round breaks the running function.
 - The Ticketmaster down script refuses while any slot is under 24 hours old (it protects the provider quota). Within that window, roll back the function only; the unused table is harmless.
 

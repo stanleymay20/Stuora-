@@ -354,6 +354,7 @@ export const en = {
   'listing.more': ' · More available',
   'listing.refreshLabel': 'Refresh listings',
   'listing.refresh': 'Refresh',
+  'home.previewSlow': 'These listings are taking longer to load. Open them with "See all".',
   'home.loadingCategories': 'Loading categories',
   'listing.loading': 'Loading listings',
   'listing.retry': 'Retry listings',
@@ -1261,6 +1262,7 @@ export const en = {
   'server.m163': 'You cannot report yourself',
   'server.m164': 'You have reached the assistant limit. Try again later.',
   'server.m165': 'Your GISMATE account is suspended',
+  'server.m166': 'This group already has messages, files or members for verified students only. Create a new open group instead.',
 } as const;
 
 export type MessageKey = keyof typeof en;
@@ -1617,6 +1619,7 @@ export const de: Record<MessageKey, string> = {
   'listing.more': ' · Weitere verfügbar',
   'listing.refreshLabel': 'Anzeigen aktualisieren',
   'listing.refresh': 'Aktualisieren',
+  'home.previewSlow': 'Diese Anzeigen laden länger als üblich. Öffne sie mit „Alle ansehen“.',
   'home.loadingCategories': 'Kategorien werden geladen',
   'listing.loading': 'Anzeigen werden geladen',
   'listing.retry': 'Anzeigen erneut laden',
@@ -2524,4 +2527,5 @@ export const de: Record<MessageKey, string> = {
   'server.m163': 'Du kannst dich nicht selbst melden',
   'server.m164': 'Du hast das Limit für den Assistenten erreicht. Versuch es später erneut.',
   'server.m165': 'Dein GISMATE-Konto ist gesperrt',
+  'server.m166': 'Diese Gruppe hat bereits Nachrichten, Dateien oder Mitglieder nur für verifizierte Studierende. Erstelle stattdessen eine neue offene Gruppe.',
 };

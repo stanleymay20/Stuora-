@@ -10,16 +10,29 @@
 
 | | |
 |---|---|
-| QA branch | `qa/employer-e04` = `126f3945429bcf4503d4037bd6512572cca7cc56`, tree `2a846d6c83d33ec104dd1ce03272e6df3bf02722`. CI 9/9 on that commit ([run](https://github.com/stanleymay20/Stuora-/actions/runs/50643406523)), GitGuardian green. State on 20 December, 18:24 UTC |
-| Merged into it | #117 (#114, #115, #116), then #121 (#118, #119, #120). Open: #122 and the R-09 fix |
-| Rollback | `5b4e4c1239736e435b8153e630239a47e8f9e379` (before #121), then `9b2259bd24186789ea33f03746b66959d8b4e658` (before #117) |
+| QA branch | `qa/employer-e04` = `c4913215fe6d2691cb385f2f4da813602d129f64`, tree `3fc9a62be0c5366fa2e92ad27277138029e64545` (identical to the reviewed #124). CI 9/9 and GitGuardian on that tree ([run](https://github.com/stanleymay20/Stuora-/actions/runs/50668164057)). State on 20 December, about 20:30 UTC |
+| Merged into it | #117 (#114, #115, #116); #121 (#118, #119, #120); #124 (#122, #123, start page). Nothing else is open for QA except the follow-up PR of the #124 review |
+| Rollback | `126f3945429bcf4503d4037bd6512572cca7cc56` (before #124), `5b4e4c1239736e435b8153e630239a47e8f9e379` (before #121), `9b2259bd24186789ea33f03746b66959d8b4e658` (before #117) |
 | Staging web app | Serves the QA branch (opened live on 20 December) |
 | Staging backend | **Old:** 63 migrations, latest `20261213162715`; `external-data` v31, `stuora-assistant` v23, `delete-account` v17, all identical to their rollback packages |
 | `main`, production | Untouched |
 
+## Staging changes and approvals
+
+Everything here is for `stuora-staging` only and waits for G1 to G5. Order: `STAGING_DEPLOYMENT_PLAN.md`. Nothing of it is applied (63 migrations live, latest `20261213162715`).
+
+| Change | Reviewed | Owner approval |
+|---|---|---|
+| `20261212121000_ticketmaster_budget`, `20261213190000_ai_provider_budget`, new `external-data` and `stuora-assistant` | Yes | Yes, 19 December, conditional |
+| `20261219050000_vbb_cache`, `20261219060000_fast_visibility_rules` | Yes | Yes, 19 December, conditional |
+| `20261219070000_ai_budget_lock_order` | Yes | Yes, 19 December, conditional |
+| `20261220010000_conversation_owner_eligibility`, `20261220020000_vbb_budget`, new `delete-account`, removing `VBB_ACCESS_ID` | Yes (#114 to #116) | Yes, 20 December, as stated in the owner's handover |
+| `20261220030000_suspended_group_owner` (R-09) | Yes (#124) | **Recommended by the reviewer; the owner's own approval is outstanding** |
+| `20261220040000_keep_verified_group_history` (R-12) | **No** (follow-up PR) | **No** |
+
 ## Gates before any staging change
 
-The prior handover recommended conditional staging approval for migrations six and seven and the new `delete-account`. Before deployment, confirm explicit owner authorisation (not merely an AI recommendation) and that all five gates have passed. Order of work: `STAGING_DEPLOYMENT_PLAN.md`.
+Who approved what is in **Staging changes and approvals** below. Nothing is applied before all five gates have passed. Order of work: `STAGING_DEPLOYMENT_PLAN.md`.
 
 | Gate | State | Passes when | Who |
 |---|---|---|---|
@@ -62,9 +75,9 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 | R-07 | QA and `main` can be merged with red checks | Medium | `BRANCH_PROTECTION_PROPOSAL.md`, owner decision |
 | R-08 | No external penetration test | Owner decision | Open |
 | R-09 | **After a suspension, the owner keeps control of his group.** Proven locally: he can rewrite the name and description every member sees, and open a verified-only group, after which any member can join and read the **past** messages. Not affected: listings (a moderator's removal holds, the owner cannot reopen them), name and bio (not shown to others). First reported as low; that was too low | **Medium** | Fix prepared: `20261220030000_suspended_group_owner` (two triggers, rollback tested), **not approved**. Until then a moderator must also delete or watch the groups of a suspended account. Staging: one group, no suspended account |
-| R-12 | Any **active** owner can also open a verified-only group, and past messages become readable to everyone who joins. Members are not told | Product decision | Open: keep, warn, or forbid widening |
+| R-12 | A verified-only group could be opened to all members, exposing its past messages, files and member list | Medium | Decided (privacy by design): a group with any history stays verified-only; an empty group may be opened; narrowing stays possible. Migration `20261220040000_keep_verified_group_history` prepared, **not reviewed, not approved** |
 | R-13 | The content security policy is sent as report-only: it blocks nothing. Signed out, ten pages and the Bot cause no violation | Medium | Enforce it after the signed-in pages, photo upload and realtime messages have also shown none in the acceptance run |
-| R-14 | **Lost taps on slow phones.** While the start page loaded, the category tiles jumped (up to 826 px in the phone layout), so a tap could hit nothing. Found through one failed CI run; reproduced in 12 of 40 starts on a slowed processor | Medium | Fixed: the tiles appear once everything above them has settled, after 4 seconds at the latest. `tests/web/home-taps.spec.ts` fails on the old app |
+| R-14 | **Lost taps on slow phones.** While the start page loaded, the category tiles jumped (up to 826 px), so a tap could hit nothing; after the 4-second fallback they still moved up to 172 px when the previews answered late | Medium | Fixed in two steps (#124 and follow-up): tiles appear once the page has settled; afterwards the previews keep their city, and one still loading gives way to a fixed one-line note. `tests/web/home-taps.spec.ts` fails on both older versions |
 | R-10 | The note inside the Bot still promised "never your name, email or messages" after the privacy notice had been corrected | Medium | Fixed here, both languages |
 | R-11 | Leaked-password check is off in Supabase Auth | Low | Only in the Pro plan; staging is on Free. No purchase |
 
@@ -89,7 +102,7 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 
 - Domain registration initiated and payment sent; operator still needs registrar activation confirmation. No DNS, mailbox, SMTP or app-origin changes made.
 - `EMAIL_BREVO_SETUP.md` now governs the proposed dedicated domain, delegation, inbound aliases, transactional sender, staging qualification and public-domain release separately.
-- PR #119 exact commit `b99ba171dd8ad26804cab5397502a5db803a482d` passed 9/9 GitHub Actions jobs plus GitGuardian, Cloudflare Pages and Vercel checks. Remains unmerged; independent review and deployment gates remain open.
+- PR #119 (`b99ba171dd8ad26804cab5397502a5db803a482d`) was reviewed and merged into QA through #121 on 20 December. Deployment gates remain open.
 
 ## Live evidence, 20 December, old staging backend (63 migrations, `delete-account` v17)
 
@@ -132,3 +145,11 @@ One synthetic member, created for this and deleted through the app. This is evid
 | 9 | iOS | NO-GO | Account status, signed build, real phones | Account status | Owner |
 | 10 | Android | NO-GO | Account status, signed build, real phones | Account status | Owner |
 | 11 | **Public GA** | **NO-GO** | All of the above | | |
+
+## Browser tests skipped in the main run
+
+51 skips in the main web run of `51938df8` ([run](https://github.com/stanleymay20/Stuora-/actions/runs/50668164057)): 44 need a feature build and run in the later CI steps of the same job (AI assistant, employers, external feeds, city lookup, journeys, listing photos: 80 + 2 passed); 7 cover one screen size only by design (desktop or phone). None is disabled. **Open:** none of them is live acceptance.
+
+## Content security policy (R-13)
+
+Report-only until the signed-in acceptance run has shown no violation on: sign-in, profile, listing with photo upload, messages with realtime, groups with files, employer pages, administrator pages, account export and deletion. Then switch to enforcing in one small reviewed change.
