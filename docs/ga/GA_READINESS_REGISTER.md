@@ -63,6 +63,7 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 | R-08 | No external penetration test | Owner decision | Open |
 | R-09 | **After a suspension, the owner keeps control of his group.** Proven locally: he can rewrite the name and description every member sees, and open a verified-only group, after which any member can join and read the **past** messages. Not affected: listings (a moderator's removal holds, the owner cannot reopen them), name and bio (not shown to others). First reported as low; that was too low | **Medium** | Fix prepared: `20261220030000_suspended_group_owner` (two triggers, rollback tested), **not approved**. Until then a moderator must also delete or watch the groups of a suspended account. Staging: one group, no suspended account |
 | R-12 | Any **active** owner can also open a verified-only group, and past messages become readable to everyone who joins. Members are not told | Product decision | Open: keep, warn, or forbid widening |
+| R-13 | The content security policy is sent as report-only: it blocks nothing. Signed out, ten pages and the Bot cause no violation | Medium | Enforce it after the signed-in pages, photo upload and realtime messages have also shown none in the acceptance run |
 | R-10 | The note inside the Bot still promised "never your name, email or messages" after the privacy notice had been corrected | Medium | Fixed here, both languages |
 | R-11 | Leaked-password check is off in Supabase Auth | Low | Only in the Pro plan; staging is on Free. No purchase |
 
@@ -101,6 +102,14 @@ One synthetic member, created for this and deleted through the app. This is evid
 | Old token after deletion | Sign-in service 403; data API returns no rows |
 | Sign-in after deletion | Refused, 400 |
 | Leftovers in the database | 0 in 416 columns, 0 unchecked; the three existing accounts unchanged |
+
+**Signed out, new web app (`126f3945`), 20 December, about 18:50 UTC**
+
+| Check | Result |
+|---|---|
+| Automated accessibility (axe, WCAG 2.2 AA rules), page width, language, one main heading, 24 px targets | 48 page views: 8 addresses, both languages, 1280, 390 and 320 px (400 % zoom). No violation. Signed-in pages and screen readers **not** covered |
+| Headers | HSTS, no framing, no sniffing, no indexing: present. Content policy: R-13 |
+| Function call from a foreign website | 403, no permission header |
 
 ## Privileged functions (Supabase advisor, 20 December)
 
