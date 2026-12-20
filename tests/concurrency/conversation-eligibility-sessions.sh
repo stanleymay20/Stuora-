@@ -37,6 +37,17 @@ talk 1 31 1.2 >/dev/null & sleep 0.4; t0=$(date +%s%N); change 31 "$suspend"; wa
 talk 1 32 1.2 >/dev/null & sleep 0.4; sql_as supabase_auth_admin -c "delete from auth.users where id=public.t_id('a',32)"; wait
 left=$(sql_as supabase_admin -At -c "select (select count(*) from public.listings where id=public.t_id('b',32))||'/'||(select count(*) from public.conversation_members where user_id=public.t_id('a',32))")
 [ "$left" = 0/0 ] && result "E5 conversation first: deletion waits and leaves nothing behind" PASS || result "E5" FAIL "($left)"
+# E7-E9: the owner's email confirmation changes at the same moment. The sign-in row is not locked on purpose
+# (a message must never hold up a sign-in), so a change that is still being written counts as later.
+seen() { sql_as supabase_admin -At -c "select email_confirmed_at is not null from auth.users where id=public.t_id('a',$1)"; }
+sql_as supabase_auth_admin -c "update auth.users set email_confirmed_at=null where id=public.t_id('a',41)"
+out=$(talk 1 41); [ "$(count 41)" = 0 ] && grep -q 'Listing unavailable for messaging' <<< "$out" && result "E7 confirmation withdrawn: no conversation" PASS || result "E7" FAIL "$out"
+change 42 "update auth.users set email_confirmed_at=null where id=public.t_id('a',N);" supabase_auth_admin & sleep 0.4; t0=$(date +%s%N); out=$(talk 1 42); waited=$((($(date +%s%N)-t0)/1000000)); wait $! && okc=1 || okc=0
+late=$(talk 2 42)
+[ $okc = 1 ] && [ $waited -lt 700 ] && [ "$(count 42)" = 1 ] && [ "$(seen 42)" = f ] && grep -q 'Listing unavailable for messaging' <<< "$late" && result "E8 withdrawal being written: the earlier conversation stands without waiting, the next one is refused" PASS || result "E8" FAIL "(changed=$okc ${waited} ms $(count 42) conversations: $out / $late)"
+sql_as supabase_auth_admin -c "update auth.users set email_confirmed_at=null where id=public.t_id('a',43)"
+change 43 "update auth.users set email_confirmed_at=now() where id=public.t_id('a',N);" supabase_auth_admin & sleep 0.4; early=$(talk 1 43); before=$(count 43); wait $! && okc=1 || okc=0; talk 1 43 >/dev/null
+[ $okc = 1 ] && [ "$before" = 0 ] && grep -q 'Listing unavailable for messaging' <<< "$early" && [ "$(count 43)" = 1 ] && result "E9 confirmation being written: refused until it is committed, then possible" PASS || result "E9" FAIL "(changed=$okc before=$before after=$(count 43): $early)"
 # E6: everything at once, with many sessions.
 cat > "$root/talk.sql" <<'SQL'
 \set c random(101,200)
