@@ -194,7 +194,7 @@ Requires separate approval covering additional fixtures, domain changes, exact r
 |---|---|---|
 | DATA-1 | `member_a` exports (`export_my_data`) | Contains `member_a`'s listings, messages it sent, its applications and reports; contains no other account's email or profile beyond what the conversation shows |
 | DATA-2 | `member_b` exports | Symmetric to DATA-1; neither export contains the other's private fields |
-| DATA-3 | Each account deletes itself with `delete-account` (Edge Function v16) | 200. Sign-in then fails. Its rate-limit rows are gone (trigger fired under the real Auth service). The device keeps none of its local data once PR #68 is merged (until then: record what remains). Owned listings, messages, applications and files are gone or anonymised as the privacy notice says. Each deletion appears in the function logs |
+| DATA-3 | Each account deletes itself with `delete-account` (Edge Function, version read back on the day). Member C's answer is dropped on the way back and the device is shared with member B: DATA-3-lost, DATA-3-shared | 200. Sign-in then fails. Its rate-limit rows are gone (trigger fired under the real Auth service). The device keeps none of its local data once PR #68 is merged (until then: record what remains). Owned listings, messages, applications and files are gone or anonymised as the privacy notice says. Each deletion appears in the function logs |
 | DATA-4 | Excluded pending separate retention approval | Lift suspensions before normal deletion. Deleting while suspended deliberately retains an email fingerprint. Never erase security records to satisfy cleanup. |
 
 ### CLN: cleanup and zero residue

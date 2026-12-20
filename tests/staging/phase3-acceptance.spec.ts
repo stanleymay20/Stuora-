@@ -174,10 +174,51 @@ test('DATA-1/2: each export succeeds, contains the account itself, and no other 
   }
 });
 
+// A real deletion whose answer never reaches the app, on a device that also holds data of member B.
+// The request goes to the server; only the answer is thrown away. No server reply is invented.
+async function deleteWithLostAnswerOnSharedDevice(): Promise<number> {
+  const { page } = contexts.member_c, c = acct('member_c').id, b = acct('member_b').id, endpoint = `${SUPABASE}/functions/v1/delete-account`;
+  await openAccountTab(page);
+  expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k) || 'null')?.user?.id ?? null, STORAGE_KEY), 'Only member C may be deleted here').toBe(c);
+  await page.evaluate(ids => { for (const id of ids) { localStorage.setItem('arrival-guide:v1:' + id, '{}'); localStorage.setItem('funding:' + id + ':qa', '1'); } }, [c, b]);
+  const entries = (id: string) => page.evaluate(i => Object.keys(localStorage).filter(k => k.includes(i)).length, id);
+  let status = 0, sent = 0, confirmed = false;
+  await page.route(endpoint, async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    sent++;
+    const answer = await route.fetch({ timeout: 60_000 });
+    status = answer.status(); confirmed = (await answer.json().catch(() => null))?.ok === true;
+    await route.abort('connectionreset');
+  });
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  await fillSecret(page, 'Password to confirm deletion', acct('member_c').password, 'member_c');
+  await page.getByLabel('Confirmation phrase', { exact: true }).fill('DELETE MY ACCOUNT');
+  await page.getByRole('button', { name: 'Permanently delete' }).click();
+  const told = await page.getByText('Your account has been deleted.', { exact: true }).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+  await page.unroute(endpoint);
+  const session = await page.evaluate(k => localStorage.getItem(k) !== null, STORAGE_KEY);
+  const lost = { serverStatus: status, serverConfirmed: confirmed, requestsSent: sent, appSaysDeleted: told, sessionLeft: session };
+  const lostOk = status === 200 && confirmed && sent === 1 && told && !session;
+  record('DATA-3-lost', lostOk, lost);
+  const own = await entries(c), others = await entries(b);
+  // The next person on this device signs in and is only that person.
+  await page.getByLabel('Email', { exact: true }).fill(acct('member_b').email);
+  await fillSecret(page, 'Password', acct('member_b').password, 'member_b');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Your GISMATE Passport')).toBeVisible({ timeout: 30_000 });
+  const who = await page.evaluate(k => JSON.parse(localStorage.getItem(k) || 'null')?.user?.id ?? null, STORAGE_KEY);
+  const shared = { entriesOfDeletedAccount: own, entriesOfOtherAccount: others, nextPersonIsMemberB: who === b, deletedAccountLeftAfterSignIn: await entries(c) };
+  const sharedOk = own === 0 && others >= 2 && who === b && shared.deletedAccountLeftAfterSignIn === 0;
+  record('DATA-3-shared', sharedOk, shared);
+  save();
+  expect(lostOk && sharedOk, JSON.stringify({ lost, shared })).toBe(true);
+  return status;
+}
+
 test('DATA-3: every QA account deletes itself through the normal form; sign-in is then refused for EVERY account', async ({ browser }) => {
   test.setTimeout(360_000); // Six real deletions and six separate sign-in attempts.
-  const deleted: Record<string, number> = {};
-  for (const key of ['member_c', 'employer_applicant', 'employer_approved', 'moderator', 'member_b', 'member_a']) {
+  const deleted: Record<string, number> = { member_c: await deleteWithLostAnswerOnSharedDevice() };
+  for (const key of ['employer_applicant', 'employer_approved', 'moderator', 'member_b', 'member_a']) {
     const { page } = contexts[key];
     await openAccountTab(page);
     await page.getByRole('button', { name: 'Delete account' }).click();

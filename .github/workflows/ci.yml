@@ -346,6 +346,13 @@ jobs:
             deno check --no-lock --config "$d/group-file-download/deno.json" "$d/group-file-download/index.ts"
             deno check --no-lock --config "$d/listing-photo-intake/listing-photo-intake/deno.json" "$d/listing-photo-intake/listing-photo-intake/index.ts"
           done
+      - name: "Confirmed deletion outcomes package: guard (live v17 baseline, reviewed source) and type-check"
+        run: |
+          set -euo pipefail
+          node --test deploy/delete-outcomes-20261220/package-guard.test.mjs
+          for kind in baseline patched; do
+            deno check --no-lock --config deploy/delete-outcomes-20261220/$kind/deno.json deploy/delete-outcomes-20261220/$kind/delete-account/index.ts
+          done
       - name: "#76 delete-account package: guard (live v16 baseline, only PR #76 files change)"
         run: node --test deploy/delete-codes-20261214/package-guard.test.mjs
       - name: "#76 delete-account package: behaviour on the packaged code"
