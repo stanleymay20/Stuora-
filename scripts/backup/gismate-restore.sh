@@ -14,7 +14,7 @@ in="${1:?usage: gismate-restore.sh <in.tar.age>}"
 here="$(cd "$(dirname "$0")" && pwd)"
 PG_RESTORE="${PG_RESTORE:-pg_restore}"; PSQL="${PSQL:-psql}"
 umask 077
-work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
 age -d -i "$IDENTITY" "$in" | tar -C "$work" -xf -
 for f in app.dump platform-data.dump platform-ddl.sql manifest.tsv; do [ -s "$work/$f" ] || { echo "missing $f" >&2; exit 1; }; done
 
@@ -34,4 +34,4 @@ users="$("$PSQL" "$TARGET_URL" -X -At -v ON_ERROR_STOP=1 -c "select count(*) fro
 if ! diff -u "$work/manifest.tsv" "$work/manifest.after" > "$work/manifest.diff"; then
   echo "restore verification FAILED: table contents differ" >&2; head -40 "$work/manifest.diff" >&2; exit 1
 fi
-echo "restore verified: $(wc -l < "$work/manifest.tsv") tables match row counts and content hashes"
+echo "restore verified: $(wc -l < "$work/manifest.tsv" | tr -d ' ') tables match row counts and content hashes"

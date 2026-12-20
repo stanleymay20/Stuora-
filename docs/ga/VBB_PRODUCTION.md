@@ -35,3 +35,20 @@ Two field meanings are still guesses. Question to send to api@vbb.de: *"Welche A
 | Switching to production | Set `VBB_ACCESS_ID` and `VBB_API_BASE` as secrets; no code change. The test-system notice disappears by itself |
 
 Open: typed start and destination addresses go to VBB; the privacy notice says so but is an unreviewed draft.
+
+## What VBB's own documentation says (read 20 December 2026)
+
+Source: [OpenDataVBB/hafas-api-doku](https://github.com/OpenDataVBB/hafas-api-doku), interface version 2.53, state of 2 December 2026. VBB calls the limits an initial guideline.
+
+| Service, requests per hour | Our test access | "Public applications" |
+|---|---|---|
+| Journey (`trip`) | **65** | 600 |
+| Stop search (`location.name`) | **65** | 1,200 |
+
+Per day: 12 times the hourly value. So public access means at most **7,200 journeys a day**.
+
+**VBB-01, open:** our shared limit is 120 searches a *minute* and also covers events and cities. It does not keep us within VBB's hourly limits. Today only the reaction works: when VBB refuses, all searches pause for 10 minutes. That is enough for a small beta. Before wider use, VBB needs its own hourly budget in the database, like the one for Ticketmaster. That is a new migration and needs approval.
+
+**For staging tests:** stay under 65 journeys an hour. Do not run load tests against VBB.
+
+**Corrected in the code after reading it:** stops on journeys usually carry no type, only a number; addresses carry neither. Dates may be missing. Clients must wait at least 10 seconds (we waited 6). Stops are now kept by number instead of VBB's versioned long id. The examples in the documentation are shortened, so staging logs count the real shapes (`vbb_points`, no names).
