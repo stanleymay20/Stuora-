@@ -54,7 +54,7 @@ Per day: 12 times the hourly value. So public access means at most **7,200 journ
 |---|---|---|
 | Limit we apply per service | 60 an hour, 720 a day, 14,400 a month, 144,000 a year (documented 65 an hour, with a margin) | **Closed**: no row until VBB states the limits of our own ID; they are entered by a small reviewed migration |
 
-Order on staging: migration first, then `external-data`. An `external-data` with this change but without the migration sends nothing to VBB; events, jobs and cities keep working. Until the migration is there, keep `VBB_ACCESS_ID` unset on staging: the older code has no hourly limit.
+Order on staging: migration first, then `external-data`. An `external-data` with this change but without the migration sends nothing to VBB; events, jobs and cities keep working. Until both are there, keep `VBB_ACCESS_ID` unset on staging: the older code has no hourly limit. Going back: VBB off first, see "Going back from the VBB budget" in `STAGING_DEPLOYMENT_PLAN.md`.
 
 **Question to send to api@vbb.de** (owner; do not include the ID in chat or in the repository):
 

@@ -33,7 +33,7 @@ Staging holds no stored files today (checked 19 December), so the database backu
 | 4a | **Gate:** `exposed-schema-probe.mjs` with `STAGING_PHASE=before` | required | PASS, or step 5 does not happen | n/a |
 | 5 | `20261219060000_fast_visibility_rules` (#97) | conditionally | probe again with `STAGING_PHASE=after`; five policies, one foreign key; private schema not reachable by API | down script, any time |
 | 5a | `20261220010000_conversation_owner_eligibility` (F-01) | **NO: needs separate approval** | [package](../../deploy/delete-outcomes-20261220/README.md); do not apply yet | down script, any time |
-| 6 | Owner sets `VBB_CACHE_HMAC_SECRET`; deploy `external-data` (live: v31) | yes, after 1 and 4 | log says `transitCache: on`; `vbb_points` confirms the station rules; event and journey search; 401 without token | redeploy `patched/external-data` |
+| 6 | Owner sets `VBB_CACHE_HMAC_SECRET`; deploy `external-data` (live: v31) | yes, after 1 and 4 | log says `transitCache: on`; `vbb_points` confirms the station rules; event and journey search; 401 without token | **VBB off first**, see "Going back from the VBB budget"; then redeploy `patched/external-data` |
 | 6a | `delete-account` (live: **v17**) | **NO: needs separate approval** | [package](../../deploy/delete-outcomes-20261220/README.md); the new app also works with v17 | deploy its `baseline/` |
 | 7 | Deploy `stuora-assistant` (live: v23) | yes, after 2 and 3 | local query uses no provider; complex query reserves and settles | redeploy `patched/stuora-assistant` |
 
@@ -42,9 +42,32 @@ Steps 2 and 3 belong together: without step 3 the budget has the deadlock found 
 On 19 December both live functions were compared file by file with those `patched/` directories: **identical**. They are the rollback packages.
 
 **Rollback notes**
-- `20261220020000_vbb_budget` (VBB-01) is **not approved**; it needs review and separate approval. It would go after step 5 and before an `external-data` that contains it. Going back: that function first, then the down script; the counters stay.
+- `20261220020000_vbb_budget` (VBB-01) is **not approved**; it needs review and separate approval. It goes after step 5 and **before step 6**: the release candidate's `external-data` contains the budget and sends nothing to VBB without it.
 - Functions first, database second. The other way round breaks the running function.
 - The Ticketmaster down script refuses while any slot is under 24 hours old (it protects the provider quota). Within that window, roll back the function only; the unused table is harmless.
+
+### Going back from the VBB budget
+
+v31 and every other `external-data` without `take_vbb_request` can call VBB without an hourly limit. So VBB goes off before such a version comes back, and stays off with it.
+
+1. **Switch VBB off:** owner removes the secret `VBB_ACCESS_ID` on staging (Edge Functions, Secrets). Keep it in the password manager.
+2. **Restart:** redeploy the current `external-data` unchanged. The function reads secrets only when it starts, so running copies may still hold the key.
+3. **Confirm:** the action `status` answers `"transit": null`, the log line `external_config` says `"transit":null`, and a journey search answers 503 `FEATURE_DISABLED`. If not, stop here; do not go on.
+4. **Only now** redeploy the older function (`patched/external-data`, v31 content), read it back and repeat the check of step 3.
+5. Down script `20261220020000_vbb_budget.down.sql`, only if the migration itself must go. `private.vbb_usage` and `private.vbb_limits` stay: never empty or drop them, VBB goes on counting.
+6. VBB comes back in this order only: migration, function with the budget, then the secret.
+
+The same steps are the emergency stop if VBB complains about the number of requests; steps 1 to 3 are enough.
+
+### Directly before each function is deployed
+
+Read all live files back and compare their SHA-256 with the package baseline, and note the live version. Any difference: **stop**, no deployment, rebuild the package.
+
+| Function | Expected live version | Baseline |
+|---|---|---|
+| `external-data` | v31 | `deploy/edge-origin-20261213/MANIFEST.tsv`, `patched` |
+| `stuora-assistant` | v23 | `deploy/edge-origin-20261213/MANIFEST.tsv`, `patched` |
+| `delete-account` | v17 | `deploy/delete-outcomes-20261220/MANIFEST.tsv`, `baseline` |
 
 ## Rehearsal (isolated PostgreSQL 16, staging's table shapes, synthetic data)
 

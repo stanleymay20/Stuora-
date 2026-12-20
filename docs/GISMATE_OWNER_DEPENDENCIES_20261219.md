@@ -9,7 +9,7 @@ Nothing in this file has been applied. Staging was read only.
 - make Ticketmaster requests fail, because `take_ticketmaster_slot` is missing;
 - silently turn off the AI providers, because `reserve_ai_provider_call` is missing and the assistant falls back to keyword search.
 
-**Order:** both migrations, then `external-data` and `stuora-assistant`. Needs owner approval. Rollback: redeploy the current versions (v31, v23), then run the down scripts.
+**Order:** both migrations, then `external-data` and `stuora-assistant`. Needs owner approval. Rollback: **remove `VBB_ACCESS_ID` and confirm VBB is off** (v31 has no VBB limit), then redeploy the current versions (v31, v23), then run the down scripts. Steps: `docs/ga/STAGING_DEPLOYMENT_PLAN.md`.
 
 ## 2. Staging permission audit (read only)
 
