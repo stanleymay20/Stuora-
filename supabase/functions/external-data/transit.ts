@@ -74,11 +74,22 @@ function minutes(iso: unknown): number | null {
   return Number(m[1] ?? 0) * 1440 + Number(m[2] ?? 0) * 60 + Number(m[3] ?? 0);
 }
 
-function stop(raw: Raw | undefined): TransitStop | null {
+/** VBB omits fields that have no value, so a point may carry a time without its date: it then continues from the point before. */
+type Clock = { date: string; time: string };
+function nextDay(date: string): string {
+  const d = new Date(`${date}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? "" : new Date(d.getTime() + 86_400_000).toISOString().slice(0, 10);
+}
+function stop(raw: Raw | undefined, clock: Clock): TransitStop | null {
   if (!raw) return null;
-  const planned = berlinIso(String(raw.date ?? ""), String(raw.time ?? ""));
+  const time = String(raw.time ?? "");
+  // Only a jump back of more than 12 hours is midnight; a small one is an overlap inside a station.
+  const back = clock.time !== "" && Number(clock.time.slice(0, 2)) - Number(time.slice(0, 2)) > 12;
+  const date = typeof raw.date === "string" ? raw.date : back ? nextDay(clock.date) : clock.date;
+  const planned = berlinIso(date, time);
   if (!planned) return null;
-  const realtime = raw.rtTime ? berlinIso(String(raw.rtDate ?? raw.date ?? ""), String(raw.rtTime)) : null;
+  clock.date = date; clock.time = time;
+  const realtime = raw.rtTime ? berlinIso(String(raw.rtDate ?? date), String(raw.rtTime)) : null;
   const track = raw.rtTrack ?? raw.track;
   return { name: str(raw.name) || "Unnamed stop", planned, realtime, platform: track ? str(track, 20) : null };
 }
@@ -87,8 +98,9 @@ export function parseTrips(body: unknown): TransitTrip[] {
   const trips: TransitTrip[] = [];
   for (const t of asArray((body as Raw)?.Trip as Raw[])) {
     const legs: TransitLeg[] = [];
+    const clock: Clock = { date: String((t.Origin as Raw)?.date ?? ""), time: "" };
     for (const leg of asArray(((t.LegList as Raw)?.Leg) as Raw[])) {
-      const from = stop(leg.Origin as Raw), to = stop(leg.Destination as Raw);
+      const from = stop(leg.Origin as Raw, clock), to = stop(leg.Destination as Raw, clock);
       if (!from || !to) continue;
       const type = String(leg.type ?? "");
       const product = asArray(leg.Product as Raw | Raw[])[0];
@@ -114,10 +126,41 @@ export function parseTrips(body: unknown): TransitTrip[] {
   return trips;
 }
 
-/** True only if VBB marks every point of every leg as a station; anything unmarked counts as a possible address. */
+/**
+ * Is this point a public stop? Rules from VBB's documentation (github.com/OpenDataVBB/hafas-api-doku, version 2.53):
+ *   - stops on trip legs normally carry NO type, but always a numeric extId (900… stop, 300… platform);
+ *   - addresses on legs carry neither type nor extId; the journey's own ends carry type ADR;
+ *   - a long id starts with A=1@ for stops, A=2@ for addresses, A=4@ for points of interest.
+ * Any sign against a stop wins, and no sign at all counts as a possible home address.
+ */
+export function isStation(p: Raw | undefined): boolean {
+  if (!p) return false;
+  const lid = typeof p.id === "string" ? /^A=(\d+)@/.exec(p.id)?.[1] : undefined;
+  if (lid !== undefined && lid !== "1") return false;
+  if (p.type !== undefined && p.type !== "ST") return false;
+  return p.type === "ST" || lid === "1" || stationNumber(p) !== null;
+}
+const stationNumber = (p: Raw): string | null => {
+  for (const v of [p.mainMastExtId, p.extId]) if (typeof v === "string" && /^\d{6,9}$/.test(v)) return v;
+  return null;
+};
+
+/** True only if every point of every leg is a stop and neither end of a journey is something else. */
 export function stationsOnly(body: unknown): boolean {
-  const points = asArray((body as Raw)?.Trip as Raw[]).flatMap(t => asArray((t.LegList as Raw)?.Leg as Raw[])).flatMap(leg => [leg.Origin as Raw, leg.Destination as Raw]);
-  return points.every(p => p?.type === "ST" || (p?.type === undefined && typeof p?.extId === "string" && /^\d+$/.test(p.extId)));
+  return asArray((body as Raw)?.Trip as Raw[]).every(t =>
+    [t.Origin as Raw, t.Destination as Raw].every(end => end === undefined || isStation(end) || (end.type === undefined && end.id === undefined && end.name === undefined))
+    && asArray((t.LegList as Raw)?.Leg as Raw[]).every(leg => isStation(leg.Origin as Raw) && isStation(leg.Destination as Raw)));
+}
+
+/** What VBB really sends, as counts without names or places, so that staging logs can confirm the rules above. */
+export function pointShapes(body: unknown): Record<string, number> {
+  const n: Record<string, number> = {};
+  for (const t of asArray((body as Raw)?.Trip as Raw[])) for (const leg of asArray((t.LegList as Raw)?.Leg as Raw[])) for (const p of [leg.Origin, leg.Destination] as Raw[]) {
+    const type = p?.type === undefined ? "untyped" : /^(ST|ADR|POI|CRD|MCP|HL)$/.test(String(p.type)) ? String(p.type) : "other";
+    const key = !p ? "missing" : `${type}${stationNumber(p) ? "+number" : ""}${p.date === undefined ? "-date" : ""}`;
+    n[key] = (n[key] ?? 0) + 1;
+  }
+  return n;
 }
 
 export function parsePlace(body: unknown): TransitPlace | null {
@@ -125,11 +168,12 @@ export function parsePlace(body: unknown): TransitPlace | null {
   const entries = asArray((b?.stopLocationOrCoordLocation ?? (b?.LocationList as Raw)?.StopLocation) as Raw[]);
   for (const e of entries) {
     const loc = (e.StopLocation ?? e.CoordLocation ?? e) as Raw;
-    const id = typeof loc.id === "string" ? loc.id : null;
+    const isStop = !e.CoordLocation && isStation(loc);
+    // The station number is stable; the long id contains a timetable version and is not meant to be kept.
+    const id = (isStop ? stationNumber(loc) : null) ?? (typeof loc.id === "string" ? loc.id : null);
     const name = str(loc.name);
     if (!id || id.length > 512 || !name) continue;
-    const kind = e.StopLocation || (!e.CoordLocation && loc.extId) ? "stop" : loc.type === "POI" ? "poi" : "address";
-    return { id, name, kind };
+    return { id, name, kind: isStop ? "stop" : loc.type === "POI" ? "poi" : "address" };
   }
   return null;
 }
@@ -140,7 +184,8 @@ function hafasError(body: unknown): string | null {
   return typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code) ? code : null;
 }
 
-export function vbbProvider(env: Env, timeoutMs = 6000): TransitProvider | null {
+/** VBB asks clients to wait at least ten seconds. */
+export function vbbProvider(env: Env, timeoutMs = 10_000): TransitProvider | null {
   const accessId = env.VBB_ACCESS_ID?.trim();
   if (!accessId || accessId.length > 128 || /[\s&#?]/.test(accessId)) return null;
   const key: string = accessId;
@@ -158,7 +203,7 @@ export function vbbProvider(env: Env, timeoutMs = 6000): TransitProvider | null 
     let body: unknown = null;
     try { body = await res.json(); } catch { /* handled below */ }
     const code = hafasError(body);
-    if (code === "SVC_NO_RESULT" || code === "SVC_LOC" || code === "SVC_LOC_EQUAL" || code === "H890" || code === "H9220") return { __empty: code };
+    if (code === "SVC_NO_RESULT" || code === "SVC_LOC" || code === "SVC_LOC_DEP" || code === "SVC_LOC_ARR" || code === "SVC_LOC_EQUAL" || code === "H890" || code === "H9220") return { __empty: code };
     // "Too many requests" can arrive as HTTP 429 or as a HAFAS code with another status.
     if (res.status === 429 || code === "API_QUOTA" || code === "API_TOO_MANY_REQUESTS") {
       const wait = Number(res.headers.get("retry-after"));
@@ -173,7 +218,7 @@ export function vbbProvider(env: Env, timeoutMs = 6000): TransitProvider | null 
   return {
     environment,
     async findPlace(query, fetcher) {
-      const body = await call("location.name", { input: query, type: "ALL", maxNo: "1", lang: "en" }, fetcher);
+      const body = await call("location.name", { input: query, type: "ALL", maxNo: "1", withProducts: "0", lang: "en" }, fetcher);
       return (body as Raw).__empty ? null : parsePlace(body);
     },
     async planTrips(from, to, fetcher, when) {
@@ -184,6 +229,7 @@ export function vbbProvider(env: Env, timeoutMs = 6000): TransitProvider | null 
         params.date = d; params.time = t;
       }
       const body = await call("trip", params, fetcher);
+      console.log(JSON.stringify({ event: "vbb_points", environment, shapes: pointShapes(body) }));
       return (body as Raw).__empty ? { trips: [], stationsOnly: true } : { trips: parseTrips(body), stationsOnly: stationsOnly(body) };
     },
   };

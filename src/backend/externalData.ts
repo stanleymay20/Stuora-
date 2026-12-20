@@ -22,8 +22,8 @@ export class ServiceError extends Error {
   constructor(readonly code: string, message: string, readonly details: Record<string, unknown> = {}) { super(message); }
 }
 
-export async function invokeFunction<T>(fn: string, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
-  const { data, error } = await supabase.functions.invoke(fn, { body, signal, timeout: 14000 });
+export async function invokeFunction<T>(fn: string, body: Record<string, unknown>, signal?: AbortSignal, timeout = 14000): Promise<T> {
+  const { data, error } = await supabase.functions.invoke(fn, { body, signal, timeout });
   if (error) {
     let code = 'UNAVAILABLE', message = 'This service is temporarily unavailable.';
     const details: Record<string, unknown> = {};
@@ -94,7 +94,7 @@ export function decodeJourney(data: unknown): JourneyReply | null {
   return r;
 }
 export async function planJourney(from: string, to: string, signal?: AbortSignal): Promise<JourneyReply> {
-  const data = await invokeFunction<unknown>('external-data', { action: 'journey', from, to }, signal);
+  const data = await invokeFunction<unknown>('external-data', { action: 'journey', from, to }, signal, 25000); // VBB may take 10 s for the stops and 10 s for the journey
   const reply = decodeJourney(data);
   if (!reply) throw new ServiceError('INVALID_JOURNEY', 'VBB returned an unexpected response. Try again or use the VBB planner.');
   return reply;
