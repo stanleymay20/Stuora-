@@ -18,11 +18,11 @@ The last point decides it. After #97, `private.suspended_user_ids()` would list 
 
 Do not apply `20261219060000_fast_visibility_rules` before all three are recorded:
 
-1. **Live probe `PASS`:** `scripts/acceptance/exposed-schema-probe.mjs`, with an approved synthetic member.
+1. **Live probe `PASS`:** `scripts/acceptance/exposed-schema-probe.mjs`, with an approved synthetic member and `STAGING_PHASE=before`. It stops at the first identity or privilege failure and sends nothing at all without valid evidence.
 2. **Database evidence** from `scripts/acceptance/exposed-schema-db.sql`, at most 24 hours old; the probe reads it.
 3. **By eye:** Supabase dashboard, `stuora-staging`, API settings: "Exposed schemas" does not contain `private`.
 
-Repeat 1 and 2 after the migration and after any change to the API settings.
+Repeat 1 and 2 with `STAGING_PHASE=after` after the migration (16 member functions instead of 13), and after any change to the API settings.
 
 | What the probe needs | How it is proven |
 |---|---|
