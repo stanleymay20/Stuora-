@@ -2,27 +2,32 @@ import React, { useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import type { Database } from '../backend/database.types';
+import { modalAnimation } from '../ui/modalAnimation';
+import { useLanguage } from '../i18n/LanguageProvider';
+import type { MessageKey } from '../i18n/messages';
 
 type Reason = Database['public']['Enums']['report_reason'];
 export type ReportTarget = 'listing' | 'group_message' | 'message' | 'user';
-const reasons: { value: Reason; label: string }[] = [
-  { value: 'fraud', label: 'Scam or fraud' },
-  { value: 'harassment', label: 'Harassment' },
-  { value: 'unsafe', label: 'Unsafe' },
-  { value: 'prohibited', label: 'Prohibited item or content' },
-  { value: 'spam', label: 'Spam' },
-  { value: 'other', label: 'Something else' },
-];
+const reasons: Reason[] = ['fraud', 'harassment', 'unsafe', 'prohibited', 'spam', 'other'];
+// Visible text per target. The accessible name of a full-size button IS its visible text;
+// a compact button says "Report" and is named "Report this message" (WCAG 2.5.3: the
+// visible label is part of the name).
+const visibleLabel: Record<ReportTarget, MessageKey> = {
+  listing: 'report.listing', user: 'report.user', message: 'report.short', group_message: 'report.short',
+};
 
 /** Reports content through report_content; the reported student never learns who reported. */
-export default function ReportButton({ kind, targetId, label = 'Report', compact = false }: {
-  kind: ReportTarget; targetId: string; label?: string; compact?: boolean;
+export default function ReportButton({ kind, targetId, compact = false }: {
+  kind: ReportTarget; targetId: string; compact?: boolean;
 }) {
+  const { t } = useLanguage();
+  const label = t(compact ? 'report.short' : visibleLabel[kind]);
+  const name = compact ? t(`report.a11y.${kind}` as MessageKey) : label;
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<Reason | null>(null);
   const [details, setDetails] = useState('');
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
+  const [status, setStatus] = useState<{ ok: boolean; key: MessageKey } | null>(null);
   const close = () => { setOpen(false); setReason(null); setDetails(''); setStatus(null); };
   const submit = async () => {
     if (!reason || busy) return;
@@ -32,48 +37,48 @@ export default function ReportButton({ kind, targetId, label = 'Report', compact
     });
     setBusy(false);
     if (error) {
-      setStatus({ ok: false, text: error.code === 'P0001' ? 'You have sent many reports recently. Please try again later.'
-        : error.code === '23505' ? 'You have already reported this.'
-        : error.code === '42501' && /suspended/i.test(error.message ?? '') ? 'While your account is suspended you can only report harassment or unsafe behaviour.'
-        : 'We could not send this report. Please try again.' });
+      setStatus({ ok: false, key: error.code === 'P0001' ? 'report.rateLimited'
+        : error.code === '23505' ? 'report.duplicate'
+        : error.code === '42501' && /suspended/i.test(error.message ?? '') ? 'report.suspended'
+        : 'report.failed' });
       return;
     }
-    setStatus({ ok: true, text: 'Thank you. A GISMATE moderator will review this. You will see the outcome in your notices.' });
+    setStatus({ ok: true, key: 'report.sent' });
   };
   return (
     <>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${label} this ${kind.replace('_', ' ')}`}
+      <Pressable accessibilityRole="button" accessibilityLabel={name}
         onPress={() => setOpen(true)} style={({ pressed }) => [compact ? styles.compact : styles.trigger, pressed && styles.pressed]}>
         <Text style={styles.triggerText}>{label}</Text>
       </Pressable>
-      <Modal visible={open} transparent animationType="fade" onRequestClose={close}>
+      <Modal aria-label={t('report.title')} visible={open} transparent animationType={modalAnimation('fade')} onRequestClose={close}>
         <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={styles.card} accessibilityViewIsModal>
-            <Text accessibilityRole="header" style={styles.title}>Report to GISMATE</Text>
-            {status?.ok ? <Text accessibilityRole="alert" style={styles.ok}>{status.text}</Text> : (
+            <Text accessibilityRole="header" style={styles.title}>{t('report.title')}</Text>
+            {status?.ok ? <Text accessibilityRole="alert" style={styles.ok}>{t(status.key)}</Text> : (
               <>
-                <Text style={styles.hint}>Choose what is wrong. The other student is not told who reported them.</Text>
+                <Text style={styles.hint}>{t('report.hint')}</Text>
                 <View style={styles.reasons}>
                   {reasons.map(r => (
-                    <Pressable key={r.value} accessibilityRole="radio" accessibilityState={{ checked: reason === r.value }} aria-checked={reason === r.value}
-                      onPress={() => setReason(r.value)} style={[styles.reason, reason === r.value && styles.reasonActive]}>
-                      <Text style={[styles.reasonText, reason === r.value && styles.reasonTextActive]}>{r.label}</Text>
+                    <Pressable key={r} accessibilityRole="radio" accessibilityState={{ checked: reason === r }} aria-checked={reason === r}
+                      onPress={() => setReason(r)} style={[styles.reason, reason === r && styles.reasonActive]}>
+                      <Text style={[styles.reasonText, reason === r && styles.reasonTextActive]}>{t(`report.reason.${r}` as MessageKey)}</Text>
                     </Pressable>
                   ))}
                 </View>
-                <TextInput accessibilityLabel="Optional details for moderators" value={details} onChangeText={setDetails}
-                  maxLength={1000} multiline placeholder="Optional details" placeholderTextColor="#6B7287" style={styles.input} />
-                {status ? <Text accessibilityRole="alert" style={styles.error}>{status.text}</Text> : null}
+                <TextInput accessibilityLabel={t('report.detailsLabel')} value={details} onChangeText={setDetails}
+                  maxLength={1000} multiline placeholder={t('report.details')} placeholderTextColor="#6B7287" style={styles.input} />
+                {status ? <Text accessibilityRole="alert" style={styles.error}>{t(status.key)}</Text> : null}
               </>
             )}
             <View style={styles.actions}>
               <Pressable accessibilityRole="button" onPress={close} style={styles.secondary}>
-                <Text style={styles.secondaryText}>{status?.ok ? 'Close' : 'Cancel'}</Text>
+                <Text style={styles.secondaryText}>{t(status?.ok ? 'report.close' : 'report.cancel')}</Text>
               </Pressable>
               {!status?.ok ? (
                 <Pressable accessibilityRole="button" accessibilityState={{ disabled: !reason || busy }} disabled={!reason || busy}
                   onPress={() => void submit()} style={[styles.primary, (!reason || busy) && styles.disabled]}>
-                  <Text style={styles.primaryText}>{busy ? 'Sending…' : 'Send report'}</Text>
+                  <Text style={styles.primaryText}>{t(busy ? 'report.sending' : 'report.send')}</Text>
                 </Pressable>
               ) : null}
             </View>

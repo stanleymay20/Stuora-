@@ -127,10 +127,36 @@ test('only service_role can reserve or settle; clients cannot read or change bud
     assert.equal((await one(d, `select has_table_privilege('${role}', '${tbl}', 'SELECT,INSERT,UPDATE,DELETE') v`)).v, false, role + ' ' + tbl);
 });
 
-test('rollback removes everything; reinstall works', async t => {
+test('removing the budget is refused while the last 24 hours would be forgotten; reapplying over it changes nothing', async t => {
   const d = await db(); t.after(() => d.close());
-  await d.exec(readFileSync(new URL(`../supabase/rollback/${MIG}.down.sql`, import.meta.url), 'utf8'));
+  const file = (dir, name) => readFileSync(new URL(`../supabase/${dir}/${name}.sql`, import.meta.url), 'utf8');
+  const used = () => one(d, "select day_requests r, day_tokens t from private.ai_provider_budget where provider='groq'");
+  assert.equal(await reserve(d, 'groq', 500), true);
+  const before = await used();
+  await assert.rejects(d.exec(file('rollback', `${MIG}.down`)), e => e.code === '55000' && /last 24 hours/.test(e.message));
+  await d.exec('rollback');
+  assert.deepEqual(await used(), before, 'refused rollback keeps the counters');
+  await assert.rejects(d.exec(file('migrations', MIG)), e => e.code === '42P07');
+  await d.exec('rollback');
+  assert.deepEqual(await used(), before, 'reapplied migration keeps the counters');
+  assert.equal(await reserve(d, 'groq', 500), true, 'and the budget still works');
+  // The lock-order change can go back and forth without losing a count, but only once calls have stopped.
+  const now = await used(), body = () => one(d, "select md5(prosrc) v from pg_proc where proname='settle_ai_provider_call'"), fixed = await body();
+  await assert.rejects(d.exec(file('rollback', '20261219070000_ai_budget_lock_order.down')), e => e.code === '55000' && /still running/.test(e.message));
+  await d.exec('rollback');
+  assert.deepEqual([await used(), await body()], [now, fixed], 'a refused rollback leaves the corrected functions in place');
+  await d.exec("update private.ai_provider_reservations set reserved_at = now() - interval '6 minutes'");
+  await d.exec(file('rollback', '20261219070000_ai_budget_lock_order.down')); await d.exec(file('migrations', '20261219070000_ai_budget_lock_order'));
+  assert.deepEqual(await used(), now);
+  assert.deepEqual(await body(), fixed);
+  const report = readFileSync(new URL('../scripts/ai/usage-report.sql', import.meta.url), 'utf8');
+  const usage = (await d.query(report)).rows.find(r => r.provider === 'groq');
+  assert.deepEqual([Number(usage.calls), Number(usage.unsettled), Number(usage.reserved_tokens), Number(usage.day_tokens_used)], [2, 2, 1000, 1000]);
+  assert.doesNotMatch(report.replace(/--.*/g, ''), /\b(insert|update|delete|drop|alter|grant|create)\b/i);
+  await d.exec("update private.ai_provider_reservations set reserved_at = now() - interval '25 hours'");
+  await d.exec(file('rollback', `${MIG}.down`));
   assert.equal((await one(d, "select to_regprocedure('public.reserve_ai_provider_call(text,integer)') is null and to_regclass('private.ai_provider_budget') is null and to_regclass('private.ai_provider_reservations') is null v")).v, true);
-  await d.exec(readFileSync(new URL(`../supabase/migrations/${MIG}.sql`, import.meta.url), 'utf8'));
+  await d.exec(file('rollback', `${MIG}.down`)); // harmless when already gone
+  await d.exec(file('migrations', MIG));
   assert.equal(await reserve(d, 'groq', 10), true);
 });

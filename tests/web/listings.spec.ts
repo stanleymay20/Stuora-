@@ -200,7 +200,7 @@ test('anonymous posting gate, listing read failure, validation and save retry pr
   await page.getByLabel('Listing city').fill('Aachen');
   await page.getByLabel('Price (EUR)').fill('-1');
   await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
-  await expect(page.getByText(/Enter a EUR price/)).toBeVisible(); expect(data.rows).toHaveLength(0);
+  await expect(page.getByText(/Enter a price in euros from 0 to 9,999,999.99/)).toBeVisible(); expect(data.rows).toHaveLength(0);
   await page.getByLabel('Price (EUR)').fill('35.50'); data.fail('save_student_listing');
   await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
   await expect(page.getByText(/Could not save. Your input is preserved./)).toBeVisible();

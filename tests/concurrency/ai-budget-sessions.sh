@@ -84,6 +84,33 @@ clock '2026-12-14 00:04:00+00'; sql_as service_role -At -c "select public.reserv
 got=$(sql_as supabase_admin -At -c "select to_char(minute_start at time zone 'UTC','HH24:MI'), minute_requests, minute_tokens from private.ai_provider_budget where provider='groq'")
 [ "$got" = '00:05|2|20' ] && result "B8 clock earlier than the stored window: no rewind, current window charged" PASS || result "B8 no rewind" FAIL "(got $got)"
 
+# B9 Cleanup versus late settlement. A very late settlement of a reservation that is old enough
+# to be purged, while another call holds the budget row and purges. With the original functions
+# (ledger row first, then budget row) each waited for the other: PostgreSQL killed one of them.
+reset 1000 1000000 900 1000000; clock '2026-12-10 12:00:00+00'
+old=$(sql_as service_role -At -c "select public.reserve_ai_provider_call('groq', 1000)")
+sql_as supabase_admin -c "update private.ai_provider_reservations set reserved_at = '2026-12-10 12:00:00+00' where id = '$old'"
+clock '2026-12-14 12:00:00+00'; rm -f "$root"/r.hold "$root"/r.late
+( sql_as supabase_admin -At -c "begin; select 1 from private.ai_provider_budget where provider='groq' for update; select pg_sleep(1); select public.reserve_ai_provider_call('groq', 10); commit;" > "$root/r.hold" 2>&1 || true ) &
+sleep 0.4; ( sql_as service_role -At -c "select public.settle_ai_provider_call('$old', 5)" > "$root/r.late" 2>&1 || true ) & wait
+dead=$(cat "$root/r.hold" "$root/r.late" | grep -c 'deadlock' || true); got=$(sql_as supabase_admin -At -c "select day_requests, day_tokens from private.ai_provider_budget where provider='groq'")
+[ "$dead" = 0 ] && [ "$got" = '1|10' ] && result "B9 purge versus late settlement: no deadlock, today's budget charged once" PASS || result "B9 lock order" FAIL "(deadlocks $dead, budget $got)"
+
+# B10 The same under load: both providers reserve, settle and purge old rows at once.
+reset 10000 10000000 1000000 100000000; sql_as supabase_admin -c "update private.ai_provider_limits set minute_requests=10000, minute_tokens=10000000, day_requests=1000000, day_tokens=100000000"
+cat > "$root/b10.sql" <<'SQL'
+\set u random(1,900)
+select quote_literal(public.reserve_ai_provider_call((array['groq','cloudflare'])[1 + :client_id % 2], 1000)) as id \gset
+select public.settle_ai_provider_call(:id::uuid, :u);
+select public.settle_ai_provider_call((select id from public.t_old offset floor(random()*2000) limit 1), 1);
+SQL
+sql_as supabase_admin -c "delete from private.ai_provider_reservations; insert into private.ai_provider_reservations(provider,tokens,minute_start,day_start,reserved_at) select (array['groq','cloudflare'])[1+g%2],1000,'2026-12-10','2026-12-10','2026-12-10' from generate_series(1,20000) g;
+  create table public.t_old as select id from private.ai_provider_reservations; grant select on public.t_old to service_role"
+(cd "$root" && pgbench "postgresql:///gismate?host=$root&port=$port&user=service_role" -n -f b10.sql -c 12 -j 2 -T 5 > r.load 2>&1) || true
+done_n=$(grep -oE 'actually processed: [0-9]+' "$root/r.load" | grep -oE '[0-9]+$' || echo 0)
+got=$(sql_as supabase_admin -At -c "select bool_and(b.day_tokens = s.t and b.day_requests = s.n) from private.ai_provider_budget b join (select provider, sum(coalesce(used_tokens,tokens)) t, count(*) n from private.ai_provider_reservations where reserved_at > '2026-12-12' group by 1) s using(provider)")
+[ "$done_n" -gt 200 ] && [ "$got" = t ] && ! grep -qiE 'deadlock|error' "$root/r.load" && result "B10 $done_n reserve+settle+late-settle rounds in 12 sessions: ledger and budget agree exactly" PASS || result "B10 load" FAIL "(rounds $done_n, agree $got, $(grep -ciE 'deadlock' "$root/r.load" || true) deadlock lines)"
+
 errs=$(cat "$root"/r.* | grep -ciE 'error|deadlock|could not serialize' || true)
 [ "$errs" = 0 ] && result "B3 no session failed (no deadlock or serialisation error)" PASS || result "B3 session errors" FAIL "($errs)"
 echo "fails=$fails"; [ $fails -eq 0 ]

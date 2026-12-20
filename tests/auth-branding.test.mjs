@@ -10,7 +10,15 @@ test('13 GISMATE email templates use exact safe Go Auth variables',()=>{
  for(const [key,type] of rows){
   const body=readFileSync(root+key+'.html','utf8');
   assert.match(subjects[key],/^GISMATE \|/);
-  assert.match(body,/<html lang="en">/);
+  // Bilingual: Supabase sends one template whatever the user's language, so German comes first and
+  // English follows, each in its own lang section with the same Go template variables.
+  assert.match(body,/<html lang="de">/);
+  const de=body.match(/<div lang="de">([\s\S]*?)<\/div><hr/)?.[1], en=body.match(/<div lang="en">([\s\S]*?)<\/div><\/td>/)?.[1];
+  assert.ok(de&&en,key+': German and English sections');
+  const vars=t=>[...new Set(t.match(/{{[^}]*}}/g)||[])].sort();
+  if(type!=='otp')assert.deepEqual(vars(de),vars(en),key+': same variables in both languages');
+  assert.match(subjects[key],/^GISMATE \| .+ \/ .+$/);
+  assert.match(body,/<span lang="de">GISMATE · Kontosicherheit/);
   assert.match(body,/>GISMATE</);
   assert.match(body,/#7048FF/);
   assert.doesNotMatch(body,/supabase|https?:\/\/|<script|<img|javascript:/i);

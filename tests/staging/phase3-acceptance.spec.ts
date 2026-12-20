@@ -15,7 +15,7 @@
 //     no session stored).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
-import { countIfOk, ok2xx, resultIds } from './evidence';
+import { countIfOk, loginRefused, ok2xx, resultIds } from './evidence';
 
 test.describe.configure({ mode: 'serial' });
 const RUN = process.env.QA_RUN ?? '';
@@ -60,7 +60,7 @@ async function signIn(browser: Browser, key: string) {
   const a = acct(key);
   await page.getByLabel('Email', { exact: true }).fill(a.email);
   await fillSecret(page, 'Password', a.password, key);
-  const auth = page.waitForResponse(r => r.url().startsWith(`${SUPABASE}/auth/v1/token`), { timeout: 30_000 });
+  const auth = page.waitForResponse(r => r.request().method() === 'POST' && r.url().startsWith(`${SUPABASE}/auth/v1/token?grant_type=password`), { timeout: 30_000 });
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   const status = (await auth).status();
   expect(status, `sign-in status for ${key}`).toBe(200);
@@ -75,8 +75,10 @@ async function api(key: string, method: string, path: string, body?: unknown) {
     const s = JSON.parse(localStorage.getItem(storageKey) || 'null');
     if (!s?.access_token) return { status: -1, data: 'no session' };
     try {
-      const r = await fetch(base + path, { method,
-        headers: { apikey, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      const headers: Record<string, string> = { apikey, Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' };
+      // Prefer is PostgREST-specific and not allowed by the Edge Function CORS policy.
+      if (path.startsWith('/rest/v1/')) headers.Prefer = 'return=representation';
+      const r = await fetch(base + path, { method, headers,
         body: body === undefined ? undefined : JSON.stringify(body) });
       const text = await r.text(); let data: unknown = null; try { data = text ? JSON.parse(text) : null; } catch { data = 'non-JSON'; }
       return { status: r.status, data };
@@ -146,10 +148,13 @@ test('GROUP-1: B joins and posts; owner A and B read the post; non-member C read
   const post = await api('member_b', 'POST', '/rest/v1/rpc/send_student_group_message', { p_group_id: GROUP.id, p_body: `QA test ${RUN} group post` });
   const read = (key: string) => api(key, 'GET', `/rest/v1/student_group_messages?select=id&group_id=eq.${GROUP.id}`);
   const a = await read('member_a'), b = await read('member_b'), c = await read('member_c');
-  const cMembers = await api('member_c', 'GET', `/rest/v1/student_group_members?select=user_id&group_id=eq.${GROUP.id}`);
+  const members = (key: string) => api(key, 'GET', `/rest/v1/student_group_members?select=user_id&group_id=eq.${GROUP.id}`);
+  const bMembers = await members('member_b'), cMembers = await members('member_c');
   const evidence = { join: join.status, post: post.status, ownerRows: countIfOk(a), memberRows: countIfOk(b), nonMemberStatus: c.status, nonMemberPostRows: countIfOk(c),
+    memberListStatus: bMembers.status, memberListRows: countIfOk(bMembers),
     nonMemberMemberListStatus: cMembers.status, nonMemberMemberRows: countIfOk(cMembers) };
-  const ok = join.status === 201 && ok2xx(post.status) && countIfOk(a) === 1 && countIfOk(b) === 1 && countIfOk(c) === 0;
+  const ok = join.status === 201 && ok2xx(post.status) && countIfOk(a) === 1 && countIfOk(b) === 1
+    && countIfOk(c) === 0 && (countIfOk(bMembers) ?? 0) > 0 && countIfOk(cMembers) === 0;
   record('GROUP-1', ok, evidence);
   expect(ok, JSON.stringify(evidence)).toBe(true);
 });
@@ -169,34 +174,84 @@ test('DATA-1/2: each export succeeds, contains the account itself, and no other 
   }
 });
 
+// A real deletion whose answer never reaches the app, on a device that also holds data of member B.
+// The request goes to the server; only the answer is thrown away. No server reply is invented.
+async function deleteWithLostAnswerOnSharedDevice(): Promise<number> {
+  const { page } = contexts.member_c, c = acct('member_c').id, b = acct('member_b').id, endpoint = `${SUPABASE}/functions/v1/delete-account`;
+  await openAccountTab(page);
+  expect(await page.evaluate(k => JSON.parse(localStorage.getItem(k) || 'null')?.user?.id ?? null, STORAGE_KEY), 'Only member C may be deleted here').toBe(c);
+  await page.evaluate(ids => { for (const id of ids) { localStorage.setItem('arrival-guide:v1:' + id, '{}'); localStorage.setItem('funding:' + id + ':qa', '1'); } }, [c, b]);
+  const entries = (id: string) => page.evaluate(i => Object.keys(localStorage).filter(k => k.includes(i)).length, id);
+  let status = 0, sent = 0, confirmed = false;
+  await page.route(endpoint, async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    sent++;
+    const answer = await route.fetch({ timeout: 60_000 });
+    status = answer.status(); confirmed = (await answer.json().catch(() => null))?.ok === true;
+    await route.abort('connectionreset');
+  });
+  await page.getByRole('button', { name: 'Delete account' }).click();
+  await fillSecret(page, 'Password to confirm deletion', acct('member_c').password, 'member_c');
+  await page.getByLabel('Confirmation phrase', { exact: true }).fill('DELETE MY ACCOUNT');
+  await page.getByRole('button', { name: 'Permanently delete' }).click();
+  const told = await page.getByText('Your account has been deleted.', { exact: true }).first().waitFor({ timeout: 60_000 }).then(() => true, () => false);
+  await page.unroute(endpoint);
+  const session = await page.evaluate(k => localStorage.getItem(k) !== null, STORAGE_KEY);
+  const lost = { serverStatus: status, serverConfirmed: confirmed, requestsSent: sent, appSaysDeleted: told, sessionLeft: session };
+  const lostOk = status === 200 && confirmed && sent === 1 && told && !session;
+  record('DATA-3-lost', lostOk, lost);
+  const own = await entries(c), others = await entries(b);
+  // The next person on this device signs in and is only that person.
+  await page.getByLabel('Email', { exact: true }).fill(acct('member_b').email);
+  await fillSecret(page, 'Password', acct('member_b').password, 'member_b');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Your GISMATE Passport')).toBeVisible({ timeout: 30_000 });
+  const who = await page.evaluate(k => JSON.parse(localStorage.getItem(k) || 'null')?.user?.id ?? null, STORAGE_KEY);
+  const shared = { entriesOfDeletedAccount: own, entriesOfOtherAccount: others, nextPersonIsMemberB: who === b, deletedAccountLeftAfterSignIn: await entries(c) };
+  const sharedOk = own === 0 && others >= 2 && who === b && shared.deletedAccountLeftAfterSignIn === 0;
+  record('DATA-3-shared', sharedOk, shared);
+  save();
+  expect(lostOk && sharedOk, JSON.stringify({ lost, shared })).toBe(true);
+  return status;
+}
+
 test('DATA-3: every QA account deletes itself through the normal form; sign-in is then refused for EVERY account', async ({ browser }) => {
-  const deleted: Record<string, number> = {};
-  for (const key of ['member_c', 'employer_applicant', 'employer_approved', 'moderator', 'member_b', 'member_a']) {
+  test.setTimeout(360_000); // Six real deletions and six separate sign-in attempts.
+  const deleted: Record<string, number> = { member_c: await deleteWithLostAnswerOnSharedDevice() };
+  for (const key of ['employer_applicant', 'employer_approved', 'moderator', 'member_b', 'member_a']) {
     const { page } = contexts[key];
     await openAccountTab(page);
     await page.getByRole('button', { name: 'Delete account' }).click();
     await fillSecret(page, 'Password to confirm deletion', acct(key).password, key);
     await page.getByLabel('Confirmation phrase', { exact: true }).fill('DELETE MY ACCOUNT');
-    const response = page.waitForResponse(r => r.url().endsWith('/functions/v1/delete-account'), { timeout: 30_000 });
+    const identity = await page.evaluate(k => JSON.parse(localStorage.getItem(k) || 'null')?.user?.id ?? null, STORAGE_KEY);
+    expect(identity, 'Only the current QA account may be deleted').toBe(acct(key).id);
+    const response = page.waitForResponse(r => r.request().method() === 'POST' && r.url() === `${SUPABASE}/functions/v1/delete-account`, { timeout: 30_000 });
     await page.getByRole('button', { name: 'Permanently delete' }).click();
-    deleted[key] = (await response).status();
+    const deletion = await response;
+    deleted[key] = deletion.status();
+    expect(deleted[key], `delete status for ${key}`).toBe(200);
+    expect((await deletion.json())?.ok).toBe(true);
   }
-  const refused: Record<string, { status: number; session: boolean }> = {};
+  record('DATA-3-delete', true, { deleteStatuses: deleted });
+  save();
+  const refused: Record<string, { status: number; session: boolean; invalidLogin: boolean }> = {};
   for (const key of KEYS) {
     const probe = await browser.newContext({ storageState: { cookies: [], origins: [] } });
     const p = await probe.newPage();
     await openAccountTab(p);
     await p.getByLabel('Email', { exact: true }).fill(acct(key).email);
     await fillSecret(p, 'Password', acct(key).password, key);
-    const login = p.waitForResponse(r => r.url().startsWith(`${SUPABASE}/auth/v1/token`), { timeout: 30_000 });
+    const login = p.waitForResponse(r => r.request().method() === 'POST' && r.url().startsWith(`${SUPABASE}/auth/v1/token?grant_type=password`), { timeout: 30_000 });
     await p.getByRole('button', { name: 'Sign in', exact: true }).click();
-    const status = (await login).status();
-    await p.waitForTimeout(500);
+    const denied = await login;
+    const status = denied.status();
+    const body: unknown = await denied.json().catch(() => null);
     const session = await p.evaluate(k => localStorage.getItem(k) !== null, STORAGE_KEY);
-    refused[key] = { status, session };
+    refused[key] = { status, session, invalidLogin: loginRefused(status, body, session) };
     await probe.close();
   }
-  const ok = Object.values(deleted).every(s => s === 200) && Object.values(refused).every(r => r.status === 400 && !r.session);
+  const ok = KEYS.every(key => deleted[key] === 200 && refused[key]?.invalidLogin);
   record('DATA-3', ok, { deleteStatuses: deleted, signInAfterDeletion: refused });
   expect(ok, JSON.stringify({ deleted, refused })).toBe(true);
 });

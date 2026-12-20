@@ -85,13 +85,20 @@ Deno.test("quota and input validation happen before any provider call", async ()
 Deno.test("providers stay disabled without secrets and send only the query", async () => {
   assert.equal(groqProvider({}), null);
   assert.equal(cloudflareProvider({ CLOUDFLARE_ACCOUNT_ID: "abc", CLOUDFLARE_AI_TOKEN: "t" }), null);
+  const cf = { CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", CLOUDFLARE_AI_TOKEN: "cf_test" };
+  const warn = console.warn; console.warn = () => {};
+  try {
+    assert.equal(cloudflareProvider(cf), null, "no model set: off, not a guess");
+    for (const model of ["@cf/meta/llama-3.1-8b-instruct", "@cf/moonshotai/kimi-k2.6", "toString", "__proto__"])
+      assert.equal(cloudflareProvider({ ...cf, CLOUDFLARE_AI_MODEL: model }), null, model);
+  } finally { console.warn = warn; }
   const sent: { url: string; body: Record<string, unknown>; auth: string | null }[] = [];
   const fakeFetch = (async (url: string, init: RequestInit) => {
     sent.push({ url, body: JSON.parse(String(init.body)), auth: new Headers(init.headers).get("Authorization") });
     return new Response(JSON.stringify({ choices: [{ message: { content: '{"domain":null,"city":null,"max_price_eur":null,"keywords":null}' } }] }));
   }) as typeof fetch;
   await groqProvider({ GROQ_API_KEY: "gsk_test" })!.extract("rooms in Köln", fakeFetch);
-  await cloudflareProvider({ CLOUDFLARE_ACCOUNT_ID: "0123456789abcdef0123456789abcdef", CLOUDFLARE_AI_TOKEN: "cf_test" })!.extract("rooms in Köln", fakeFetch);
+  await cloudflareProvider({ ...cf, CLOUDFLARE_AI_MODEL: "@cf/zai-org/glm-4.7-flash" })!.extract("rooms in Köln", fakeFetch);
   assert.equal(sent[0].url, "https://api.groq.com/openai/v1/chat/completions");
   assert.equal(sent[0].body.model, "openai/gpt-oss-20b");
   assert.deepEqual((sent[0].body.response_format as { json_schema: { schema: unknown } }).json_schema.schema, INTENT_SCHEMA);

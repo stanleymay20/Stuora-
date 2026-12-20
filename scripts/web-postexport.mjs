@@ -51,11 +51,17 @@ export function serviceWorker(version) {
 const VERSION = '${version}';
 const SHELL = 'gismate-shell-' + VERSION;
 const STATIC = 'gismate-static-' + VERSION;
-const SHELL_URLS = ['/', '/offline.html', '/manifest.webmanifest', '/icons/icon-192.png'];
+// Cloudflare redirects /offline.html to /offline. Embed that small fallback so
+// install never depends on a host rewrite and can reject all network redirects.
+const SHELL_URLS = ['/', '/manifest.webmanifest', '/icons/icon-192.png'];
+const OFFLINE_HTML = ${JSON.stringify(offlinePage())};
 const CACHEABLE = /^\\/(_expo\\/static|icons|assets)\\//;
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(SHELL_URLS)).then(() => self.skipWaiting()));
+  const shellRequests = SHELL_URLS.map(path => new Request(new URL(path, self.location.origin), {
+    redirect: 'error', credentials: 'omit', cache: 'reload',
+  }));
+  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(shellRequests)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
@@ -71,20 +77,16 @@ self.addEventListener('fetch', event => {
   // Cross-origin traffic (backend, functions, providers) is never handled here.
   if (url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).then(response => {
-      // The shell is stored under '/' only, never under the visited URL, so
-      // query strings (including sign-in callbacks) are not kept in the cache.
-      if (response.ok && response.type === 'basic') {
-        const copy = response.clone();
-        event.waitUntil(caches.open(SHELL).then(cache => cache.put('/', copy)));
-      }
-      return response;
-    }).catch(async () => (await caches.match('/', { cacheName: SHELL })) || (await caches.match('/offline.html')) || Response.error()));
+    // Response.url preserves callback parameters even under a clean cache key.
+    // Only the install step may populate the offline shell.
+    event.respondWith(fetch(request).catch(async () =>
+      (await caches.match('/', { cacheName: SHELL })) ||
+      new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })));
     return;
   }
   if (CACHEABLE.test(url.pathname) && !url.search) {
     event.respondWith(caches.match(request).then(hit => hit || fetch(request).then(response => {
-      if (response.ok && response.type === 'basic') {
+      if (response.ok && response.type === 'basic' && !response.redirected && response.url === url.href) {
         const copy = response.clone();
         event.waitUntil(caches.open(STATIC).then(cache => cache.put(request, copy)));
       }
@@ -168,7 +170,8 @@ export function postExport(dist) {
   const indexFile = join(dist, 'index.html');
   if (!existsSync(indexFile)) throw new Error('Run the web export first: dist/index.html is missing');
   const html = injectHtml(readFileSync(indexFile, 'utf8'));
-  const version = createHash('sha256').update(html).digest('hex').slice(0, 16);
+  // Invalidate previous caches even when only the worker's storage policy changes.
+  const version = createHash('sha256').update(html).update(serviceWorker('0000000000000000')).digest('hex').slice(0, 16);
   mkdirSync(join(dist, 'icons'), { recursive: true });
   for (const icon of ICONS) writeFileSync(join(dist, icon.file), renderPng(icon.size, icon.opts));
   writeFileSync(join(dist, 'manifest.webmanifest'), JSON.stringify(manifest(), null, 2) + '\n');
