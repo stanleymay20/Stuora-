@@ -10,8 +10,9 @@
 
 | | |
 |---|---|
-| QA branch | `qa/employer-e04` = `5b4e4c1239736e435b8153e630239a47e8f9e379`, tree `ae8ebc15daa013f62853659fdc3a1fbf77e71a08`, 9/9 CI jobs on that commit |
-| Rollback | `9b2259bd24186789ea33f03746b66959d8b4e658` |
+| QA branch | `qa/employer-e04` = `126f3945429bcf4503d4037bd6512572cca7cc56`, tree `2a846d6c83d33ec104dd1ce03272e6df3bf02722`. CI 9/9 on that commit ([run](https://github.com/stanleymay20/Stuora-/actions/runs/50643406523)), GitGuardian green. State on 20 December, 18:24 UTC |
+| Merged into it | #117 (#114, #115, #116), then #121 (#118, #119, #120). Open: #122 and the R-09 fix |
+| Rollback | `5b4e4c1239736e435b8153e630239a47e8f9e379` (before #121), then `9b2259bd24186789ea33f03746b66959d8b4e658` (before #117) |
 | Staging web app | Serves the QA branch (opened live on 20 December) |
 | Staging backend | **Old:** 63 migrations, latest `20261213162715`; `external-data` v31, `stuora-assistant` v23, `delete-account` v17, all identical to their rollback packages |
 | `main`, production | Untouched |
@@ -22,7 +23,7 @@ The prior handover recommended conditional staging approval for migrations six a
 
 | Gate | State | Passes when | Who |
 |---|---|---|---|
-| G1 GitGuardian incident 43599150 closed | Incident formally classified as a false positive; historical QA check remains red. #119 exact head has a green new scan. Do not relabel historic scan. Recheck candidate at promotion | Incident closed; current exact candidate scan green | Reviewer |
+| G1 GitGuardian incident 43599150 closed | Classified as a false positive by ChatGPT in the dashboard; Claude has not seen the dashboard. The scan of QA commit `126f3945` is green. The scan of the older QA commit stays red and is not relabelled | Incident closed; scan of the exact candidate green | Reviewer |
 | G2 Backup | **Open.** No staging backup has ever been made | Proof file: encrypted, restored, every table compared | Owner |
 | G3 `private` not exposed | **Proven live on 20 December, 15:03 UTC:** the API itself answers `Only the following schemas are exposed: public, graphql_public`. Looking at the dashboard setting is still outstanding | Both agree | Owner sign-in |
 | G4 Authenticated probe | **Passed on 20 December, 15:03 UTC:** 96 of 96 checks, `STAGING_PHASE=before`, one synthetic member. The evidence is valid for 24 hours: repeat on the day of deployment | `exposed-schema-probe.mjs` passes with `STAGING_PHASE=before` | Claude |
@@ -60,7 +61,8 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 | R-06 | AI fallback model withdrawn by Cloudflare | Medium | Fallback off; keyword search remains |
 | R-07 | QA and `main` can be merged with red checks | Medium | `BRANCH_PROTECTION_PROPOSAL.md`, owner decision |
 | R-08 | No external penetration test | Owner decision | Open |
-| R-09 | A suspended owner can still change who sees his own group or listing (`set_student_group_audience`, `set_listing_audience`). Listings are closed on suspension, so in practice this concerns groups | Low | Open: needs a new migration. `tests/rpc-authorization.test.mjs` keeps it from growing |
+| R-09 | **After a suspension, the owner keeps control of his group.** Proven locally: he can rewrite the name and description every member sees, and open a verified-only group, after which any member can join and read the **past** messages. Not affected: listings (a moderator's removal holds, the owner cannot reopen them), name and bio (not shown to others). First reported as low; that was too low | **Medium** | Fix prepared as a separate migration, not approved. Until then a moderator must also delete or watch the groups of a suspended account. Staging: one group, no suspended account |
+| R-12 | Any **active** owner can also open a verified-only group, and past messages become readable to everyone who joins. Members are not told | Product decision | Open: keep, warn, or forbid widening |
 | R-10 | The note inside the Bot still promised "never your name, email or messages" after the privacy notice had been corrected | Medium | Fixed here, both languages |
 | R-11 | Leaked-password check is off in Supabase Auth | Low | Only in the Pro plan; staging is on Free. No purchase |
 
@@ -102,5 +104,21 @@ One synthetic member, created for this and deleted through the app. This is evid
 
 ## Privileged functions (Supabase advisor, 20 December)
 
-- **37 `SECURITY DEFINER` functions members may call:** all intended. Each fixes its search path and takes the caller from the session. `tests/rpc-authorization.test.mjs` calls every one as visitor, member, suspended, unconfirmed, moderator, suspended moderator and administrator, and on other people's things. A new function fails the test until it is classified. Result: R-09, nothing else.
+- **37 `SECURITY DEFINER` functions members may call:** all intended. Each fixes its search path and takes the caller from the session. `tests/rpc-authorization.test.mjs` (LOCAL and CI, not LIVE) holds the complete matrix of 37 functions and 8 roles, 296 results. A refusal counts only with its exact SQLSTATE and an unchanged database; a success only if a proof query turns from false to true. Ten functions that name an owned object are also tried on someone else's record by six roles. Six deliberate security bugs were each caught. **Not covered:** every combination of arguments, timing between sessions (see `tests/concurrency`), and the other, non-privileged functions. Live on staging: four refusals only.
 - **18 tables without a policy:** deliberately closed. On staging neither visitors nor members have any right on them. No policy added.
+
+## Verdicts, 20 December 2026
+
+| # | Area | Verdict | What is missing | Next action | Who |
+|---|---|---|---|---|---|
+| 1 | Web | NO-GO | Areas 1, 7, 8, 9 live; legal approval | Gates, then the acceptance run | Claude after G2 |
+| 2 | Backend | NO-GO | G2; seven migrations and three functions not on staging | Backup | Owner |
+| 3 | Community and marketplace | NO-GO | Area 4 live; R-09 | Review of the R-09 fix; acceptance run | Reviewer, Claude |
+| 4 | Employer platform | NO-GO | Area 3 live | Acceptance run with the owner as administrator | Claude, owner |
+| 5 | AI assistant | NO-GO | Budget migrations live; answer quality in both languages; a qualified fallback model | Gates, then the question set | Claude after G2 |
+| 6 | VBB and other services | NO-GO | Limits of our ID unknown; budget not live; `VBB_ACCESS_ID` still set on staging | Remove the key; ask VBB | Owner |
+| 7 | Privacy and security | NO-GO | R-09; legal approval; external test or a decision to do without | As above | Owner, lawyer |
+| 8 | Email and domain | NO-GO | `gismate.de` paid, activation not confirmed; nothing configured | Wait for netcup | Owner |
+| 9 | iOS | NO-GO | Account status, signed build, real phones | Account status | Owner |
+| 10 | Android | NO-GO | Account status, signed build, real phones | Account status | Owner |
+| 11 | **Public GA** | **NO-GO** | All of the above | | |

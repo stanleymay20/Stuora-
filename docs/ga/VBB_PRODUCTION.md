@@ -48,6 +48,18 @@ Source: [OpenDataVBB/hafas-api-doku](https://github.com/OpenDataVBB/hafas-api-do
 
 Per day: 12 times the hourly value. So public access means at most **7,200 journeys a day**.
 
+**What VBB has really confirmed** (whole mail thread read again on 20 December; the owner believes access may be unlimited):
+
+| Question | Answer in writing |
+|---|---|
+| Free of charge? | **Yes**, "für Ihr Projekt kostenfrei" (15 December) |
+| Unlimited requests? | **Not confirmed.** We asked for the limits on 12 December; the answer does not mention them. The documentation names limits per access ID |
+| Production access? | **Not yet.** Needs the form and acceptance of the rules by the owner |
+| Attribution? | VBB named as source in a suitable place; no fixed wording |
+| What we have now | The test system `vbb.demo.hafas.cloud` only |
+
+Even if VBB confirms unlimited requests, our own limits stay as protection against runaway loops and abuse; only the numbers would change.
+
 **VBB-01, prepared, not on staging:** migration `20261220020000_vbb_budget` counts every request that really goes to VBB, separately for both services, over rolling hour, day, month (20 x day) and year (10 x month). Used up or unreachable means nothing is sent and the planner link is shown. The ten-minute pause after a refusal stays as a second line.
 
 | | Test system | Production |
