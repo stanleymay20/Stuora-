@@ -33,7 +33,6 @@ Staging holds no stored files today (checked 19 December), so the database backu
 | 4a | **Gate:** `exposed-schema-probe.mjs` with `STAGING_PHASE=before` | required | PASS, or step 5 does not happen | n/a |
 | 5 | `20261219060000_fast_visibility_rules` (#97) | conditionally | probe again with `STAGING_PHASE=after`; five policies, one foreign key; private schema not reachable by API | down script, any time |
 | 5a | `20261220010000_conversation_owner_eligibility` (F-01) | **NO: needs separate approval** | do not apply | down script, any time |
-| 5b | `20261220020000_vbb_budget` (VBB-01) | **NO: needs review and separate approval** | `service_role` only; production has no limits row, so it is closed | `external-data` first, then down script; counters stay |
 | 6 | Owner sets `VBB_CACHE_HMAC_SECRET`; deploy `external-data` (live: v31) | yes, after 1 and 4 | log says `transitCache: on`; `vbb_points` confirms the station rules; event and journey search; 401 without token | redeploy `patched/external-data` |
 | 6a | `delete-account` (live: v16) | **NO: not in the approved list** | the new app works with the old function | n/a |
 | 7 | Deploy `stuora-assistant` (live: v23) | yes, after 2 and 3 | local query uses no provider; complex query reserves and settles | redeploy `patched/stuora-assistant` |
@@ -43,6 +42,7 @@ Steps 2 and 3 belong together: without step 3 the budget has the deadlock found 
 On 19 December both live functions were compared file by file with those `patched/` directories: **identical**. They are the rollback packages.
 
 **Rollback notes**
+- `20261220020000_vbb_budget` (VBB-01) is **not approved**; it needs review and separate approval. It would go after step 5 and before an `external-data` that contains it. Going back: that function first, then the down script; the counters stay.
 - Functions first, database second. The other way round breaks the running function.
 - The Ticketmaster down script refuses while any slot is under 24 hours old (it protects the provider quota). Within that window, roll back the function only; the unused table is harmless.
 
