@@ -25,6 +25,7 @@ Two field meanings are still guesses. Question to send to api@vbb.de: *"Welche A
 | Key only on the server, never logged or returned | Done, tested |
 | Only VBB's two documented addresses accepted | Done, tested |
 | 10 searches a minute, 200 a day per member; 120 a minute overall | Done |
+| VBB's own hourly to yearly limits per service | Prepared (`20261220020000_vbb_budget`), needs review and approval |
 | Caching | **Never worked** (database refused the writes). Fixed in #96, needs a staging migration. Stops for a week, stop-to-stop connections for a minute |
 | Typed addresses | Never stored, enforced by the database (#96). They are sent to VBB to answer the search |
 | Identical searches at once | One request per server instance (#96) |
@@ -47,8 +48,18 @@ Source: [OpenDataVBB/hafas-api-doku](https://github.com/OpenDataVBB/hafas-api-do
 
 Per day: 12 times the hourly value. So public access means at most **7,200 journeys a day**.
 
-**VBB-01, open:** our shared limit is 120 searches a *minute* and also covers events and cities. It does not keep us within VBB's hourly limits. Today only the reaction works: when VBB refuses, all searches pause for 10 minutes. That is enough for a small beta. Before wider use, VBB needs its own hourly budget in the database, like the one for Ticketmaster. That is a new migration and needs approval.
+**VBB-01, prepared, not on staging:** migration `20261220020000_vbb_budget` counts every request that really goes to VBB, separately for both services, over rolling hour, day, month (20 x day) and year (10 x month). Used up or unreachable means nothing is sent and the planner link is shown. The ten-minute pause after a refusal stays as a second line.
 
-**For staging tests:** stay under 65 journeys an hour. Do not run load tests against VBB.
+| | Test system | Production |
+|---|---|---|
+| Limit we apply per service | 60 an hour, 720 a day, 14,400 a month, 144,000 a year (documented 65 an hour, with a margin) | **Closed**: no row until VBB states the limits of our own ID; they are entered by a small reviewed migration |
+
+Order on staging: migration first, then `external-data`. An `external-data` with this change but without the migration sends nothing to VBB; events, jobs and cities keep working. Until the migration is there, keep `VBB_ACCESS_ID` unset on staging: the older code has no hourly limit.
+
+**Question to send to api@vbb.de** (owner; do not include the ID in chat or in the repository):
+
+> Guten Tag, wir nutzen derzeit einen Testzugang zur VBB-API für die App GISMATE. Welche Abfragelimits gelten konkret für unsere Access-ID, getrennt nach location.name und trip, pro Stunde, Tag, Monat und Jahr? Werden die Zeiträume kalendarisch oder gleitend gezählt? Welche Limits würden für unseren Produktivzugang gelten? Vielen Dank.
+
+**For staging tests:** no load tests against VBB.
 
 **Corrected in the code after reading it:** stops on journeys usually carry no type, only a number; addresses carry neither. Dates may be missing. Clients must wait at least 10 seconds (we waited 6). Stops are now kept by number instead of VBB's versioned long id. The examples in the documentation are shortened, so staging logs count the real shapes (`vbb_points`, no names).

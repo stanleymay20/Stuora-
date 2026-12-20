@@ -29,7 +29,8 @@ const feeds = [ticketmasterProvider(env, 5000, () => rpcBoolean("take_ticketmast
 // Stored beside cached cities; city keys always start with a letter, so this cannot collide.
 const BREAKER_KEY = "__refused__";
 // VBB journey planning: off unless VBB_ACCESS_ID is set; VBB_API_BASE picks test (default) or production.
-const transit = vbbProvider(env);
+// Every request to VBB is taken from the shared budget first; without the budget nothing is sent.
+const transit = vbbProvider(env, (p_environment, p_service) => rpcBoolean("take_vbb_request", { p_environment, p_service }));
 const transitCache = vbbCacheSecret(env);
 const cityLookup = cityLookupChain(env, {
   async isOpen() {
