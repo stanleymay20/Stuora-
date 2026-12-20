@@ -367,7 +367,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
 
   // Browser tabs, history entries and screen readers need to know which page this is.
   const pageName = tab === 'home' ? '' : tab === 'explore' ? categoryName(category) : tab === 'create' ? t('shell.createTitle')
-    : tab === 'messages' ? t('nav.messages') : tab === 'legal' ? legalTitles[legalDocument] : t('nav.you');
+    : tab === 'messages' ? t('nav.messages') : tab === 'legal' ? legalTitles(language)[legalDocument] : t('nav.you');
   useEffect(() => {
     if (Platform.OS === 'web' && typeof document !== 'undefined') document.title = pageName ? `${pageName} · GISMATE` : 'GISMATE';
   }, [pageName]);

@@ -1,14 +1,18 @@
 import React from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { features, operator } from '../backend/features';
+import { useLanguage, type Language } from '../i18n/LanguageProvider';
+import { documentsDe, INDEPENDENCE_NOTICE_DE, legalTitlesDe } from './de';
 
 export type LegalDocument = 'privacy' | 'terms' | 'imprint' | 'safety' | 'verification' | 'moderation';
-export const legalTitles: Record<LegalDocument, string> = {
+const titlesEn: Record<LegalDocument, string> = {
   privacy: 'Privacy notice', terms: 'Terms of use', imprint: 'Imprint', safety: 'Community guidelines and safety',
   verification: 'University verification policy', moderation: 'Moderation and reporting',
 };
 
-type Section = { heading: string; body: string[] };
+export const legalTitles = (language: Language) => (language === 'de' ? legalTitlesDe : titlesEn);
+
+export type Section = { heading: string; body: string[] };
 
 function privacy(): Section[] {
   const optional: string[] = [];
@@ -142,16 +146,25 @@ function safety(): Section[] {
   ];
 }
 
-const documents: Record<LegalDocument, () => Section[]> = { privacy, terms, imprint, safety, verification, moderation };
+const documents: Record<Language, Record<LegalDocument, () => Section[]>> = {
+  en: { privacy, terms, imprint, safety, verification, moderation },
+  de: documentsDe(features, operator),
+};
+// Shown until every operator detail is real AND the operator has confirmed the legal review.
+const DRAFT = {
+  en: { details: 'Draft for review: operator details are not complete yet. This build must not be used publicly.', review: 'Draft: this text has not been legally reviewed yet.' },
+  de: { details: 'Entwurf zur Prüfung: Die Betreiberangaben sind noch nicht vollständig. Diese Version darf nicht öffentlich genutzt werden.', review: 'Entwurf: Dieser Text ist noch nicht rechtlich geprüft.' },
+};
 
 export default function LegalPage({ document, onNavigate }: { document: LegalDocument; onNavigate: (doc: LegalDocument) => void }) {
+  const { language } = useLanguage();
   return (
     <View style={styles.card} testID={`legal-${document}`}>
-      <Text accessibilityRole="header" style={styles.title}>{legalTitles[document]}</Text>
-      {operator.placeholder ? (
-        <Text accessibilityRole="alert" style={styles.draft}>Draft for review: operator details are not complete yet. This build must not be used publicly.</Text>
+      <Text accessibilityRole="header" style={styles.title}>{legalTitles(language)[document]}</Text>
+      {operator.placeholder || !operator.legalReviewed ? (
+        <Text accessibilityRole="alert" style={styles.draft}>{[operator.placeholder && DRAFT[language].details, !operator.legalReviewed && DRAFT[language].review].filter(Boolean).join(' ')}</Text>
       ) : null}
-      {documents[document]().map(section => (
+      {documents[language][document]().map(section => (
         <View key={section.heading} style={styles.section}>
           <Text accessibilityRole="header" aria-level={2} style={styles.heading}>{section.heading}</Text>
           {section.body.map((paragraph, i) => <Text key={i} style={styles.body}>{paragraph}</Text>)}
@@ -166,21 +179,22 @@ export default function LegalPage({ document, onNavigate }: { document: LegalDoc
 export const INDEPENDENCE_NOTICE = 'GISMATE is an independent platform open to everyone. It is not operated, endorsed or sponsored by any university, including Gisma University of Applied Sciences.';
 
 export function LegalLinks({ current, onNavigate }: { current?: LegalDocument; onNavigate: (doc: LegalDocument) => void }) {
+  const { language } = useLanguage();
   return (
     <View style={styles.footer}>
     <View style={styles.links} accessibilityRole="none">
-      {(Object.keys(legalTitles) as LegalDocument[]).filter(d => d !== current).map(doc => (
+      {(Object.keys(titlesEn) as LegalDocument[]).filter(d => d !== current).map(doc => (
         <Pressable key={doc} accessibilityRole="link" onPress={() => onNavigate(doc)} style={styles.link}>
-          <Text style={styles.linkText}>{legalTitles[doc]}</Text>
+          <Text style={styles.linkText}>{legalTitles(language)[doc]}</Text>
         </Pressable>
       ))}
       {!operator.placeholder ? (
         <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(`mailto:${operator.email}`)} style={styles.link}>
-          <Text style={styles.linkText}>Contact</Text>
+          <Text style={styles.linkText}>{language === 'de' ? 'Kontakt' : 'Contact'}</Text>
         </Pressable>
       ) : null}
     </View>
-    <Text style={styles.independence} testID="independence-notice">{INDEPENDENCE_NOTICE}</Text>
+    <Text style={styles.independence} testID="independence-notice">{language === 'de' ? INDEPENDENCE_NOTICE_DE : INDEPENDENCE_NOTICE}</Text>
     </View>
   );
 }

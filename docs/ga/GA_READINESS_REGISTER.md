@@ -1,0 +1,72 @@
+# GISMATE GA readiness register
+
+**The only register.** It replaces `GA_REGISTER_20261219.md` and all earlier ones. Last change: 20 December 2026.
+
+**Decision: NO-GO for public launch, on every platform.** No percentage is given: most launch conditions have not been tested at all.
+
+**Evidence classes:** CI = GitHub Actions on the exact commit, test backend. LOCAL = this workspace, synthetic data. LIVE = the real staging system. DEVICE = a physical phone. Only LIVE and DEVICE count as acceptance.
+
+## Integrated state
+
+| | |
+|---|---|
+| QA branch | `qa/employer-e04` = `5b4e4c1239736e435b8153e630239a47e8f9e379`, tree `ae8ebc15daa013f62853659fdc3a1fbf77e71a08`, 9/9 CI jobs on that commit |
+| Rollback | `9b2259bd24186789ea33f03746b66959d8b4e658` |
+| Staging web app | Serves the QA branch (opened live on 20 December) |
+| Staging backend | **Old:** 63 migrations, latest `20261213162715`; `external-data` v31, `stuora-assistant` v23, `delete-account` v17, all identical to their rollback packages |
+| `main`, production | Untouched |
+
+## Gates before any staging change
+
+The owner approved migrations six and seven and the new `delete-account` on 20 December, for staging only, **after** all five gates. Order of work: `STAGING_DEPLOYMENT_PLAN.md`.
+
+| Gate | State | Passes when | Who |
+|---|---|---|---|
+| G1 GitGuardian incident 43599150 closed | **Open.** Ruled a false positive. #117 was merged before the incident was formally closed, against the order the owner had set; it must be closed before any further promotion | Incident closed as a false positive; check green | Owner sign-in |
+| G2 Backup | **Open.** No staging backup has ever been made | Proof file: encrypted, restored, every table compared | Owner |
+| G3 `private` not exposed | **Open** | Data API setting does not list `private` | Owner sign-in |
+| G4 Authenticated probe | **Blocked** by network access, then one synthetic member | `exposed-schema-probe.mjs` passes with `STAGING_PHASE=before` | Owner: network. Claude: run |
+| G5 Live functions match the rollback packages | Passed on 20 December; repeated directly before each deployment | SHA-256 of every file identical | Claude |
+
+## Staging acceptance
+
+Nothing in this table is accepted yet. "Ready" says what exists today.
+
+| # | Area | Ready (CI or LOCAL) | Accepted when (LIVE) | Blocked by |
+|---|---|---|---|---|
+| 1 | Registration, sign-in, password recovery | Form and link tests | A new account is confirmed by a received email, signs in, resets the password; the old password fails | Network, email delivery |
+| 2 | Member and university verification | Domain rules, code limits | Code received and accepted; wrong, late and reused codes refused; status gone after removal | Email delivery |
+| 3 | Employers | 42 database tests; run written (`EMPLOYER_ACCEPTANCE.md`) | Request, approval by the owner as admin, vacancy, revocation; vacancy hidden after revocation | G1 to G5 |
+| 4 | Housing, marketplace, messaging, moderation | Isolation, race and block tests | Other members never see what they must not; block and suspension take effect at once | G1 to G5 |
+| 5 | AI assistant | Grounding, quota and failure tests | Agreed question set in both languages; quota stops at the limit; provider failure falls back to keyword search | Migrations 2 and 3; a qualified fallback model |
+| 6 | VBB | B1 to B18, rollback steps | Never above our limits; limits of our own ID confirmed; planner link on refusal | Migration 7; VBB's answer. Until then VBB off |
+| 7 | Account deletion and data protection | Lost-answer and shared-device tests (simulated) | DATA-3, DATA-3-lost, DATA-3-shared; export complete; no session survives | G1 to G5 |
+| 8 | German and English | About 1,250 strings in each language; legal pages in both (draft) | Every screen walked in both languages | Nothing; signed-in part needs accounts |
+| 9 | Accessibility and performance | axe, keyboard, structure. Local database p95 348 to 430 ms at 20 readers | NVDA and VoiceOver run; p95 under 500 ms at 20 readers through the real API (**proposal, not agreed**) | Network; owner agrees the target |
+| 10 | Monitoring, alerts, recovery | Workflow, runbook, restore drill on synthetic data | Alert received after a forced failure; restore from a real staging backup | G2; schedules run only from `main` |
+| 11 | Signed iOS and Android builds | JavaScript bundles only | Current signed builds on real phones, test script passed | Store account status; build approval |
+
+**Seen live on 20 December, signed out only:** start page in both languages, language switch, title and headings, Housing closed to visitors, Imprint with draft warning.
+
+## Open findings
+
+| # | Finding | Severity | State |
+|---|---|---|---|
+| R-01 | Imprint without operator name, address, representative and email | Launch blocker | Owner facts needed. Production builds refuse to run without them |
+| R-02 | Legal pages and links English only in the German app | Launch blocker | German draft built in; needs a lawyer |
+| R-03 | "Draft" warning disappeared once operator details were entered, even without legal review | Medium | Fixed with R-02 |
+| R-04 | Live `external-data` v31 has no hourly VBB limit | Medium | Remove `VBB_ACCESS_ID` on staging until migration 7 is live |
+| R-05 | Monitoring and backup have never run | High | Open |
+| R-06 | AI fallback model withdrawn by Cloudflare | Medium | Fallback off; keyword search remains |
+| R-07 | QA and `main` can be merged with red checks | Medium | `BRANCH_PROTECTION_PROPOSAL.md`, owner decision |
+| R-08 | No external penetration test | Owner decision | Open |
+
+## Owner decisions and facts
+
+1. Operator's legal name, postal address for service, representative, contact and privacy email.
+2. Lawyer for the legal pack. No text is approved today.
+3. Performance target for area 9.
+4. Email sender domain and DNS (`EMAIL_BREVO_SETUP.md`).
+5. Private storage for backups (`BACKUP_LOCAL_AND_REMOTE.md`).
+6. Status of the Apple and Google developer accounts.
+7. Production approval: **not given**.

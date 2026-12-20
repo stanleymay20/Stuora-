@@ -1,7 +1,7 @@
 # GISMATE legal pages: German DRAFT translation
 
-> **DRAFT ONLY. Not legally reviewed, not wired into the app, not for publication.**
-> Source: `src/legal/LegalPage.tsx`, compared paragraph by paragraph on 19 December 2026. The app still shows only the English text.
+> **DRAFT ONLY. Not legally reviewed, not for publication.** Shown in the app when German is selected, with a visible draft warning (`src/legal/de.ts`). Production builds refuse unreviewed legal pages.
+> Source: `src/legal/LegalPage.tsx`, compared paragraph by paragraph on 19 December 2026.
 > A lawyer must check legal terms, the German statutory references (DSGVO, TDDDG, DDG, MStV, DSA) and the liability clause before any use.
 > `${operator.*}` placeholders and `INDEPENDENCE_NOTICE` stay as they are. Paragraphs marked *(nur wenn eingeschaltet)* appear only while that feature is on.
 
@@ -30,7 +30,7 @@
 
 **Speicherung auf dem Gerät und Cookies:** GISMATE setzt keine Werbe- oder Analyse-Cookies und nutzt keine Tracking-Werkzeuge, daher gibt es keinen Cookie-Banner. Gespeichert wird nur, was für den von dir gewünschten Dienst unbedingt erforderlich ist (§ 25 Abs. 2 Nr. 2 TDDDG): deine Anmeldesitzung, deine gewählte Stadt und Sprache, dein Ankunftsplan, deine Notizen zu Förderangeboten, die von dir gemerkten Ergebnisse von Veranstaltungs- und Jobanbietern und im Web eine Offline-Kopie der eigenen Dateien der App, damit sie ohne Verbindung startet. Nichts davon wird an Dritte weitergegeben. Wenn du dein Konto in der App löschst, werden auch deine Einträge auf diesem Gerät entfernt, nicht aber auf anderen Geräten, die du genutzt hast; lässt sich etwas nicht entfernen, sagt dir das die App.
 
-**Daten herunterladen und löschen:** Unter Profil → Meine Daten herunterladen erhältst du eine maschinenlesbare Kopie (JSON) deines Kontos, Profils, deiner Anzeigen und Fotos, gemerkten Einträge, Unterhaltungen, gesendeten Nachrichten, Gruppen und Beiträge, Meldungen, Blockierungen, Hinweise, Hochschulverifizierungen und -anfragen sowie der von dir gewählten Sichtbarkeit deiner Inhalte (Art. 15 und 20 DSGVO). Du kannst sie bis zu fünfmal am Tag herunterladen. Profil → Konto löschen löscht dein Konto dauerhaft und ohne Wartefrist. Die App bestätigt die Löschung; kann sie das nicht, sagt sie es und du kannst es erneut prüfen lassen. Was gespeichert bleibt, steht unter „Speicherdauer“. Die Löschung kann nicht rückgängig gemacht werden; lade vorher deine Daten herunter, wenn du eine Kopie möchtest.
+**Daten herunterladen und löschen:** Unter Profil → Meine Daten herunterladen erhältst du eine maschinenlesbare Kopie (JSON) deines Kontos, Profils, deiner Anzeigen und Fotos, gemerkten Einträge, Unterhaltungen, gesendeten Nachrichten, Gruppen und Beiträge, Meldungen, Blockierungen, Hinweise, Hochschulverifizierungen und -anfragen sowie der von dir gewählten Sichtbarkeit deiner Inhalte (Art. 15 und 20 DSGVO). Du kannst sie bis zu fünfmal am Tag herunterladen. Profil → Konto löschen löscht dein Konto dauerhaft und ohne Wartefrist. Die App bestätigt die Löschung; kann sie das nicht, sagt sie es und du kannst es erneut prüfen lassen. Mit dem Konto werden dein Profil, deine Anzeigen und Fotos, gemerkten Einträge, Gruppenmitgliedschaften und -beiträge, gesendeten Nachrichten, Hochschulverifizierungen und -anfragen sowie deine Meldungen gelöscht. Was gespeichert bleibt, steht unter „Speicherdauer“. Die Löschung kann nicht rückgängig gemacht werden; lade vorher deine Daten herunter, wenn du eine Kopie möchtest.
 
 **Kein Tracking, keine Werbung:** GISMATE nutzt keine Werbe-Tracker und verkauft keine personenbezogenen Daten.
 
