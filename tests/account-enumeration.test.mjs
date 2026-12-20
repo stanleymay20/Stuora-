@@ -80,7 +80,7 @@ test('no function tells a member that an account is suspended or unconfirmed', a
   // Where a restricted account still answers like a normal one. Each needs an id the member already has,
   // and reveals that something exists, not its state. Reviewed 19 Dec 2026; a new entry must be reviewed too.
   assert.deepEqual([...existence].sort(), ['conversation_safety_state:conversation', 'remove_student_group_member:user', 'report_content:group_message', 'report_content:listing',
-    'report_content:message', 'report_content:user', 'set_conversation_block:conversation', 'start_listing_conversation:listing']);
+    'report_content:message', 'report_content:user', 'set_conversation_block:conversation']);
 });
 
 test('no function hands a member the id of a restricted account', async () => {
@@ -101,15 +101,38 @@ test('the live probe tries exactly the private functions members can execute, wi
   assert.doesNotMatch(sql.replace(/--.*/g, ''), /\b(insert|update|delete|drop|alter|grant|create)\b/i);
 });
 
-test('known gap F-01, pinned: the hidden listing of an unconfirmed owner can still be answered', async () => {
-  // A suspended account's listings are closed, so both the list and the message function say nothing. If an
-  // account ever lost its email confirmation, its active listings would be hidden but still accept a message.
-  // Someone who already has the listing id could compare the two. When this is fixed, change this test.
+test('F-01 fixed: who can be messaged about a listing is who can be seen', async () => {
   const fn = fns.find(f => f.name === 'start_listing_conversation');
   const visible = async n => { await db.exec('begin'); try { await db.query(`select set_config('request.jwt.claim.sub',$1,true)`, [uuid(KINDS.user, ACCOUNTS.caller)]); await db.exec('set local role authenticated');
-    return (await db.query('select id from public.listings where id=$1', [uuid(KINDS.listing, n)])).rows.length; } finally { await db.exec('rollback'); } };
-  const start = n => callWith(fn, 0, uuid(KINDS.listing, n));
-  assert.equal(await visible(ACCOUNTS.normal), 1); assert.match(await start(ACCOUNTS.normal), /^ok /);
-  assert.equal(await visible(ACCOUNTS.suspended), 0); assert.equal(await start(ACCOUNTS.suspended), await start(MISSING));
-  assert.equal(await visible(ACCOUNTS.unconfirmed), 0); assert.match(await start(ACCOUNTS.unconfirmed), /^ok /);
+    return (await db.query('select id from public.listings where id=$1', [uuid(KINDS.listing, n)])).rows.length === 1; } finally { await db.exec('rollback'); } };
+  const start = n => callWith(fn, 0, uuid(KINDS.listing, n)), missing = await start(MISSING);
+  assert.match(missing, /^22023 /);
+  // Every combination of owner, listing status, review, audience and kind: no start without sight, and no
+  // sight without start, except where a written rule says so.
+  let compared = 0, allowed = 0;
+  for (const who of ['normal', 'suspended', 'unconfirmed']) for (const status of ['active', 'draft', 'closed']) for (const review of ['not_required', 'approved', 'pending', 'rejected'])
+    for (const audience of ['members', 'verified_students']) for (const kind of ['housing', 'marketplace', 'event', 'trip']) {
+      await db.exec('set session_replication_role = replica');
+      const possible = await db.query('update public.listings set status=$2,review_status=$3,audience=$4,kind=$5 where id=$1', [uuid(KINDS.listing, ACCOUNTS[who]), status, review, audience, kind])
+        .then(() => true, e => { assert.equal(e.code, '23514'); return false; }); // a table rule forbids this combination
+      await db.exec('set session_replication_role = origin');
+      if (!possible) continue;
+      const seen = await visible(ACCOUNTS[who]), got = await start(ACCOUNTS[who]), label = [who, status, review, audience, kind].join('/'); compared++;
+      if (got.startsWith('ok ')) { allowed++; assert.ok(seen, `${label}: conversation about a listing the member cannot see`); assert.equal(who, 'normal'); }
+      else if (who !== 'normal') assert.equal(got, missing, `${label}: a restricted owner must look like a missing listing`);
+    }
+  assert.ok(compared >= 100, String(compared)); assert.equal(allowed, 4, 'exactly: active, reviewed where needed, open to members, one per kind');
+  // The suspended account's listing stays unavailable even if it were active again.
+  assert.equal(await start(ACCOUNTS.suspended), missing);
+});
+
+test('F-01 rollback restores exactly the function that is live on staging, and the migration can be applied again', async () => {
+  const sql = (d, n) => readFileSync(new URL(`../supabase/${d}/20261220010000_conversation_owner_eligibility${n}.sql`, import.meta.url), 'utf8');
+  const state = async () => (await db.query(`select md5(prosrc) body, prosecdef, proconfig::text, proacl::text, pg_get_userbyid(proowner) owner from pg_proc where oid='private.start_listing_conversation_impl(uuid)'::regprocedure`)).rows[0];
+  const after = await state();
+  await assert.rejects(db.exec(sql('migrations', '')), /not the reviewed version/); await db.exec('rollback');
+  await db.exec(sql('rollback', '.down')); const before = await state();
+  assert.equal(before.body, '9dd372a2a6c01583ff175b6c973522d9');
+  await db.exec(sql('migrations', '')); assert.deepEqual(await state(), after);
+  assert.deepEqual({ ...after, body: '' }, { ...before, body: '' }, 'owner, grants and settings unchanged');
 });
