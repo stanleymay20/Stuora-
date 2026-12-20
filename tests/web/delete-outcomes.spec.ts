@@ -15,7 +15,8 @@ const cases: { name: string; reply: Reply; en: string; de: string }[] = [
   { name: 'password missing (legacy server)', reply: { status: 401, json: { code: 'REAUTH_REQUIRED', error: 'Enter your password to confirm' } },
     en: 'Enter your password to confirm it is you.', de: 'Gib dein Passwort ein, um zu bestätigen, dass du es bist.' },
   { name: 'no response', reply: { status: 0, abort: true },
-    en: 'No response. Check whether your account still exists before trying again.', de: 'Keine Antwort. Prüfe vor einem erneuten Versuch, ob dein Konto noch besteht.' },
+    en: 'We got no clear answer. Right now your account still exists, but the deletion may still be running, and some of your files may already be gone. Wait a few minutes, then check again.',
+    de: 'Wir haben keine eindeutige Antwort erhalten. Im Moment besteht dein Konto noch, aber die Löschung läuft möglicherweise noch, und einige deiner Dateien sind vielleicht schon weg. Warte ein paar Minuten und prüfe es dann erneut.' },
   { name: 'quota unavailable', reply: { status: 503, json: { code: 'QUOTA', error: 'Account deletion is temporarily unavailable' } },
     en: 'Account deletion is temporarily unavailable.', de: 'Das Löschen des Kontos ist vorübergehend nicht möglich.' },
   { name: 'storage listing failed, nothing removed', reply: { status: 503, json: { code: 'STORAGE', error: 'Could not list stored files; nothing was deleted', ...d(0, false) } },
@@ -31,14 +32,20 @@ const cases: { name: string; reply: Reply; en: string; de: string }[] = [
   { name: 'legacy partial text (may be false)', reply: { status: 503, json: { code: 'AUTH', error: 'Files were removed but the account could not be deleted; retry' } },
     en: 'Your account was not deleted. Some of your files may already have been removed. Please try again.', de: 'Dein Konto wurde nicht gelöscht. Einige deiner Dateien wurden möglicherweise schon entfernt. Bitte versuch es erneut.' },
   { name: '200 without ok is not success', reply: { status: 200, json: { removedObjects: 0 } },
-    en: 'Account deletion is temporarily unavailable.', de: 'Das Löschen des Kontos ist vorübergehend nicht möglich.' },
+    en: 'We got no clear answer. Right now your account still exists, but the deletion may still be running, and some of your files may already be gone. Wait a few minutes, then check again.',
+    de: 'Wir haben keine eindeutige Antwort erhalten. Im Moment besteht dein Konto noch, aber die Löschung läuft möglicherweise noch, und einige deiner Dateien sind vielleicht schon weg. Warte ein paar Minuten und prüfe es dann erneut.' },
+  { name: 'server could not tell', reply: { status: 503, json: { code: 'ACCOUNT_UNCONFIRMED', error: 'x', deletion: { filesRemoved: 1, filesUncertain: false, accountDeleted: null } } },
+    en: 'We got no clear answer. Right now your account still exists, but the deletion may still be running, and some of your files may already be gone. Wait a few minutes, then check again.',
+    de: 'Wir haben keine eindeutige Antwort erhalten. Im Moment besteht dein Konto noch, aber die Löschung läuft möglicherweise noch, und einige deiner Dateien sind vielleicht schon weg. Warte ein paar Minuten und prüfe es dann erneut.' },
 ];
 
-async function openDeletion(page: Page, language: 'en' | 'de', reply: Reply) {
+async function openDeletion(page: Page, language: 'en' | 'de', reply: Reply, onSent: () => Promise<void> = async () => {}, after: () => Promise<void> = async () => {}) {
   await backend(page);
-  await page.route('**/functions/v1/delete-account', route => reply.abort
-    ? route.abort('connectionreset')
-    : route.fulfill({ status: reply.status, json: reply.json }));
+  await after();
+  await page.route('**/functions/v1/delete-account', async route => {
+    if (route.request().method() === 'POST') await onSent();
+    return reply.abort ? route.abort('connectionreset') : route.fulfill({ status: reply.status, json: reply.json });
+  });
   await page.goto('/');
   await page.getByText(language === 'de' ? 'Ich' : 'You', { exact: true }).first().click();
   await page.getByLabel(language === 'de' ? 'E-Mail' : 'Email', { exact: true }).fill('alice@gisma-student.com');
@@ -65,4 +72,86 @@ for (const language of ['en', 'de'] as const) {
       });
     }
   });
+}
+
+// The sign-in service's answer about the account: what the app may claim depends only on this.
+type State = 'exists' | 'gone' | 'session-ended' | 'down';
+async function accountIs(page: Page, state: () => State) {
+  await page.route('**/auth/v1/user', route => {
+    const now = state();
+    if (now === 'exists') return route.fallback();
+    if (now === 'down') return route.abort('connectionreset');
+    return route.fulfill({ status: 403, json: now === 'gone'
+      ? { code: 403, error_code: 'user_not_found', msg: 'User from sub claim in JWT does not exist' }
+      : { code: 403, error_code: 'session_not_found', msg: 'Session from session_id claim in JWT does not exist' } });
+  });
+}
+const me = '00000000-0000-0000-0000-000000000001', other = '00000000-0000-0000-0000-000000000002';
+const seed = (page: Page) => page.evaluate(([a, b]) => { for (const id of [a, b]) { localStorage.setItem('arrival-guide:v1:' + id, '{}'); localStorage.setItem('funding:' + id + ':x', '1'); } }, [me, other]);
+const left = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(k => /arrival-guide|funding:/.test(k)).sort());
+const OTHERS = ['arrival-guide:v1:' + other, 'funding:' + other + ':x'];
+const lost: Reply = { status: 0, abort: true };
+
+test.describe('deletion with an uncertain outcome', () => {
+  test.use({ storageState: 'tests/web/storage-en.json', locale: 'en-GB' });
+
+  test('the account was deleted but the answer was lost: confirmed, cleaned, signed out', async ({ page }) => {
+    await page.addInitScript(([a, b]) => { for (const id of [a, b]) { localStorage.setItem('arrival-guide:v1:' + id, '{}'); localStorage.setItem('funding:' + id + ':x', '1'); } }, [me, other]);
+    let sent = false;
+    await openWith(page, lost, () => { sent = true; }, () => sent ? 'gone' : 'exists');
+    await expect(page.getByRole('alert')).toHaveText('Your account has been deleted.');
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+    expect(await left(page)).toEqual(OTHERS);
+  });
+
+  test('nobody can tell: no claim, still signed in, and "Check again" resolves it without deleting twice', async ({ page }) => {
+    let state: State = 'exists', requests = 0;
+    await openWith(page, lost, () => { requests++; state = 'down'; }, () => state);
+    await expect(page.getByRole('alert')).toHaveText('We could not confirm whether your account was deleted. Check again before you try to delete it once more.');
+    await seed(page);
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByRole('alert')).toHaveText(/could not confirm/);
+    expect(await left(page)).toEqual(['arrival-guide:v1:' + me, 'arrival-guide:v1:' + other, 'funding:' + me + ':x', 'funding:' + other + ':x']);
+    state = 'gone';
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await expect(page.getByRole('alert')).toHaveText('Your account has been deleted.');
+    expect(await left(page)).toEqual(OTHERS); expect(requests).toBe(1);
+  });
+
+  test('an ended session proves nothing: the app says it does not know', async ({ page }) => {
+    let state: State = 'exists';
+    await openWith(page, lost, () => { state = 'session-ended'; }, () => state);
+    await expect(page.getByRole('alert').first()).toHaveText(/could not confirm whether your account was deleted/);
+    await expect(page.getByText('Your account has been deleted', { exact: false })).toHaveCount(0);
+  });
+
+  test('a second try after an unnoticed deletion is refused by the server and recognised', async ({ page }) => {
+    let state: State = 'exists';
+    await openWith(page, { status: 401, json: { code: 'AUTH', error: 'Invalid user session' } }, () => { state = 'gone'; }, () => state);
+    await expect(page.getByRole('alert')).toHaveText('Your account has been deleted.');
+  });
+
+  test('deleted, but the device refuses to forget: both facts are shown', async ({ page }) => {
+    await openWith(page, { status: 200, json: { ok: true } }, async () => {
+      await page.evaluate(id => { localStorage.setItem('funding:' + id + ':x', '1'); const real = Storage.prototype.removeItem;
+        Storage.prototype.removeItem = function (k: string) { if (k.startsWith('funding:')) throw new Error('blocked'); return real.call(this, k); }; }, me);
+    }, () => 'exists');
+    await expect(page.getByRole('alert')).toHaveText('Your account has been deleted, but not everything could be removed from this device. Clear the stored data of this app or website.');
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  });
+
+  test('another account signs in on the same device meanwhile: its session and data stay', async ({ page }) => {
+    await openWith(page, { status: 200, json: { ok: true } }, async () => {
+      await seed(page);
+      await page.evaluate(id => { const key = Object.keys(localStorage).find(k => /auth-token$/.test(k) || /"access_token"/.test(localStorage.getItem(k) ?? ''))!;
+        const s = JSON.parse(localStorage.getItem(key)!); s.user.id = id; localStorage.setItem(key, JSON.stringify(s)); }, other);
+    }, () => 'exists');
+    await expect.poll(() => left(page)).toEqual(OTHERS);
+    expect(await page.evaluate(id => Object.values(localStorage).some(v => /access_token/.test(String(v)) && String(v).includes(id)), other)).toBe(true);
+  });
+});
+
+/** Signs in, sends the deletion; `onSent` runs when the server receives it, before its answer. */
+async function openWith(page: Page, reply: Reply, onSent: () => void | Promise<void>, state: () => State) {
+  await openDeletion(page, 'en', reply, async () => { await onSent(); }, () => accountIs(page, state));
 }
