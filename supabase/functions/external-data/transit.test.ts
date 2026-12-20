@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { HttpError } from "../_shared/http.ts";
 import {
-  berlinIso, type JourneyDeps, parsePlace, parseTrips, planJourney, VBB_PRODUCTION_BASE, VBB_TEST_BASE, vbbCacheSecret, vbbProvider,
+  berlinIso, type JourneyDeps, isStation, parsePlace, parseTrips, pointShapes, stationsOnly, planJourney, VBB_PRODUCTION_BASE, VBB_TEST_BASE, vbbCacheSecret, vbbProvider,
 } from "./transit.ts";
 
 const KEY = "test-access-id-0000";
@@ -76,7 +76,7 @@ Deno.test("a VBB journey is parsed into rides and walks with realtime and platfo
   assert.equal(trip.legs[0].from.planned, "2026-12-11T22:05:00+01:00");
   assert.equal(trip.legs[0].direction, "S+U Hermannstr.");
   assert.deepEqual(parseTrips({}), []);
-  assert.deepEqual(parsePlace(LOC_ALEX), { id: LOC_ALEX.stopLocationOrCoordLocation[0].StopLocation.id, name: "S+U Alexanderplatz (Berlin)", kind: "stop" });
+  assert.deepEqual(parsePlace(LOC_ALEX), { id: "900100003", name: "S+U Alexanderplatz (Berlin)", kind: "stop" });
   assert.equal(parsePlace(LOC_CAMPUS)!.kind, "address");
   assert.equal(parsePlace({ stopLocationOrCoordLocation: [] }), null);
 });
@@ -296,4 +296,53 @@ Deno.test("rotating the secret: old answers become unreachable, searches go on; 
   d.cacheSecret = undefined; const size = cache.size;
   for (let i = 0; i < 2; i++) assert.equal((await planJourney(d, "Alexanderplatz", "Zoo")).status, "ok");
   assert.equal(asked(), 4); assert.equal(cache.size, size);
+});
+
+// Shapes as documented by VBB for version 2.53 (github.com/OpenDataVBB/hafas-api-doku, "trip" and "location.name",
+// CC BY 4.0, shortened; the address is invented). Stops on legs have a number but NO type; addresses have neither.
+const at = (name: string, extId: string | undefined, time: string, more: Record<string, unknown> = {}) => ({ name, ...(extId ? { extId } : {}), time, ...more });
+const DOC_STATIONS = { Trip: [{ idx: 0, duration: "PT16M", Origin: { name: "S+U Alexanderplatz Bhf (Berlin)", type: "ST", extId: "900100003", time: "23:55:00", date: "2026-12-02" },
+  LegList: { Leg: [
+    { type: "JNY", name: "S7", direction: "S Potsdam Hauptbahnhof", Origin: at("S+U Alexanderplatz Bhf (Berlin)", "300003234", "23:55:00", { track: "3" }), Destination: at("S+U Friedrichstr. Bhf (Berlin)", "300005466", "23:59:00"), Product: [{ name: "S7", catOut: "S" }] },
+    { type: "WALK", name: "Fußweg", Origin: at("S+U Friedrichstr. Bhf (Berlin)", "300005466", "23:59:00"), Destination: at("S+U Friedrichstr. Bhf (Berlin)", "300005612", "00:01:00") },
+    { type: "JNY", name: "S26", Origin: at("S+U Friedrichstr. Bhf (Berlin)", "300005612", "00:05:00", { rtTime: "00:07:00" }), Destination: at("S+U Brandenburger Tor (Berlin)", "300223072", "00:11:00") },
+  ] } }], serverVersion: "2.53.2", dialectVersion: "2.53" };
+const DOC_ADDRESS = { Trip: [{ Origin: { name: "Musterstr. 1", type: "ADR", time: "09:57:00", date: "2026-12-02" }, LegList: { Leg: [
+  { type: "WALK", name: "Fußweg", Origin: at("Musterstr. 1", undefined, "09:57:00"), Destination: at("S+U Brandenburger Tor (Berlin)", "300223072", "10:01:00") },
+  DOC_STATIONS.Trip[0].LegList.Leg[0]] } }] };
+
+Deno.test("VBB's documented shapes: untyped numbered points are stops, untyped unnumbered points may be homes", () => {
+  assert.equal(stationsOnly(DOC_STATIONS), true); assert.equal(stationsOnly(DOC_ADDRESS), false);
+  const ok: Record<string, unknown>[] = [{ extId: "300223072" }, { extId: "900100003", type: "ST" }, { id: "A=1@O=x@L=900100003@" }, { type: "ST" }];
+  const no: (Record<string, unknown> | undefined)[] = [undefined, {}, { name: "Musterstr. 1" }, { type: "ADR", extId: "900100003" }, { type: "POI", extId: "900100003" }, { type: "CRD" }, { extId: "" }, { extId: "12" }, { extId: 900100003 },
+    { id: "A=2@O=Musterstr. 1@", extId: "980000001" }, { id: "A=4@O=Museum@", type: "ST" }, { id: "A=16@X=1@" }, { extId: "Musterstr. 1" }];
+  for (const p of ok) assert.equal(isStation(p), true, JSON.stringify(p)); for (const p of no) assert.equal(isStation(p), false, JSON.stringify(p));
+  // An address at either end of the journey decides, even when every leg looks like a stop.
+  for (const end of ["Origin", "Destination"]) assert.equal(stationsOnly({ Trip: [{ ...DOC_STATIONS.Trip[0], [end]: { name: "Musterstr. 1", type: "ADR" } }] }), false, end);
+  // A leg without its points, as in VBB's shortened last walk, is not proof of a stop.
+  assert.equal(stationsOnly({ Trip: [{ LegList: { Leg: [...DOC_STATIONS.Trip[0].LegList.Leg, { type: "WALK", name: "Fußweg" }] } }] }), false);
+  assert.deepEqual(pointShapes(DOC_ADDRESS), { "untyped-date": 1, "untyped+number-date": 3 });
+  assert.doesNotMatch(JSON.stringify(pointShapes(DOC_ADDRESS)), /Muster|Berlin/);
+});
+
+Deno.test("dates that VBB leaves out continue from the journey's start, across midnight", () => {
+  const [trip] = parseTrips(DOC_STATIONS);
+  assert.equal(trip.legs.length, 3); assert.equal(trip.departure, "2026-12-02T23:55:00+01:00"); assert.equal(trip.arrival, "2026-12-03T00:11:00+01:00");
+  assert.equal(trip.legs[1].to.planned, "2026-12-03T00:01:00+01:00"); assert.equal(trip.legs[2].from.realtime, "2026-12-03T00:07:00+01:00");
+  assert.deepEqual(parseTrips({ Trip: [{ LegList: { Leg: [{ type: "JNY", Origin: { time: "09:00" }, Destination: { time: "09:10" } }] } }] }), [], "no date anywhere: no guess");
+});
+
+Deno.test("stops are kept by number, not by the versioned id; product lists are not requested; documented location errors mean no result", async () => {
+  const zoo = { stopLocationOrCoordLocation: [{ StopLocation: { id: "A=1@O=S+U Zoologischer Garten Bhf (Berlin)@L=900023201@p=1793325983@", extId: "900023201", name: "S+U Zoologischer Garten Bhf (Berlin)", isMainMast: true } }] };
+  assert.deepEqual(parsePlace(zoo), { id: "900023201", name: "S+U Zoologischer Garten Bhf (Berlin)", kind: "stop" });
+  assert.equal(parsePlace({ stopLocationOrCoordLocation: [{ StopLocation: { extId: "300003234", mainMastExtId: "900100003", name: "Alex" } }] })!.id, "900100003");
+  const urls: string[] = [];
+  const { d, cache } = deps({ fetcher: (async (u: string) => { urls.push(u); return new Response(JSON.stringify(u.includes("/trip?") ? DOC_STATIONS : zoo)); }) as typeof fetch });
+  assert.equal((await planJourney(d, "Zoo", "Zoologischer Garten")).status, "ok");
+  assert.ok(urls.some(u => u.includes("withProducts=0")) && urls.some(u => u.includes("originId=900023201&destId=900023201")));
+  assert.ok([...cache.keys()].some(k => k.startsWith("vbb-trip")), "a documented stop-to-stop answer is cached");
+  for (const code of ["SVC_LOC_DEP", "SVC_LOC_ARR"]) {
+    const e = deps({ fetcher: (async (u: string) => u.includes("/trip?") ? new Response(JSON.stringify({ errorCode: code }), { status: 400 }) : new Response(JSON.stringify(zoo))) as typeof fetch });
+    assert.equal((await planJourney(e.d, "Zoo", "Alex")).status, "no_connection");
+  }
 });
