@@ -5,6 +5,7 @@ import {
 } from "./transit.ts";
 
 const KEY = "test-access-id-0000";
+const yes = async () => true;
 const LOC_ALEX = { stopLocationOrCoordLocation: [{ StopLocation: { id: "A=1@O=S+U Alexanderplatz (Berlin)@L=900100003@", extId: "900100003", name: "S+U Alexanderplatz (Berlin)" } }] };
 const LOC_CAMPUS = { stopLocationOrCoordLocation: [{ CoordLocation: { id: "A=2@O=12043 Berlin-Neukölln, Donaustraße 42@", name: "12043 Berlin-Neukölln, Donaustraße 42", type: "ADR" } }] };
 const TRIP = {
@@ -40,7 +41,7 @@ function deps(over: Partial<JourneyDeps> = {}) {
   const cache = new Map<string, unknown>();
   let quota = 0;
   const d: JourneyDeps = {
-    transit: vbbProvider({ VBB_ACCESS_ID: KEY }),
+    transit: vbbProvider({ VBB_ACCESS_ID: KEY }, yes),
     consumeQuota: async () => { quota++; return true; },
     cacheGet: async (p, k) => cache.get(`${p}|${k}`) ?? null,
     cachePut: async (p, k, v) => { cache.set(`${p}|${k}`, v); },
@@ -50,12 +51,12 @@ function deps(over: Partial<JourneyDeps> = {}) {
 }
 
 Deno.test("off without a key; only the two documented VBB systems are accepted", () => {
-  assert.equal(vbbProvider({}), null);
-  assert.equal(vbbProvider({ VBB_ACCESS_ID: "bad key" }), null);
-  assert.equal(vbbProvider({ VBB_ACCESS_ID: KEY, VBB_API_BASE: "https://evil.example/api" }), null);
-  assert.equal(vbbProvider({ VBB_ACCESS_ID: KEY })!.environment, "test");
-  assert.equal(vbbProvider({ VBB_ACCESS_ID: KEY, VBB_API_BASE: VBB_TEST_BASE + "/" })!.environment, "test");
-  assert.equal(vbbProvider({ VBB_ACCESS_ID: KEY, VBB_API_BASE: VBB_PRODUCTION_BASE })!.environment, "production");
+  assert.equal(vbbProvider({}, yes), null);
+  assert.equal(vbbProvider({ VBB_ACCESS_ID: "bad key" }, yes), null);
+  assert.equal(vbbProvider({ VBB_ACCESS_ID: KEY, VBB_API_BASE: "https://evil.example/api" }, yes), null);
+  assert.equal(vbbProvider({ VBB_ACCESS_ID: KEY }, yes)!.environment, "test");
+  assert.equal(vbbProvider({ VBB_ACCESS_ID: KEY, VBB_API_BASE: VBB_TEST_BASE + "/" }, yes)!.environment, "test");
+  assert.equal(vbbProvider({ VBB_ACCESS_ID: KEY, VBB_API_BASE: VBB_PRODUCTION_BASE }, yes)!.environment, "production");
 });
 
 Deno.test("Berlin wall-clock times carry the right offset in winter and summer", () => {
@@ -345,4 +346,35 @@ Deno.test("stops are kept by number, not by the versioned id; product lists are 
     const e = deps({ fetcher: (async (u: string) => u.includes("/trip?") ? new Response(JSON.stringify({ errorCode: code }), { status: 400 }) : new Response(JSON.stringify(zoo))) as typeof fetch });
     assert.equal((await planJourney(e.d, "Zoo", "Alex")).status, "no_connection");
   }
+});
+
+Deno.test("every request VBB really receives is taken from the budget first, by system and service; cached answers are free", async () => {
+  const taken: string[] = [], calls: string[] = [];
+  const f = fetcher({ "location.name": { body: LOC_ALEX }, trip: { body: TRIP_STATIONS } }, calls);
+  const { d } = deps({ fetcher: f, transit: vbbProvider({ VBB_ACCESS_ID: KEY }, async (e, s) => { assert.equal(calls.length < 3, true); taken.push(`${e}/${s}`); return true; }) });
+  await planJourney(d, "Alexanderplatz", "Alex");
+  assert.deepEqual(taken, ["test/location.name", "test/location.name", "test/trip"]);
+  assert.equal(calls.length, 3);
+  await planJourney(d, "Alexanderplatz", "Alex");
+  assert.deepEqual([taken.length, calls.length], [3, 3]);
+});
+
+Deno.test("a used-up or unreachable budget sends nothing to VBB and gives the safe answer", async () => {
+  for (const take of [async () => false, async () => { throw new HttpError(503, "QUOTA", "x"); }, async () => null as unknown as boolean]) {
+    const calls: string[] = [];
+    const { d, cache } = deps({ fetcher: fetcher({}, calls), transit: vbbProvider({ VBB_ACCESS_ID: KEY }, take) });
+    await assert.rejects(planJourney(d, "Alexanderplatz", "Campus"), (e: HttpError) => e.status === 503 && e.code === "TRANSIT_UNAVAILABLE");
+    assert.equal(calls.length, 0);
+    assert.equal(cache.has("vbb-pause|test"), false);
+  }
+});
+
+Deno.test("when only journeys are used up, searches pause for a minute instead of spending stop searches", async () => {
+  const calls: string[] = [], pauses: number[] = [];
+  const { d, cache } = deps({ fetcher: fetcher({ "location.name": { body: LOC_ALEX } }, calls), transit: vbbProvider({ VBB_ACCESS_ID: KEY }, async (_e, s) => s !== "trip") });
+  d.cachePut = async (p, k, v, ttl) => { cache.set(`${p}|${k}`, v); if (p === "vbb-pause") pauses.push(ttl); };
+  await assert.rejects(planJourney(d, "Alexanderplatz", "Campus"), (e: HttpError) => e.code === "TRANSIT_UNAVAILABLE");
+  assert.deepEqual([calls.length, pauses], [2, [60]]);
+  await assert.rejects(planJourney(d, "Hauptbahnhof", "Campus"), (e: HttpError) => e.code === "TRANSIT_UNAVAILABLE");
+  assert.equal(calls.length, 2);
 });

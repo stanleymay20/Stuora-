@@ -184,8 +184,12 @@ function hafasError(body: unknown): string | null {
   return typeof code === "string" && /^[A-Z0-9_]{2,40}$/.test(code) ? code : null;
 }
 
+export type VbbService = "location.name" | "trip";
+/** Asks the shared budget for one request; false or an error means: do not call VBB. */
+export type TakeVbbRequest = (environment: "test" | "production", service: VbbService) => Promise<boolean>;
+
 /** VBB asks clients to wait at least ten seconds. */
-export function vbbProvider(env: Env, timeoutMs = 10_000): TransitProvider | null {
+export function vbbProvider(env: Env, take: TakeVbbRequest, timeoutMs = 10_000): TransitProvider | null {
   const accessId = env.VBB_ACCESS_ID?.trim();
   if (!accessId || accessId.length > 128 || /[\s&#?]/.test(accessId)) return null;
   const key: string = accessId;
@@ -194,7 +198,11 @@ export function vbbProvider(env: Env, timeoutMs = 10_000): TransitProvider | nul
   if (base !== VBB_TEST_BASE && base !== VBB_PRODUCTION_BASE) return null;
   const environment = base === VBB_PRODUCTION_BASE ? "production" : "test";
 
-  async function call(service: string, params: Record<string, string>, fetcher: typeof fetch): Promise<unknown> {
+  async function call(service: VbbService, params: Record<string, string>, fetcher: typeof fetch): Promise<unknown> {
+    // Counted here, directly before the only place that contacts VBB, so cached answers cost nothing.
+    let allowed = false;
+    try { allowed = await take(environment, service) === true; } catch { throw new TransitFailure("budget unknown"); }
+    if (!allowed) throw new TransitFailure(service === "trip" ? "budget trip" : "budget place");
     const query = new URLSearchParams({ ...params, format: "json", accessId: key });
     let res: Response;
     try {
@@ -259,6 +267,7 @@ function cleanPlaceText(value: unknown, field: string): string {
  *   refused key   1 hour: asking again cannot help, and VBB may switch off an ID that overloads it
  *   rate limit    what VBB asked for (1 minute to 1 hour), otherwise 10 minutes
  *   timeout, 5xx  1 minute, but only after three in a row: one slow answer must not stop every student
+ *   our journey budget is used up  1 minute: stop searches would be spent for nothing
  *   anything else no pause (an unreadable answer concerns one search)
  */
 const TRANSIENT_LIMIT = 3;
@@ -267,6 +276,7 @@ export function pauseSeconds(provider: TransitProvider, err: unknown): number {
   if (!(err instanceof TransitFailure)) return 0;
   if (err.message === "vbb auth") return 3600;
   if (err.message === "vbb rate limit") return Math.min(3600, Math.max(60, err.retryAfter ?? 600));
+  if (err.message === "vbb budget trip") return 60;
   if (err.message !== "vbb timeout" && !/^vbb 5\d\d$/.test(err.message)) return 0;
   const failures = (transientFailures.get(provider) ?? 0) + 1;
   transientFailures.set(provider, failures % TRANSIENT_LIMIT);

@@ -311,6 +311,8 @@ jobs:
         run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/rate-windows-sessions.sh
       - name: Shared external-provider limits across parallel instances (Q1-Q3)
         run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/external-quota-sessions.sh
+      - name: "VBB budget: hourly to yearly limits per service under concurrency"
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/vbb-budget-sessions.sh
       - name: Visibility while accounts are suspended, changed and deleted (V1-V5)
         run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/visibility-sessions.sh
       - name: New conversations against suspension, deletion and closing (E1-E6)
