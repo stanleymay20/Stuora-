@@ -5,7 +5,7 @@ const user = "11111111-1111-4111-8111-111111111111";
 const me = { id: user, email: "alice@example.test" };
 const PASSWORD = "correct horse";
 
-function fakes(tree: Record<string, Record<string, { name: string; id: string | null }[]>>, fail: Partial<Record<"remove" | "deleteUser" | "limit", boolean>> = {}) {
+function fakes(tree: Record<string, Record<string, { name: string; id: string | null }[]>>, fail: Partial<Record<"remove" | "deleteUser" | "limit", boolean>> = {}, after: boolean | "unknown" = true) {
   const calls: string[] = [];
   const deps: DeleteAccountDeps = {
     async list(bucket, prefix, offset) {
@@ -14,6 +14,7 @@ function fakes(tree: Record<string, Record<string, { name: string; id: string | 
     },
     async remove(bucket, paths) { calls.push(`remove:${bucket}:${paths.join(",")}`); if (fail.remove) throw new Error("storage down"); },
     async deleteUser(id) { calls.push(`deleteUser:${id}`); if (fail.deleteUser) throw new Error("auth down"); },
+    async userExists(id) { calls.push(`exists:${id}`); if (after === "unknown") throw new Error("auth down"); return after; },
     async admitAttempt() { calls.push("attempt"); return (fail as { limit?: boolean }).limit !== true; },
     async verifyPassword(email, password) { return email === me.email && password === PASSWORD; },
   };
@@ -139,4 +140,17 @@ Deno.test("both password failures keep REAUTH_REQUIRED and add a stable reason; 
   // The rate limit still applies before the password check; nothing was removed.
   assert.equal(calls.filter(c => c === "attempt").length, 1);
   assert.ok(!calls.some(c => c.startsWith("remove") || c.startsWith("deleteUser")));
+});
+
+Deno.test("a lost answer from Auth is checked: gone is a success, unknown is said to be unknown", async () => {
+  const tree = { "avatars": { [user]: [{ name: "avatar", id: "z" }] } };
+  const gone = fakes(tree, { deleteUser: true }, false);
+  assert.deepEqual(await deleteAccount(gone.deps, me, CONFIRMATION_PHRASE, PASSWORD), { removedObjects: 1 });
+  assert.equal(gone.calls.at(-1), `exists:${user}`);
+  for (const t of [tree, {}]) await assert.rejects(deleteAccount(fakes(t, { deleteUser: true }, "unknown").deps, me, CONFIRMATION_PHRASE, PASSWORD),
+    (e: { code: string; message: string; extra: { deletion: { accountDeleted: unknown } } }) => e.code === "ACCOUNT_UNCONFIRMED" && e.extra.deletion.accountDeleted === null && !/was not deleted|could not be deleted/.test(e.message));
+  await assert.rejects(deleteAccount(fakes(tree, { deleteUser: true }, true).deps, me, CONFIRMATION_PHRASE, PASSWORD),
+    (e: { extra: { deletion: { accountDeleted: unknown } } }) => e.extra.deletion.accountDeleted === false);
+  // Nobody is asked when nothing went wrong.
+  const fine = fakes(tree); await deleteAccount(fine.deps, me, CONFIRMATION_PHRASE, PASSWORD); assert.ok(!fine.calls.some(c => c.startsWith("exists")));
 });

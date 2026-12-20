@@ -25,6 +25,12 @@ const deps: DeleteAccountDeps = {
     const { error } = await admin.auth.admin.deleteUser(userId);
     if (error) throw new HttpError(503, "AUTH", "Files were removed but the account could not be deleted; retry");
   },
+  async userExists(userId) {
+    const { data, error } = await admin.auth.admin.getUserById(userId);
+    if (data?.user?.id === userId) return true;
+    if (error && (error.code === "user_not_found" || error.status === 404)) return false;
+    throw new HttpError(503, "AUTH", "Account state unknown");
+  },
   async admitAttempt(userId) {
     const { data, error } = await admin.rpc("consume_account_deletion_attempt", { p_student: userId });
     if (error || typeof data !== "boolean") throw new HttpError(503, "QUOTA", "Account deletion is temporarily unavailable");

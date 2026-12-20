@@ -11,9 +11,11 @@ export function isLocalAccountKey(key: string, userId: string): boolean {
     || key.startsWith('gismate:provider-saved:' + userId + ':');
 }
 
+/** Throws unless every entry of this account is really gone, so that the app can say so. */
 export async function forgetLocalAccountData(userId: string): Promise<number> {
-  if (!/^[0-9a-f-]{36}$/i.test(userId)) return 0;
+  if (!/^[0-9a-f-]{36}$/i.test(userId)) throw new Error('unknown account');
   const mine = (await AsyncStorage.getAllKeys()).filter(key => isLocalAccountKey(key, userId));
   if (mine.length) await AsyncStorage.multiRemove(mine);
+  if ((await AsyncStorage.getAllKeys()).some(key => isLocalAccountKey(key, userId))) throw new Error('entries left');
   return mine.length;
 }

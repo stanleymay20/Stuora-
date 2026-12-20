@@ -3,6 +3,7 @@ import { Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'r
 import { supabase } from '../backend/supabase';
 import { invokeFunction, ServiceError } from '../backend/externalData';
 import { forgetLocalAccountData } from './localAccountData';
+import { accountState, mayHaveDeleted, mayStillRun, setDeletionNotice } from './deletionOutcome';
 import { useLanguage } from '../i18n/LanguageProvider';
 import type { MessageKey } from '../i18n/messages';
 
@@ -16,8 +17,8 @@ const isDeletion = (v: unknown): v is Deletion => !!v && typeof v === 'object'
   && typeof (v as Deletion).filesUncertain === 'boolean' && (v as Deletion).accountDeleted === false;
 
 // A failure never claims more than is known. The server's `deletion` record says how many
-// files were confirmed removed and whether a failed remove makes that uncertain; every
-// failure means the account still exists. Older servers send only legacy texts: their
+// files were confirmed removed and whether a failed remove makes that uncertain. Whether the
+// account still exists is asked separately (deletionOutcome.ts) before this is shown. Older servers send only legacy texts: their
 // "Files were removed …" is also sent when nothing was removed, so it is shown as uncertain.
 function deletionIssue(error: unknown): MessageKey {
   if (!(error instanceof ServiceError)) return 'data.deleteFailed';
@@ -44,7 +45,7 @@ function deletionIssue(error: unknown): MessageKey {
     case 'CONFIRMATION': return 'data.phraseRequired';
     case 'QUOTA':
     case 'UNAVAILABLE': return 'data.unavailable';
-    case 'NO_RESPONSE': return 'data.noResponse';
+    case 'NO_RESPONSE': return 'data.deletionUnknown';
     default: return 'data.deleteFailed';
   }
 }
@@ -59,6 +60,8 @@ export default function AccountDataControls() {
   const [phrase, setPhrase] = useState('');
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteIssue, setDeleteIssue] = useState<MessageKey | null>(null);
+  // Set while nobody knows whether the deletion went through: the student can ask again without deleting again.
+  const [unresolved, setUnresolved] = useState<{ userId: string; token: string } | null>(null);
 
   async function exportData() {
     setExportState('busy');
@@ -80,22 +83,56 @@ export default function AccountDataControls() {
     } catch { setExportState('error'); }
   }
 
+  function stay(state: 'exists' | 'unknown', who: { userId: string; token: string }) {
+    const key = state === 'exists' ? 'data.stillExists' : 'data.deletionUnknown';
+    setDeleteIssue(key); setUnresolved(who);
+    // If the session ended meanwhile this screen is gone; the account page then carries the message.
+    void supabase.auth.getSession().then(({ data }) => { if (!data.session) setDeletionNotice('data.deletionUnknown'); });
+  }
+
+  /** The account is confirmed gone: clean this device, and say so if that did not work. */
+  async function leave(userId: string) {
+    const cleaned = await forgetLocalAccountData(userId).then(() => true, () => false);
+    let signedOut = true;
+    try {
+      // Another account may have signed in on this device meanwhile: never end its session.
+      if ((await supabase.auth.getSession()).data.session?.user.id === userId) {
+        await supabase.auth.signOut({ scope: 'local' });
+        signedOut = (await supabase.auth.getSession()).data.session?.user.id !== userId;
+      }
+    } catch { signedOut = false; }
+    setDeletionNotice(cleaned && signedOut ? 'data.deleted' : 'data.deletedDeviceLeft');
+  }
+
+  async function checkAgain() {
+    if (!unresolved) return;
+    setDeleteBusy(true);
+    try {
+      const state = await accountState(unresolved.token, unresolved.userId);
+      if (state === 'gone') await leave(unresolved.userId); else stay(state, unresolved);
+    } finally { setDeleteBusy(false); }
+  }
+
   async function deleteAccount() {
     if (phrase.trim() !== localPhrase) { setDeleteIssue('data.phraseRequired'); return; }
     if (!password) { setDeleteIssue('data.passwordRequired'); return; }
-    setDeleteBusy(true); setDeleteIssue(null);
+    setDeleteBusy(true); setDeleteIssue(null); setUnresolved(null); setDeletionNotice(null);
+    let who: { userId: string; token: string } | null = null;
     try {
-      const userId = (await supabase.auth.getSession()).data.session?.user.id ?? '';
+      const session = (await supabase.auth.getSession()).data.session;
+      if (!session) { setDeleteIssue('data.invalidSession'); return; }
+      who = { userId: session.user.id, token: session.access_token };
       // The server re-checks the password itself; a token alone is never enough.
       const result = await invokeFunction<{ ok?: unknown }>('delete-account', { confirmation: PHRASE, password });
       // Only an explicit success counts; anything else must not sign out as if deleted.
       if (!result || result.ok !== true) throw new ServiceError('UNAVAILABLE', 'Unexpected response');
-      // Only after the server confirmed deletion: remove this account's device-local data.
-      // Best effort: a storage failure must not keep a deleted account signed in.
-      await forgetLocalAccountData(userId).catch(() => 0);
-      await supabase.auth.signOut({ scope: 'local' });
+      await leave(who.userId);
     } catch (error) {
-      setDeleteIssue(deletionIssue(error));
+      if (!who || !mayHaveDeleted(error)) { setDeleteIssue(deletionIssue(error)); return; }
+      const state = await accountState(who.token, who.userId);
+      if (state === 'gone') { await leave(who.userId); return; }
+      if (state === 'exists' && !mayStillRun(error)) { setDeleteIssue(deletionIssue(error)); return; }
+      stay(state, who);
     } finally { setDeleteBusy(false); setPassword(''); }
   }
 
@@ -120,8 +157,11 @@ export default function AccountDataControls() {
           <Text style={styles.label}>{t('data.typePhrase', { phrase: localPhrase })}</Text>
           <TextInput accessibilityLabel={t('data.phraseLabel')} autoCapitalize="characters" autoCorrect={false} value={phrase} onChangeText={setPhrase} editable={!deleteBusy} style={styles.input} />
           {deleteIssue ? <Text accessibilityRole="alert" style={styles.error}>{t(deleteIssue, { phrase: localPhrase })}</Text> : null}
+          {unresolved ? <Pressable accessibilityRole="button" disabled={deleteBusy} onPress={() => void checkAgain()} style={styles.secondary}>
+            <Text style={styles.secondaryText}>{t('data.checkAgain')}</Text>
+          </Pressable> : null}
           <View style={styles.row}>
-            <Pressable accessibilityRole="button" disabled={deleteBusy} onPress={() => { setDeleteOpen(false); setPhrase(''); setPassword(''); setDeleteIssue(null); }} style={styles.secondary}>
+            <Pressable accessibilityRole="button" disabled={deleteBusy} onPress={() => { setDeleteOpen(false); setPhrase(''); setPassword(''); setDeleteIssue(null); setUnresolved(null); }} style={styles.secondary}>
               <Text style={styles.secondaryText}>{t('data.cancel')}</Text>
             </Pressable>
             <Pressable accessibilityRole="button" disabled={deleteBusy} onPress={() => void deleteAccount()} style={styles.danger}>

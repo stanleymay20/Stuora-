@@ -6,6 +6,7 @@ import { useAuth } from './AuthProvider';
 import { credentialsError, emailError, newPasswordError, profileError } from './validation';
 import { stuoraAuthError } from './authCopy';
 import AccountDataControls from './AccountDataControls';
+import { setDeletionNotice, useDeletionNotice } from './deletionOutcome';
 import { LegalLinks, type LegalDocument } from '../legal/LegalPage';
 import { ActivityReviewQueue, ModerationNotices, ModerationQueue } from '../moderation/ModerationQueue';
 import { AdminPanel } from '../admin/AdminPanel';
@@ -51,6 +52,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
   const [busy, setBusy] = useState(false);
   // Message keys ('' when empty), translated at render so a language switch updates them.
   const [notice, setNotice] = useState<MessageKey | ''>('');
+  const deletionNotice = useDeletionNotice();
   const [issue, setIssue] = useState<MessageKey | ''>('');
   // Preserve the password-reset confirmation across the forced SIGNED_OUT event.
   const preserveRecoveryNotice = useRef(false);
@@ -250,6 +252,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     <Text style={styles.description}>{t(session ? 'account.passportIntro' : forgot ? 'account.resetIntro' : 'account.signinIntro')}</Text>
     {(issue || error) ? <Text accessibilityRole="alert" style={styles.error}>{t((issue || error) as MessageKey)}</Text> : null}
     {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{t(notice as MessageKey)}</Text> : null}
+    {deletionNotice ? <Text accessibilityRole="alert" style={deletionNotice === 'data.deleted' ? styles.notice : styles.error}>{t(deletionNotice)}</Text> : null}
     {!session ? <>
       <Text style={styles.label}>{t('account.email')}</Text>
       <TextInput accessibilityLabel={t('account.email')} autoComplete="email" autoCapitalize="none" keyboardType="email-address" value={email} onChangeText={setEmail} editable={!busy} style={styles.input} />
