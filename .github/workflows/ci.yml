@@ -281,6 +281,21 @@ jobs:
         run: sudo apt-get update -qq && sudo apt-get install -y -qq age >/dev/null
       - name: Restore drill
         run: PGBIN=/usr/lib/postgresql/16/bin scripts/backup/restore-drill.sh
+      - name: Owner's backup command on Linux (K1-K9)
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/backup-entry.sh
+
+  backup-macos:
+    # The owner may run the backup on a Mac: bash 3.2, BSD tools, PostgreSQL 17 from Homebrew.
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install PostgreSQL 17 and age
+        run: HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install -q postgresql@17 age
+      - name: Owner's backup command with the system's own bash (K1-K9)
+        run: PGBIN="$(brew --prefix postgresql@17)/bin" /bin/bash tests/backup-entry.sh
 
   quota-deletion-concurrency:
     # Real PostgreSQL 16 sessions with Supabase's role split (non-superuser postgres runs the

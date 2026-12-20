@@ -6,16 +6,18 @@
 
 **Once**
 1. Use a computer with full-disk encryption on (FileVault, BitLocker or LUKS).
-2. Install PostgreSQL 17 and age. macOS: `brew install postgresql@17 age`. Windows: use Ubuntu in WSL.
-3. Create a folder **outside** the repository, not synchronised to a cloud service.
+2. Install PostgreSQL 17, age and Python 3. macOS: `brew install postgresql@17 age`. Windows: use Ubuntu in WSL.
+3. Create **two** folders, one for backups and one for the key, best on a USB drive. Both must lie outside any Git repository and not be synchronised to a cloud service. The command refuses otherwise.
 
 **Each backup**, weekly and before every staging migration
-1. From the reviewed commit, run `scripts/backup/staging-backup-and-verify.sh <folder>`.
-2. Paste the session-pooler connection string when asked. Input is hidden and never saved.
+1. From the reviewed commit, run `scripts/backup/staging-backup-and-verify.sh <backup folder> <key folder>`.
+2. Paste the session-pooler connection string when asked. Input is hidden. Only stuora-staging is accepted: the address is checked part by part, and the database must identify itself.
 3. The script backs up from one consistent snapshot, encrypts, restores into a throwaway local database, compares every table and the security catalogue, and writes a proof file.
 4. Copy the `.age` file to a second medium, for example a USB drive kept elsewhere.
 
-**Key:** move `gismate-backup.key` to a password manager and one offline copy. Never keep it only beside the backups. Without it no backup can be opened.
+**Key:** copy `gismate-backup.key` from the key folder to a password manager and one offline copy. Without it no backup can be opened.
+
+**Plain data on your disk:** while the command runs, a private folder holds the unencrypted copy. It is removed at the end, also after Ctrl+C. After a crash or power cut the next start removes it.
 
 **Keep** the last 8 weekly files, and the last one before each migration for 30 days. Delete older ones on both media. Deleted accounts must not live on in old backups.
 
