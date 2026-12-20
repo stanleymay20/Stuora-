@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { ActivityIndicator, BackHandler, Image, Platform, Pressable, StyleSheet, Switch, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useAuth } from '../account/AuthProvider';
 import { supabase } from '../backend/supabase';
@@ -76,7 +76,7 @@ function Photo({ media, title, index, removable, disabled, onRemove }: { media: 
   </View>;
 }
 
-export default function ListingWorkspace({ category, mode = 'browse', search: searchInput = '', preferredCity = '', preview = false, onAccount, onMessage, onCreate, onClearSearch }: { category: 'Housing' | 'Marketplace'; mode?: 'browse' | 'create'; search?: string; preferredCity?: string; preview?: boolean; onAccount: () => void; onMessage?: (conversationId: string) => void; onCreate?: () => void; onClearSearch?: () => void }) {
+export default function ListingWorkspace({ category, mode = 'browse', search: searchInput = '', preferredCity = '', preview = false, onSettled, onAccount, onMessage, onCreate, onClearSearch }: { onSettled?: (city: string) => void; category: 'Housing' | 'Marketplace'; mode?: 'browse' | 'create'; search?: string; preferredCity?: string; preview?: boolean; onAccount: () => void; onMessage?: (conversationId: string) => void; onCreate?: () => void; onClearSearch?: () => void }) {
   const { session, profile, profileLoading, initializing, error: profileError } = useAuth();
   const { t, language } = useLanguage();
   const money = (cents: number | null) => formatPrice(cents, localeTag(language), t('listing.free'));
@@ -86,6 +86,9 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
   const userId = session?.user.id;
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
+  // Tells Home that this preview has reached its height for a city.
+  const settled = useRef(onSettled);
+  settled.current = onSettled;
   const [error, setError] = useState<MessageKey | ''>('');
   const [own, setOwn] = useState(false);
   const [savedOnly, setSavedOnly] = useState(false);
@@ -184,10 +187,11 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
   useEffect(() => {
     if (mode === 'create') { setLoading(false); return; }
     const ac = new AbortController();
+    const done = () => { setLoading(false); settled.current?.(cityQuery); };
     setLoading(true); setError(''); setItems([]);
     const timeout = setTimeout(() => {
       setError('listing.loadFailed');
-      setLoading(false);
+      done();
       ac.abort();
     }, 15000);
     // The saved view joins through the user's RLS-scoped saved_listings rows.
@@ -225,9 +229,9 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
         setItems(rows.slice(0, pages * PAGE_SIZE));
         setMore(rows.length > pages * PAGE_SIZE);
       }
-      setLoading(false);
+      done();
     }).catch(() => {
-      if (!ac.signal.aborted) { setError('listing.loadFailed'); setLoading(false); }
+      if (!ac.signal.aborted) { setError('listing.loadFailed'); done(); }
     }).finally(() => clearTimeout(timeout));
     return () => { clearTimeout(timeout); ac.abort(); };
   }, [kind, userId, own, savedOnly, revision, pages, search, cityQuery, priceQuery, mode]);

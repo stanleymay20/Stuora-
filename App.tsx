@@ -23,6 +23,7 @@ import { isPlausibleCity } from './src/ai/botCore';
 import { features } from './src/backend/features';
 import { cityAttribution, lookupCity, type CityCandidate, ServiceError } from './src/backend/externalData';
 import {
+  ActivityIndicator,
   BackHandler,
   KeyboardAvoidingView,
   Platform,
@@ -201,7 +202,7 @@ function SearchField({ value, onChangeText, placeholder, onSubmit, onClear, clea
 
 export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const { t, language } = useLanguage();
-  const { session, profile } = useAuth();
+  const { session, profile, profileLoading, initializing } = useAuth();
   // Member-posted listings, photos and groups are for signed-in, confirmed members.
   const access = catalogueAccess(session);
   const { width, height } = useWindowDimensions();
@@ -217,6 +218,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const cityStorageKey = 'stuora.selected-city.' + (session?.user.id ?? 'guest');
   const citySelectionVersion = useRef(0);
   const [cityPreference, setCityPreference] = useState('');
+  const [cityReadFor, setCityReadFor] = useState('');
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [cityDraft, setCityDraft] = useState('');
   const [cityError, setCityError] = useState<{ key: MessageKey } | { raw: string } | null>(null);
@@ -233,9 +235,18 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           setCityPreference(value);
         }
       })
-      .catch(() => { /* A storage failure leaves profile city or All cities available. */ });
+      .catch(() => { /* A storage failure leaves profile city or All cities available. */ })
+      .finally(() => { if (alive) setCityReadFor(cityStorageKey); });
     return () => { alive = false; };
   }, [cityStorageKey]);
+  // The category tiles appear once everything above them has its final height. Otherwise they jump while the
+  // saved sign-in, the profile city and the two previews load, and a tap lands where the tile just was.
+  const [previewCity, setPreviewCity] = useState<{ Housing?: string; Marketplace?: string }>({});
+  const [tilesShown, setTilesShown] = useState(false);
+  const homeSettled = !initializing && (access !== 'member'
+    || (!profileLoading && cityReadFor === cityStorageKey && previewCity.Housing === preferredCity && previewCity.Marketplace === preferredCity));
+  useEffect(() => { if (homeSettled) setTilesShown(true); }, [homeSettled]);
+  useEffect(() => { const timer = setTimeout(() => setTilesShown(true), 4000); return () => clearTimeout(timer); }, []);
   const showCityPicker = () => { setCityDraft(preferredCity); setCityError(null); setCityCandidates(null); setCityPickerOpen(true); };
   const setSelectedCity = (city: string) => {
     citySelectionVersion.current += 1;
@@ -446,12 +457,13 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           {/* Signed-in students see real listings before the category tiles. */}
           {access === 'member' ? <>
           <View style={styles.sectionHeaderInline}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{t('shell.communityHousing')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllHousing')} onPress={() => goToCategory('Housing')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
-          <ListingWorkspace key={`home-${session?.user.id ?? 'public'}`} category="Housing" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Housing')} />
+          <ListingWorkspace key={`home-${session?.user.id ?? 'public'}`} category="Housing" preferredCity={preferredCity} preview onSettled={city => setPreviewCity(seen => ({ ...seen, Housing: city }))} onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Housing')} />
 
           <View style={styles.sectionHeaderInline}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{categoryName('Marketplace')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllMarketplace')} onPress={() => goToCategory('Marketplace')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
-          <ListingWorkspace key={`home-market-${session?.user.id ?? 'public'}`} category="Marketplace" preferredCity={preferredCity} preview onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Marketplace')} />
+          <ListingWorkspace key={`home-market-${session?.user.id ?? 'public'}`} category="Marketplace" preferredCity={preferredCity} preview onSettled={city => setPreviewCity(seen => ({ ...seen, Marketplace: city }))} onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Marketplace')} />
           </> : null}
           <ArrivalGuide key={access === 'member' ? `student-${session?.user.id}` : 'guest'} studentId={access === 'member' ? session?.user.id : undefined} onSignIn={() => setTab('profile')} />
+          {tilesShown ? <>
           <View style={styles.sectionHeader}>
             <Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{t('home.browseByCategory')}</Text>
             <Text style={styles.sectionHint}>{t('home.threeSpaces')}</Text>
@@ -459,6 +471,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           <View testID="three-discovery-sections" style={styles.discoverySections}>
             {discoverySections.map(section => <DiscoverySectionPanel key={section.id} section={section} desktop={isDesktop} onOpen={goToCategory} />)}
           </View>
+          </> : <ActivityIndicator accessibilityLabel={t('home.loadingCategories')} />}
           {access !== 'member' ? <StudentCatalogueGate access={access} onAccount={() => setTab('profile')} /> : null}
           <LegalLinks onNavigate={openLegal} />
         </ScrollView>

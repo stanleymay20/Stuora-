@@ -42,6 +42,7 @@ Steps 2 and 3 belong together: without step 3 the budget has the deadlock found 
 On 19 December both live functions were compared file by file with those `patched/` directories: **identical**. They are the rollback packages.
 
 **Rollback notes**
+- `20261220030000_suspended_group_owner` (R-09) is **not approved**. It depends on nothing else and can go last. Check afterwards with a suspended QA account: changing the group answers 403. Going back: the down script, any time; no data changes.
 - `20261220020000_vbb_budget` (VBB-01) is **not approved**; it needs review and separate approval. It goes after step 5 and **before step 6**: the release candidate's `external-data` contains the budget and sends nothing to VBB without it.
 - Functions first, database second. The other way round breaks the running function.
 - The Ticketmaster down script refuses while any slot is under 24 hours old (it protects the provider quota). Within that window, roll back the function only; the unused table is harmless.

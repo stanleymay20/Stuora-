@@ -241,6 +241,11 @@ jobs:
       - name: Test desktop and mobile web account flows
         run: npm run test:web
 
+      # A failure that cannot be repeated is only explainable from what the page showed. Fixtures only, no real data.
+      - name: Show the page state of failed browser tests
+        if: failure()
+        run: find test-results -name error-context.md -print -exec sed -n '1,120p' {} \; 2>/dev/null | head -600
+
       # Jobs/Events external-feed journeys run on every PR (mocked function responses):
       # without this the spec is skipped everywhere except internal release branches.
       - name: Verify external Jobs and Events browser flows (mocked external-data)
