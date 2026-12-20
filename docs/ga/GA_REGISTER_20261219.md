@@ -1,5 +1,7 @@
 # GISMATE GA register (2026-12-19)
 
+> **Replaced by [GA_READINESS_REGISTER.md](GA_READINESS_REGISTER.md).** Kept as history only.
+
 **Decision: NO-GO on every platform.** Replaces the status lines of `GISMATE_GA_REGISTER_R4_20261214.md`. No percentage is given, because most launch conditions have not been tested at all.
 
 **Evidence:** CI = GitHub Actions on the exact commit, test backend. LOCAL = this workspace. STAGING = live staging. DEVICE = physical phone.

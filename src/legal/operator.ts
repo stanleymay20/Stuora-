@@ -77,3 +77,14 @@ export function assertLegalReady(mode: string | undefined, env: OperatorEnvironm
     throw new Error(`GISMATE configuration: production requires completed legal pages. Missing or placeholder: ${missing.join(', ') || 'contact email format'}.`);
   }
 }
+
+// Shown until every operator detail is real AND the operator has confirmed the legal review.
+const DRAFT = {
+  en: { details: 'Draft for review: operator details are not complete yet. This build must not be used publicly.', review: 'Draft: this text has not been legally reviewed yet.' },
+  de: { details: 'Entwurf zur Prüfung: Die Betreiberangaben sind noch nicht vollständig. Diese Version darf nicht öffentlich genutzt werden.', review: 'Entwurf: Dieser Text ist noch nicht rechtlich geprüft.' },
+};
+
+/** Empty only when operator details are complete and legal review is confirmed. */
+export function legalDraftNotice(config: Pick<OperatorConfig, 'placeholder' | 'legalReviewed'>, language: 'en' | 'de'): string {
+  return [config.placeholder && DRAFT[language].details, !config.legalReviewed && DRAFT[language].review].filter(Boolean).join(' ');
+}
