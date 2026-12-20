@@ -13,6 +13,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
 
+const r09 = (folder, end) => readFileSync(new URL(`../supabase/${folder}/20261220030000_suspended_group_owner${end}.sql`, import.meta.url), 'utf8');
+
 const dir = new URL('../supabase/migrations/', import.meta.url);
 const id = (kind, n) => `0000000${kind}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const WHO = { normal: 1, suspended: 2, unconfirmed: 3, outsider: 4, moderator: 5, suspendedModerator: 6, admin: 7, employer: 8 };
@@ -141,7 +143,7 @@ async function attempt(w, fn, o = w) {
 // Each role on its own things. Order: visitor, member, suspended, unconfirmed, moderator, suspended moderator,
 // administrator, approved employer. Reviewed 20 Dec 2026: suspended and unconfirmed accounts keep what data
 // protection gives them (read and export their data, remove their verification, delete their files, block
-// someone, narrow their own profile). set_student_group_audience is different: finding R-09.
+// someone, narrow their own profile).
 const MATRIX = {
   can_read_student_group_files: '42501 true true false true true true true',
   close_student_activity: '42501 done 42501 42501 done 42501 done done',
@@ -164,7 +166,7 @@ const MATRIX = {
   set_listing_audience: '42501 done done 42501 done done done done',
   set_profile_discovery: '42501 done 42501 42501 done 42501 done done',
   set_profile_discovery_audience: '42501 done done done done done done done',
-  set_student_group_audience: '42501 done done done done done done done',
+  set_student_group_audience: '42501 done 42501 42501 done 42501 done done',
   student_activity_response: '42501 done 42501 42501 done 42501 done done',
   submit_employer_job: '42501 42501 42501 42501 42501 42501 42501 done',
   moderation_queue: '42501 42501 42501 42501 read 42501 42501 42501',
@@ -247,4 +249,29 @@ test('the measuring itself: broken calls, hidden changes and empty successes do 
   assert.equal(await run(fn('void', 'perform missing_function();')), '42883');
   assert.match(await run(fn('boolean', `update public.profiles set bio='x'; return false;`)), /^CHANGED WITHOUT PROOF/);
   assert.match(await run(fn('text', `return 'ok';`), () => 'false'), /^NOTHING HAPPENED/);
+});
+
+test('R-09: after a suspension the owner can no longer rewrite or open his group; everything else still works', async () => {
+  const g = w => group(w), member = user('normal');
+  const as = async (w, sql) => { await db.query(`select set_config('request.jwt.claim.sub',$1,true)`, [user(w)]); await db.exec('set local role authenticated; savepoint a'); try { const r = await db.query(sql); await db.exec('reset role'); return { n: r.affectedRows, rows: r.rows }; } catch (e) { await db.exec('rollback to savepoint a; reset role'); return { code: e.code, message: e.message }; } };
+  const tx = async f => { await db.exec('begin'); try { return await f(); } finally { await db.exec('rollback'); } };
+  const edits = w => [`update public.student_groups set name='Neuer Name' where id='${g(w)}'`, `update public.student_groups set description='Neuer Text' where id='${g(w)}'`, `select public.set_student_group_audience('${g(w)}','members')`];
+  const state = async w => (await db.query('select name, description, audience::text from public.student_groups where id=$1', [g(w)])).rows[0], was = await state('suspended');
+  const leak = () => tx(async () => { // a stranger reading old messages of a verified-only group
+    await db.exec('set local session_replication_role=replica'); await db.query(`insert into public.student_group_messages(group_id,author_id,body) values ($1,$2,'Nur für Verifizierte')`, [g('suspended'), user('employer')]); await db.exec('set local session_replication_role=origin');
+    await as('suspended', edits('suspended')[2]); await as('normal', `insert into public.student_group_members(group_id,user_id) values ('${g('suspended')}','${member}')`);
+    return (await as('normal', `select body from public.student_group_messages where group_id='${g('suspended')}'`)).rows.length; });
+
+  for (const [w, message] of [['suspended', /suspended/], ['unconfirmed', /confirmed GISMATE account/]]) for (const sql of edits(w)) await tx(async () => { const r = await as(w, sql); assert.equal(r.code, '42501', `${w}: ${sql}`); assert.match(r.message, message); assert.deepEqual(await state(w), { ...was }); });
+  assert.equal(await leak(), 0);
+  // Active owners, and what data protection gives a suspended one.
+  for (const sql of edits('normal')) await tx(async () => assert.equal((await as('normal', sql)).code, undefined, sql));
+  await tx(async () => assert.equal((await as('suspended', `delete from public.student_groups where id='${g('suspended')}'`)).n, 1));
+  await tx(async () => { await db.query('delete from auth.users where id=$1', [user('suspended')]); assert.equal(await state('suspended'), undefined, 'account deletion still removes the group'); });
+  await tx(async () => assert.equal((await db.query(`update public.student_groups set description='x' where id=$1`, [g('suspended')])).affectedRows, 1, 'maintenance without a user'));
+  // The moment the suspension is lifted, editing works again.
+  await tx(async () => { await as('moderator', `select public.lift_suspension('${user('suspended')}','${why}')`); assert.equal((await as('suspended', edits('suspended')[0])).n, 1); });
+
+  await db.exec(r09('rollback', '.down')); assert.equal(await leak(), 1, 'without the guards the leak is real, so this test can see it');
+  await db.exec(r09('migrations', '')); assert.equal(await leak(), 0);
 });
