@@ -22,10 +22,10 @@ The prior handover recommended conditional staging approval for migrations six a
 
 | Gate | State | Passes when | Who |
 |---|---|---|---|
-| G1 GitGuardian incident 43599150 closed | **Open.** Ruled a false positive. #117 was merged before the incident was formally closed, against the order the owner had set; it must be closed before any further promotion | Incident closed as a false positive; check green | Owner sign-in |
+| G1 GitGuardian incident 43599150 closed | Incident formally classified as a false positive; historical QA check remains red. #119 exact head has a green new scan. Do not relabel historic scan. Recheck candidate at promotion | Incident closed; current exact candidate scan green | Reviewer |
 | G2 Backup | **Open.** No staging backup has ever been made | Proof file: encrypted, restored, every table compared | Owner |
 | G3 `private` not exposed | **Open** | Data API setting does not list `private` | Owner sign-in |
-| G4 Authenticated probe | **Blocked** by network access, then one synthetic member | `exposed-schema-probe.mjs` passes with `STAGING_PHASE=before` | Owner: network. Claude: run |
+| G4 Authenticated probe | **Open.** Claude allowlist updated for the two staging hosts; actual reachability, backup and one synthetic member required | `exposed-schema-probe.mjs` passes with `STAGING_PHASE=before` | Owner + Claude |
 | G5 Live functions match the rollback packages | Passed on 20 December; repeated directly before each deployment | SHA-256 of every file identical | Claude |
 
 ## Staging acceptance
@@ -66,7 +66,7 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 1. Operator's legal name, postal address for service, representative, contact and privacy email.
 2. Lawyer for the legal pack. No text is approved today.
 3. Performance target for area 9.
-4. Email sender domain and DNS (`EMAIL_BREVO_SETUP.md`).
+4. Dedicated `gismate.de` ordered and paid; registrar activation and DNS not confirmed. Proposed `notify.gismate.de` sender and branded contact aliases; qualification pending (`EMAIL_BREVO_SETUP.md`).
 5. Private storage for backups (`BACKUP_LOCAL_AND_REMOTE.md`).
 6. Status of the Apple and Google developer accounts.
 7. Production approval: **not given**.
@@ -77,3 +77,9 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 - VBB: cached data is limited to eligible stop and station-to-station results; addresses are not stored in the shared cache. Expired entries may remain until cleanup.
 - Tests cover all four combinations of operator-details completeness and legal-review status in both languages. Optional-feature CI also runs the bilingual legal-page tests.
 - These are code/documentation changes, not legal approval or live acceptance. Keep the public launch blocked until the owner and counsel verify the release evidence.
+
+## Dedicated-domain preparation (20 December)
+
+- Domain registration initiated and payment sent; operator still needs registrar activation confirmation. No DNS, mailbox, SMTP or app-origin changes made.
+- `EMAIL_BREVO_SETUP.md` now governs the proposed dedicated domain, delegation, inbound aliases, transactional sender, staging qualification and public-domain release separately.
+- PR #119 exact commit `b99ba171dd8ad26804cab5397502a5db803a482d` passed 9/9 GitHub Actions jobs plus GitGuardian, Cloudflare Pages and Vercel checks. Remains unmerged; independent review and deployment gates remain open.
