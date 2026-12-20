@@ -13,8 +13,8 @@ The approval requires a recoverable backup first. None exists:
 **Owner step, once** (PostgreSQL 17 and `age` installed; macOS: `brew install postgresql@17 age`), from a checkout of #99:
 
 ```
-mkdir -p ~/gismate-backup
-scripts/backup/staging-backup-and-verify.sh ~/gismate-backup
+mkdir -p ~/gismate-backup ~/gismate-key   # better: the key folder on a USB drive
+scripts/backup/staging-backup-and-verify.sh ~/gismate-backup ~/gismate-key
 ```
 
 It asks for the session-pooler connection string without showing it, accepts only project `uptjcspizukpjcoayhtn`, makes one consistent encrypted backup, restores it into a throwaway local database, compares every table and writes a proof file without personal data: recovery point, SHA-256, row counts, broken links. **Send only the proof file.** Keep the key apart from the backup.
