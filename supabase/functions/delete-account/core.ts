@@ -15,6 +15,8 @@ export interface DeleteAccountDeps {
   list(bucket: string, prefix: string, offset: number): Promise<StorageEntry[]>;
   remove(bucket: string, paths: string[]): Promise<void>;
   deleteUser(userId: string): Promise<void>;
+  /** Asked only after deleteUser failed: a lost answer does not mean a lost request. Throws if it cannot tell. */
+  userExists(userId: string): Promise<boolean>;
   /** Rate-limited admission for password checks (false = too many attempts). */
   admitAttempt(userId: string): Promise<boolean>;
   /** True only if the password is correct for this email (checked against Supabase Auth). */
@@ -27,8 +29,8 @@ export type DeletionState = {
   filesRemoved: number;
   /** A remove call failed: some files of that batch may or may not be gone. */
   filesUncertain: boolean;
-  /** Every failure response means the account still exists. */
-  accountDeleted: false;
+  /** false: the account still exists. null: nobody could tell; never shown as either. */
+  accountDeleted: false | null;
 };
 /** An HttpError whose response carries extra, stable fields (`deletion`, `reason`). */
 export class DetailedHttpError extends HttpError {
@@ -81,9 +83,9 @@ export async function deleteAccount(
   // From here on, every failure reports exactly what is known to have happened. Legacy codes
   // and texts are kept where they are true, so deployed clients keep working.
   let removed = 0;
-  const failed = (status: number, code: string, message: string, uncertain: boolean) =>
+  const failed = (status: number, code: string, message: string, uncertain: boolean, accountDeleted: false | null = false) =>
     new DetailedHttpError(status, code, message, {
-      deletion: { filesRemoved: removed, filesUncertain: uncertain, accountDeleted: false } satisfies DeletionState,
+      deletion: { filesRemoved: removed, filesUncertain: uncertain, accountDeleted } satisfies DeletionState,
     });
   for (const bucket of BUCKETS) {
     let paths: string[];
@@ -114,6 +116,10 @@ export async function deleteAccount(
   try {
     await deps.deleteUser(user.id);
   } catch {
+    // The deletion may have gone through although its answer did not arrive. Ask before saying anything.
+    const exists = await deps.userExists(user.id).catch(() => null);
+    if (exists === false) return { removedObjects: removed };
+    if (exists === null) throw failed(503, "ACCOUNT_UNCONFIRMED", "It could not be confirmed whether the account was deleted; check before trying again", false, null);
     // Only claim removed files when there were some (legacy text, kept for deployed clients).
     throw removed > 0
       ? failed(503, "AUTH", "Files were removed but the account could not be deleted; retry", false)
