@@ -92,6 +92,11 @@ test('the live probe tries exactly the private functions members can execute, wi
   const sql = readFileSync(new URL('../scripts/acceptance/exposed-schema-db.sql', import.meta.url), 'utf8');
   const { evidence } = (await db.query(sql)).rows[0];
   assert.deepEqual(Object.fromEntries(evidence.private_callable.map(f => [f.name, f.args])), Object.fromEntries(Object.entries(PRIVATE_FUNCTIONS).map(([n, a]) => [n, Object.keys(a)])));
+  // The same query feeds the probe, so every field it needs is there with the right type.
+  const { checkEvidence, STAGING_SYSTEM_IDENTIFIER } = await import('../scripts/acceptance/exposed-schema-probe.mjs');
+  const notLocal = { extensions: ['plpgsql'], graphql_functions: [{ signature: 'graphql_public.graphql', placeholder: true }], system_identifier: STAGING_SYSTEM_IDENTIFIER };
+  assert.match(evidence.system_identifier, /^\d+$/); assert.ok(Array.isArray(evidence.extensions));
+  assert.deepEqual(checkEvidence({ ...evidence, ...notLocal }, 'after', new Date()).filter(l => l.result !== 'PASS'), []);
   assert.equal(evidence.anon_private_usage, false); assert.equal(evidence.public_views, 0); assert.equal(evidence.anon_public_functions, 0);
   assert.doesNotMatch(sql.replace(/--.*/g, ''), /\b(insert|update|delete|drop|alter|grant|create)\b/i);
 });
