@@ -24,8 +24,8 @@ The prior handover recommended conditional staging approval for migrations six a
 |---|---|---|---|
 | G1 GitGuardian incident 43599150 closed | Incident formally classified as a false positive; historical QA check remains red. #119 exact head has a green new scan. Do not relabel historic scan. Recheck candidate at promotion | Incident closed; current exact candidate scan green | Reviewer |
 | G2 Backup | **Open.** No staging backup has ever been made | Proof file: encrypted, restored, every table compared | Owner |
-| G3 `private` not exposed | **Open** | Data API setting does not list `private` | Owner sign-in |
-| G4 Authenticated probe | **Open.** Claude allowlist updated for the two staging hosts; actual reachability, backup and one synthetic member required | `exposed-schema-probe.mjs` passes with `STAGING_PHASE=before` | Owner + Claude |
+| G3 `private` not exposed | **Proven live on 20 December, 15:03 UTC:** the API itself answers `Only the following schemas are exposed: public, graphql_public`. Looking at the dashboard setting is still outstanding | Both agree | Owner sign-in |
+| G4 Authenticated probe | **Passed on 20 December, 15:03 UTC:** 96 of 96 checks, `STAGING_PHASE=before`, one synthetic member. The evidence is valid for 24 hours: repeat on the day of deployment | `exposed-schema-probe.mjs` passes with `STAGING_PHASE=before` | Claude |
 | G5 Live functions match the rollback packages | Passed on 20 December; repeated directly before each deployment | SHA-256 of every file identical | Claude |
 
 ## Staging acceptance
@@ -55,11 +55,14 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 | R-01 | Imprint without operator name, address, representative and email | Launch blocker | Owner facts needed. Production builds refuse to run without them |
 | R-02 | Legal pages and links English only in the German app | Launch blocker | German draft built in; needs a lawyer |
 | R-03 | "Draft" warning disappeared once operator details were entered, even without legal review | Medium | Fixed with R-02 |
-| R-04 | Live `external-data` v31 has no hourly VBB limit | Medium | Temporarily disable staging VBB only after owner authorisation and secure preservation of its access key; restore only after migration 7 and the budget-aware function are live |
+| R-04 | Live `external-data` v31 has no hourly VBB limit, and VBB is **still on** (live status on 20 December: `transit: test`) | Medium | Owner approved removing `VBB_ACCESS_ID`; needs his Supabase sign-in. Back only after migration 7 and the function with the budget |
 | R-05 | Monitoring and backup have never run | High | Open |
 | R-06 | AI fallback model withdrawn by Cloudflare | Medium | Fallback off; keyword search remains |
 | R-07 | QA and `main` can be merged with red checks | Medium | `BRANCH_PROTECTION_PROPOSAL.md`, owner decision |
 | R-08 | No external penetration test | Owner decision | Open |
+| R-09 | A suspended owner can still change who sees his own group or listing (`set_student_group_audience`, `set_listing_audience`). Listings are closed on suspension, so in practice this concerns groups | Low | Open: needs a new migration. `tests/rpc-authorization.test.mjs` keeps it from growing |
+| R-10 | The note inside the Bot still promised "never your name, email or messages" after the privacy notice had been corrected | Medium | Fixed here, both languages |
+| R-11 | Leaked-password check is off in Supabase Auth | Low | Only in the Pro plan; staging is on Free. No purchase |
 
 ## Owner decisions and facts
 
@@ -83,3 +86,21 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 - Domain registration initiated and payment sent; operator still needs registrar activation confirmation. No DNS, mailbox, SMTP or app-origin changes made.
 - `EMAIL_BREVO_SETUP.md` now governs the proposed dedicated domain, delegation, inbound aliases, transactional sender, staging qualification and public-domain release separately.
 - PR #119 exact commit `b99ba171dd8ad26804cab5397502a5db803a482d` passed 9/9 GitHub Actions jobs plus GitGuardian, Cloudflare Pages and Vercel checks. Remains unmerged; independent review and deployment gates remain open.
+
+## Live evidence, 20 December, old staging backend (63 migrations, `delete-account` v17)
+
+One synthetic member, created for this and deleted through the app. This is evidence for the **old** backend; every item is repeated after the migrations.
+
+| Check | Result |
+|---|---|
+| Sign-in through the app | 200, the right member |
+| Member calls moderator and admin functions | 403 `42501`, four of four |
+| Account deletion with the server's answer lost | Sent once, confirmed by the server, the app found out by itself; no session and no local entry left |
+| Old token after deletion | Sign-in service 403; data API returns no rows |
+| Sign-in after deletion | Refused, 400 |
+| Leftovers in the database | 0 in 416 columns, 0 unchecked; the three existing accounts unchanged |
+
+## Privileged functions (Supabase advisor, 20 December)
+
+- **37 `SECURITY DEFINER` functions members may call:** all intended. Each fixes its search path and takes the caller from the session. `tests/rpc-authorization.test.mjs` calls every one as visitor, member, suspended, unconfirmed, moderator, suspended moderator and administrator, and on other people's things. A new function fails the test until it is classified. Result: R-09, nothing else.
+- **18 tables without a policy:** deliberately closed. On staging neither visitors nor members have any right on them. No policy added.

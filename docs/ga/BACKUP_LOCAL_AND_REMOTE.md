@@ -6,8 +6,21 @@
 
 **Once**
 1. Use a computer with full-disk encryption on (FileVault, BitLocker or LUKS).
-2. Install PostgreSQL 17, age and Python 3. macOS: `brew install postgresql@17 age`. Windows: use Ubuntu in WSL.
+2. Install PostgreSQL 17, age and Python 3. macOS: `brew install postgresql@17 age`. Windows: see below.
 3. Create **two** folders, one for backups and one for the key, best on a USB drive. Both must lie outside any Git repository and not be synchronised to a cloud service. The command refuses otherwise.
+
+**Windows, once** (about 20 minutes; Windows 10 or 11)
+1. Open PowerShell as administrator, run `wsl --install -d Ubuntu`, restart, and choose a user name and password for Ubuntu.
+2. In the Ubuntu window:
+   ```
+   sudo apt update && sudo apt install -y postgresql-common age python3 git
+   sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+   sudo apt install -y postgresql-17
+   git clone https://github.com/stanleymay20/Stuora-.git ~/gismate
+   cd ~/gismate && git checkout qa/employer-e04
+   mkdir -p ~/gismate-backup ~/gismate-key
+   ```
+3. Later, from `~/gismate`: `git pull`, then the command below. Copy results to Windows with `explorer.exe ~/gismate-backup`.
 
 **Each backup**, weekly and before every staging migration
 1. From the reviewed commit, run `scripts/backup/staging-backup-and-verify.sh <backup folder> <key folder>`.
