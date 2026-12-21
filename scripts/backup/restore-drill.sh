@@ -12,11 +12,12 @@ cleanup() { for d in data target; do as_pg "$PGBIN/pg_ctl" -D "$root/$d" -m imme
 trap cleanup EXIT
 port=$((20000 + RANDOM % 20000)); port2=$((port + 1)); sock="$root"
 as_pg "$PGBIN/initdb" -D "$root/data" -U postgres -A trust --no-sync >/dev/null
-as_pg "$PGBIN/pg_ctl" -D "$root/data" -l "$root/log" -o "-c listen_addresses='' -k $sock -p $port -c fsync=off" -w start >/dev/null
-# The target is a separate, brand-new cluster, as on the owner's machine: roles are cluster-wide,
+as_pg "$PGBIN/pg_ctl" -D "$root/data" -l "$root/log" -o "-c listen_addresses='' -k $sock -p $port -c fsync=off -c TimeZone=UTC" -w start >/dev/null
+# The target is a separate, brand-new cluster in another time zone, as on the owner's machine
+# (hosted Supabase answers in UTC, a laptop in Germany in Europe/Berlin). Also: roles are cluster-wide,
 # so a target inside the source's cluster would silently inherit every role the source has.
 as_pg "$PGBIN/initdb" -D "$root/target" -U postgres -A trust --no-sync >/dev/null
-as_pg "$PGBIN/pg_ctl" -D "$root/target" -l "$root/log2" -o "-c listen_addresses='' -k $sock -p $port2 -c fsync=off" -w start >/dev/null
+as_pg "$PGBIN/pg_ctl" -D "$root/target" -l "$root/log2" -o "-c listen_addresses='' -k $sock -p $port2 -c fsync=off -c TimeZone=Europe/Berlin" -w start >/dev/null
 url() { case "$1" in dst) echo "postgresql:///dst?host=$sock&port=$port2&user=postgres";; target) echo "postgresql:///postgres?host=$sock&port=$port2&user=postgres";;
   *) echo "postgresql:///$1?host=$sock&port=$port&user=postgres";; esac; }
 export PGOPTIONS="-c client_min_messages=warning"
