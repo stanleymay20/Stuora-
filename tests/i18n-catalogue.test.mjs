@@ -6,7 +6,7 @@ import { de, en } from '../src/i18n/messages.ts';
 
 const placeholders = text => [...text.matchAll(/\{(\w+)\}/g)].map(m => m[1]).sort();
 // Values that are deliberately the same in both languages.
-const SAME_ON_PURPOSE = new Set(['mod.kindJob', 'community.mode.hybrid', 'community.mode.remote', 'account.bio', 'account.bioLabel', 'report.reason.spam', 'bot.area', 'verify.website', 'save.normal', 'section.uni']);
+const SAME_ON_PURPOSE = new Set(['mod.kindJob', 'republish.kind.job', 'community.mode.hybrid', 'community.mode.remote', 'account.bio', 'account.bioLabel', 'report.reason.spam', 'bot.area', 'verify.website', 'save.normal', 'section.uni']);
 
 test('German and English catalogues have exactly the same keys', () => {
   assert.deepEqual(Object.keys(de).sort(), Object.keys(en).sort());

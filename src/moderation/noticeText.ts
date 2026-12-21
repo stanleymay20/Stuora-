@@ -19,6 +19,9 @@ const RULES: Rule[] = [
     m => `Danke für deine Meldung. Die Moderation hat sie geprüft und keinen Verstoß gegen die ${m[1]}-Regeln festgestellt.`],
   [/^Thank you for your report\. Moderators reviewed it and took action\.$/,
     () => 'Danke für deine Meldung. Die Moderation hat sie geprüft und Maßnahmen ergriffen.'],
+  // Listings closed during the suspension stay closed (20261221090000_republish_after_suspension).
+  [new RegExp(`^Your ${B} account suspension was lifted\\. ([\\s\\S]*) Listings closed during the suspension stay closed\\. You can republish each one from your account page\\.$`),
+    m => `Die Sperre deines ${m[1]}-Kontos wurde aufgehoben. ${m[2]} Anzeigen, die während der Sperre geschlossen wurden, bleiben geschlossen. Du kannst jede einzeln auf deiner Kontoseite wieder veröffentlichen.`],
   [new RegExp(`^Your ${B} account suspension was lifted\\. ([\\s\\S]*)$`),
     m => `Die Sperre deines ${m[1]}-Kontos wurde aufgehoben. ${m[2]}`],
   [new RegExp(`^Your ${B} (job|trip|event) "([\\s\\S]*)" was approved and is now visible to (verified students|students|${B} members)\\.$`),

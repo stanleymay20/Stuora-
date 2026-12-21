@@ -23,6 +23,7 @@ const ROLES = ['visitor', 'normal', 'suspended', 'unconfirmed', 'moderator', 'su
 const user = w => id(1, WHO[w] ?? 0), listing = w => id(2, WHO[w]), group = w => id(3, WHO[w]), talk = w => id(4, WHO[w]), file = w => id(6, 90 + WHO[w]), said = w => id(7, WHO[w]), affiliation = w => id(6, WHO[w]), pending = w => id(8, WHO[w]), emptyGroup = w => id(3, 50 + WHO[w]);
 // Only the verified student's university address lies on a domain that grants student status.
 const uniMail = w => w === 'verified' ? 'verified@uni-verified.test' : `${w.toLowerCase()}@uni.test`;
+const closedListing = w => id('a', WHO[w]);
 const email = w => `${w.toLowerCase()}@example.test`, report = id(5, 1), request = id(9, 1), openTrip = id(8, 99), employerJob = id(8, 98);
 const q = v => v === null ? 'null' : typeof v === 'boolean' || typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`;
 const job = JSON.stringify({ company_name: 'Test GmbH', compensation_text: '15 EUR/h', workplace_mode: 'onsite' }), why = 'Reason of more than ten letters';
@@ -41,6 +42,8 @@ const FN = {
   export_my_data: { args: () => [] },
   is_employer_job: { args: () => [employerJob] },
   my_student_verification: { args: () => [] },
+  my_republishable_listings: { args: () => [] },
+  republish_listing_after_suspension: { args: o => [closedListing(o)], proof: (w, o) => `${has('public.listings', `id='${closedListing(o)}' and status='active'`)} and not ${has('private.suspension_closed_listings', `listing_id='${closedListing(o)}'`)}` },
   publish_student_activity: { args: () => ['job', 'Kellner gesucht', 'Berlin', 'Text', job], proof: w => has('public.listings l join public.job_details d on d.listing_id=l.id', `l.owner_id='${user(w)}' and l.title='Kellner gesucht' and l.review_status='pending'`) },
   remove_student_affiliation: { args: o => [affiliation(o)], proof: (w, o) => has('public.student_affiliations', `id='${affiliation(o)}' and revoked_at is not null`) },
   report_content: { args: o => ['message', said(o), 'spam', 'Neue Meldung'], proof: (w, o) => has('public.reports', `reporter_id='${user(w)}' and message_id='${said(o)}' and details='Neue Meldung'`) },
@@ -95,6 +98,10 @@ before(async () => {
     await db.query(`insert into public.student_affiliations(id,user_id,institution_id,email,domain,grants_student,expires_at) values ($1,$2,$3,$4,split_part($4,'@',2),true,now()+interval '1 year')`, [affiliation(w), u, institution, uniMail(w)]);
     await db.query(`insert into public.student_groups(id,owner_id,name,description,city,topic,audience) values ($1,$2,'Leer','Text','Berlin','Study','verified_students')`, [emptyGroup(w), u]);
     await db.query(`insert into public.student_group_members(group_id,user_id) values ($1,$2)`, [emptyGroup(w), u]);
+    // A listing that a past suspension closed (R-15): only its owner may republish it.
+    await db.query(`insert into public.listings(id,owner_id,kind,status,title,city,price_cents,review_status,audience) values ($1,$2,'marketplace','closed','Alt','Berlin',100,'not_required','members')`, [closedListing(w), u]);
+    await db.query(`insert into public.marketplace_details(listing_id,item_condition) values ($1,'good')`, [closedListing(w)]);
+    await db.query(`insert into private.suspension_closed_listings(listing_id,owner_id) values ($1,$2)`, [closedListing(w), u]);
     await db.query(`insert into public.student_group_files(id,group_id,uploader_id,original_name,object_path,media_type,size_bytes) values ($1::uuid,$2::uuid,$3,'skript.pdf',$2::uuid||'/'||$1::uuid||'.pdf','application/pdf',50)`, [file(w), group(w), u]);
     await db.query(`insert into private.institution_email_challenges(user_id,institution_id,email,domain,policy,code_salt,code_hash,expires_at) values ($1,$2,$3,'code.test','students','salz-salz-salz-salz',encode(sha256(convert_to('salz-salz-salz-salz:12345678','UTF8')),'hex'),now()+interval '10 minutes')`, [u, institution, `${w.toLowerCase()}@code.test`]);
   }
@@ -160,6 +167,8 @@ const MATRIX = {
   export_my_data: '42501 read read read read read read read read',
   is_employer_job: '42501 true false false true false true true true',
   my_student_verification: '42501 read read read read read read read read',
+  my_republishable_listings: '42501 read read read read read read read read',
+  republish_listing_after_suspension: '42501 done 42501 42501 done 42501 done done done',
   publish_student_activity: '42501 done 42501 42501 done 42501 done done done',
   remove_student_affiliation: '42501 done done done done done done done done',
   report_content: '42501 done 42501 42501 done 42501 done done done',
@@ -217,7 +226,7 @@ test('every function gives every role exactly the reviewed result', async () => 
 });
 
 // The same call on somebody else's things: refused with this code, or "false", and the record is still there.
-const FOREIGN = { can_read_student_group_files: 'false', close_student_activity: '42501', conversation_safety_state: '42501', delete_student_group_file: 'false', remove_student_affiliation: '22023', report_content: '22023',
+const FOREIGN = { can_read_student_group_files: 'false', close_student_activity: '42501', conversation_safety_state: '42501', delete_student_group_file: 'false', remove_student_affiliation: '22023', report_content: '22023', republish_listing_after_suspension: '42501',
   send_student_group_message: '42501', set_conversation_block: '42501', set_listing_audience: '42501', set_student_group_audience: '42501' };
 test("nobody can act on someone else's things, staff included, and the records stay unchanged", async () => {
   // Every function whose arguments name an owned object is in the list.

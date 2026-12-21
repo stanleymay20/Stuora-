@@ -18,6 +18,8 @@ test('every current template renders in German with the reason and title byte-id
      'Danke für deine Meldung. Die Moderation hat sie geprüft und keinen Verstoß gegen die GISMATE-Regeln festgestellt.'],
     ['Thank you for your report. Moderators reviewed it and took action.', 'Danke für deine Meldung. Die Moderation hat sie geprüft und Maßnahmen ergriffen.'],
     [`Your GISMATE account suspension was lifted. ${reason}`, `Die Sperre deines GISMATE-Kontos wurde aufgehoben. ${reason}`],
+    [`Your GISMATE account suspension was lifted. ${reason} Listings closed during the suspension stay closed. You can republish each one from your account page.`,
+     `Die Sperre deines GISMATE-Kontos wurde aufgehoben. ${reason} Anzeigen, die während der Sperre geschlossen wurden, bleiben geschlossen. Du kannst jede einzeln auf deiner Kontoseite wieder veröffentlichen.`],
     ['Your GISMATE event "Spieleabend "Catan" & mehr" was approved and is now visible to verified students.',
      'Deine Veranstaltung „Spieleabend "Catan" & mehr“ wurde freigegeben und ist jetzt für verifizierte Studierende sichtbar.'],
     ['Your GISMATE trip "Potsdam" was approved and is now visible to GISMATE members.', 'Dein Ausflug „Potsdam“ wurde freigegeben und ist jetzt für GISMATE-Mitglieder sichtbar.'],
@@ -42,11 +44,12 @@ test('legacy Stuora notices keep their brand; unknown or truncated text is uncha
 test('the database still writes exactly these templates (fails if a migration changes the wording)', async () => {
   const { readFileSync } = await import('node:fs');
   // Current definitions: moderate_report / lift_suspension (security_review_fixes) and review_student_activity (gismate_server_copy).
-  const sql = ['20261209170000_security_review_fixes.sql', '20261209130000_gismate_server_copy.sql']
+  const sql = ['20261209170000_security_review_fixes.sql', '20261209130000_gismate_server_copy.sql', '20261221090000_republish_after_suspension.sql']
     .map(f => readFileSync('supabase/migrations/' + f, 'utf8')).join('\n');
   for (const piece of ["'Your GISMATE account has been suspended. Reason: '", "'GISMATE moderators removed content you posted. Reason: '",
     "' You can contact GISMATE through the Imprint page to dispute this decision.'", "'Your GISMATE account suspension was lifted. '",
     "'Thank you for your report. Moderators reviewed it and took action.'", "\" was approved and is now visible to '",
     "' Jobs cannot be edited after submission: close it and post a corrected job to have it reviewed again.'",
-    "' You can edit it and it will be reviewed again.'"]) assert.ok(sql.includes(piece), piece);
+    "' You can edit it and it will be reviewed again.'",
+    "' Listings closed during the suspension stay closed. You can republish each one from your account page.'"]) assert.ok(sql.includes(piece), piece);
 });
