@@ -8,16 +8,35 @@ here="$(cd "$(dirname "$0")" && pwd)"; repo="$(cd "$here/../.." && pwd)"
 PGBIN="${PGBIN:-$(pg_config --bindir 2>/dev/null || echo /usr/lib/postgresql/16/bin)}"
 as_pg() { if [ "$(id -u)" = 0 ]; then runuser -u postgres -- "$@"; else "$@"; fi; }
 root="$(mktemp -d)"; chmod 755 "$root"; [ "$(id -u)" = 0 ] && chown postgres "$root"
-cleanup() { as_pg "$PGBIN/pg_ctl" -D "$root/data" -m immediate stop >/dev/null 2>&1 || true; rm -rf "$root"; }
+cleanup() { for d in data target; do as_pg "$PGBIN/pg_ctl" -D "$root/$d" -m immediate stop >/dev/null 2>&1 || true; done; rm -rf "$root"; }
 trap cleanup EXIT
-port=$((20000 + RANDOM % 20000)); sock="$root"
+port=$((20000 + RANDOM % 20000)); port2=$((port + 1)); sock="$root"
 as_pg "$PGBIN/initdb" -D "$root/data" -U postgres -A trust --no-sync >/dev/null
 as_pg "$PGBIN/pg_ctl" -D "$root/data" -l "$root/log" -o "-c listen_addresses='' -k $sock -p $port -c fsync=off" -w start >/dev/null
-url() { echo "postgresql:///$1?host=$sock&port=$port&user=postgres"; }
+# The target is a separate, brand-new cluster, as on the owner's machine: roles are cluster-wide,
+# so a target inside the source's cluster would silently inherit every role the source has.
+as_pg "$PGBIN/initdb" -D "$root/target" -U postgres -A trust --no-sync >/dev/null
+as_pg "$PGBIN/pg_ctl" -D "$root/target" -l "$root/log2" -o "-c listen_addresses='' -k $sock -p $port2 -c fsync=off" -w start >/dev/null
+url() { case "$1" in dst) echo "postgresql:///dst?host=$sock&port=$port2&user=postgres";; target) echo "postgresql:///postgres?host=$sock&port=$port2&user=postgres";;
+  *) echo "postgresql:///$1?host=$sock&port=$port&user=postgres";; esac; }
 export PGOPTIONS="-c client_min_messages=warning"
 q() { psql "$(url "$1")" -X -q -v ON_ERROR_STOP=1 "${@:2}"; }
-for db in src dst; do psql "$(url postgres)" -X -q -c "create database $db" ; q "$db" -f "$here/supabase-shim.sql" -f "$here/hosted-shape.sql"; done
+psql "$(url postgres)" -X -q -c "create database src"; psql "$(url target)" -X -q -c "create database dst"
+for db in src dst; do q "$db" -f "$here/supabase-shim.sql" -f "$here/hosted-shape.sql"; done
 
+# Hosted Supabase gives its platform role supabase_admin default privileges in public and private
+# (read from stuora-staging 2026-12-21). pg_dump writes them out, so the restore target must know
+# the role. Only the source gets them here; the target must cope through hosted-shape.sql.
+q src <<'SQL'
+do $$ begin if not exists (select 1 from pg_roles where rolname = 'supabase_admin') then create role supabase_admin; end if; end $$;
+create schema if not exists private;
+alter default privileges for role supabase_admin in schema public grant all on tables to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema public grant all on sequences to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema public grant all on functions to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema private grant all on tables to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema private grant all on sequences to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema private grant all on functions to postgres, anon, authenticated, service_role;
+SQL
 # Source: every migration in order, then synthetic data.
 for f in "$repo"/supabase/migrations/*.sql; do q src -f "$f" >/dev/null; done
 q src <<'SQL'

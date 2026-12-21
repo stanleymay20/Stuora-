@@ -4,6 +4,12 @@
 -- hashes, sign-in identities and second factors, not a three-column stand-in.
 -- If Supabase adds a column, restoring into this shape fails loudly: update it from staging.
 begin;
+-- Hosted Supabase's platform role. pg_dump writes out its default privileges in public and private
+-- (ALTER DEFAULT PRIVILEGES FOR ROLE supabase_admin ...), so a fresh restore target needs the role.
+-- Here it is an empty role that cannot log in.
+do $$ begin
+  if not exists (select 1 from pg_roles where rolname = 'supabase_admin') then create role supabase_admin nologin; end if;
+end $$;
 drop table auth.users cascade;
 create type auth.factor_type as enum ('totp', 'webauthn', 'phone');
 create type auth.factor_status as enum ('unverified', 'verified');

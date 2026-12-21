@@ -35,6 +35,17 @@ entry "$other" "$cmd" "$root/b" "$root/k" || true
 "$PGBIN/pg_ctl" -D "$root/src" -l "$root/log" -o "-c listen_addresses='' -k $root -p $port -c fsync=off" -w start >/dev/null
 src="postgresql:///postgres?host=$root&port=$port&user=postgres"; q() { PGOPTIONS="-c client_min_messages=warning" "$PGBIN/psql" "$src" -XqAt -v ON_ERROR_STOP=1 "$@"; }
 q -f "$scripts/supabase-shim.sql" -f "$scripts/hosted-shape.sql"; for f in "$repo"/supabase/migrations/*.sql; do q -f "$f" >/dev/null; done
+# As on hosted Supabase (stuora-staging, 2026-12-21): default privileges owned by supabase_admin.
+# backup-and-verify.sh restores into a brand-new cluster, which must still accept them.
+q <<'SQL'
+do $$ begin if not exists (select 1 from pg_roles where rolname = 'supabase_admin') then create role supabase_admin; end if; end $$;
+alter default privileges for role supabase_admin in schema public grant all on tables to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema public grant all on sequences to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema public grant all on functions to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema private grant all on tables to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema private grant all on sequences to postgres, anon, authenticated, service_role;
+alter default privileges for role supabase_admin in schema private grant all on functions to postgres, anon, authenticated, service_role;
+SQL
 q <<'SQL'
 insert into auth.users(id,email,encrypted_password,email_confirmed_at) select ('00000000-0000-4000-8000-'||lpad(g::text,12,'0'))::uuid,'person'||g||'@example.invalid','$2a$10$HASHMARKER',now() from generate_series(1,3) g;
 insert into auth.identities(provider_id,user_id,identity_data,provider) select id::text,id,jsonb_build_object('email',email),'email' from auth.users;
