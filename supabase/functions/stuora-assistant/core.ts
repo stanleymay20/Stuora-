@@ -108,8 +108,11 @@ export function searchTerms(text: string | null): string[] {
   const out: string[] = [];
   for (const raw of text.split(/\s+/)) {
     const w = raw.toLocaleLowerCase("de-DE").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
-    if (w.length < 3 || TERM_FILLER.has(w) || !/^[\p{L}\p{N}]+$/u.test(w)) continue;
-    const stem = w.length >= 6 ? w.slice(0, -2) : w.length === 5 ? w.slice(0, 4) : w;
+    const chars = Array.from(w);
+    // Two-character item names (TV, PC) are meaningful; never remove a grounded
+    // item constraint just because it is short. Count Unicode code points when stemming.
+    if (chars.length < 2 || TERM_FILLER.has(w) || !/^[\p{L}\p{N}]+$/u.test(w)) continue;
+    const stem = chars.length >= 6 ? chars.slice(0, -2).join("") : chars.length === 5 ? chars.slice(0, 4).join("") : w;
     if (!out.includes(stem)) out.push(stem);
     if (out.length === 5) break;
   }
@@ -181,7 +184,8 @@ export async function runAssistant(deps: AssistantDeps, rawQuery: unknown, rawSe
   if (!rules.search && intent.search) {
     const terms = searchTerms(intent.search);
     intent.terms = terms.length ? terms : null;
-    if (!terms.length) intent.search = null;
+    // If no safe fragment survives, retain the original grounded literal. The
+    // existing ilike path escapes wildcard characters; never silently browse all items.
   }
   const results = (await deps.search(intent)).slice(0, 6);
   return { source, sourceLabel, intent, results, answer: deterministicAnswer(intent, results.length) };
