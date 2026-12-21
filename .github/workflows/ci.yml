@@ -156,6 +156,9 @@ jobs:
       - name: Test environment isolation
         run: node --test tests/backend-config.test.mjs
 
+      - name: Test staging liveness monitor with isolated HTTP fixtures
+        run: node --test tests/staging-health.test.mjs
+
       - name: Test that exports never reuse a stale build environment
         run: node --test tests/build-cache.test.mjs
 
@@ -221,6 +224,9 @@ jobs:
 
       - name: Export web build
         run: npm run export:web
+
+      - name: Verify the monitor recognizes the actual exported web shell
+        run: node --input-type=module -e "import {readFileSync} from 'node:fs'; import {isGismateShell} from './scripts/ops/staging-health.mjs'; if (!isGismateShell(readFileSync('dist/index.html','utf8'))) process.exit(1)"
 
       - name: Scan web bundle for leaked secrets
         run: node scripts/scan-secrets.mjs
