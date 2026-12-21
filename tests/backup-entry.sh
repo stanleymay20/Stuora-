@@ -32,9 +32,10 @@ entry "$other" "$cmd" "$root/b" "$root/k" || true
 
 # A complete run of the shared part against the stand-in.
 "$PGBIN/initdb" -D "$root/src" -U postgres -A trust --no-sync >/dev/null; port=$((20000 + RANDOM % 20000))
-"$PGBIN/pg_ctl" -D "$root/src" -l "$root/log" -o "-c listen_addresses='' -k $root -p $port -c fsync=off" -w start >/dev/null
+"$PGBIN/pg_ctl" -D "$root/src" -l "$root/log" -o "-c listen_addresses='' -k $root -p $port -c fsync=off -c TimeZone=UTC" -w start >/dev/null
 src="postgresql:///postgres?host=$root&port=$port&user=postgres"; q() { PGOPTIONS="-c client_min_messages=warning" "$PGBIN/psql" "$src" -XqAt -v ON_ERROR_STOP=1 "$@"; }
 q -f "$scripts/supabase-shim.sql" -f "$scripts/hosted-shape.sql"; for f in "$repo"/supabase/migrations/*.sql; do q -f "$f" >/dev/null; done
+# The source answers in UTC like hosted Supabase; K6 restores on a "laptop" in Europe/Berlin.
 # As on hosted Supabase (stuora-staging, 2026-12-21): default privileges owned by supabase_admin.
 # backup-and-verify.sh restores into a brand-new cluster, which must still accept them.
 q <<'SQL'
@@ -57,7 +58,7 @@ service() { printf '[gismate]\nhost=%s\nport=%s\nuser=postgres\ndbname=postgres\
 work() { rm -rf "$root/w"; mkdir -m 700 "$root/w"; service "$root/w"; }
 work; code=0; "$scripts/backup-and-verify.sh" "$root/w/service" 1234567890 standin "$root/b" "$root/k/gismate-backup.key" "$root/w" > "$root/out" 2>&1 || code=$?
 [ $code = 2 ] && grep -q "not the expected database" "$root/out" && [ -z "$(ls "$root/b")" ] && result "K5 another database that answers is refused before anything is read" PASS || { result "K5" FAIL "($code)"; cat "$root/out"; }
-work; code=0; "$scripts/backup-and-verify.sh" "$root/w/service" "$sid" standin "$root/b" "$root/k/gismate-backup.key" "$root/w" > "$root/out" 2>&1 || code=$?
+work; code=0; TZ=Europe/Berlin "$scripts/backup-and-verify.sh" "$root/w/service" "$sid" standin "$root/b" "$root/k/gismate-backup.key" "$root/w" > "$root/out" 2>&1 || code=$?
 proof="$(ls "$root"/b/*.proof.txt 2>/dev/null | head -1)"; file="$(ls "$root"/b/*.tar.age 2>/dev/null | head -1)"
 [ $code = 0 ] && grep -q "result         PASSED" "$proof" && grep -q "accounts 3, with password 3, identities 3, second factors 1, profiles 3" "$proof" && grep -q "without row security: 0" "$proof" && result "K6 backup, encryption, restore and comparison" PASS || { result "K6" FAIL "($code)"; tail -20 "$root/out"; }
 mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
