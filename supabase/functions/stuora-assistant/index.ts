@@ -4,7 +4,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
 import { appOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
 import { safeLike } from "../_shared/intent.ts";
-import { type AssistantResult, type ResolvedIntent, runAssistant } from "./core.ts";
+import { type AssistantResult, rankByTerms, type ResolvedIntent, runAssistant } from "./core.ts";
 import { cloudflareProvider, groqProvider, type LlmProvider } from "./providers.ts";
 
 const env = Deno.env.toObject();
@@ -43,17 +43,22 @@ function searchAs(token: string) {
     }
     // A trip destination filters on trip_details.destination (inner join: trips without details never match).
     const columns: string = intent.destination ? "id,title,city,price_cents,currency,trip_details!inner(destination)" : "id,title,city,price_cents,currency";
+    const terms = intent.terms ?? [];
+    // Fragment search reads a few more rows so the best matches can be ranked first (still RLS-scoped).
     let q = db.from("listings").select(columns)
       .eq("kind", KIND[intent.domain]).eq("status", "active")
-      .order("created_at", { ascending: false }).order("id").limit(6);
+      .order("created_at", { ascending: false }).order("id").limit(terms.length ? 24 : 6);
     if (intent.city) q = q.ilike("city", `%${safeLike(intent.city)}%`);
     if (intent.destination) q = q.ilike("trip_details.destination", `%${safeLike(intent.destination)}%`);
     if (intent.maxPriceCents !== null) q = q.lte("price_cents", intent.maxPriceCents);
-    if (intent.search) q = q.ilike("title", `%${safeLike(intent.search)}%`);
+    // Terms are letters and digits only (searchTerms), so they cannot break the or() syntax.
+    if (terms.length) q = q.or(terms.map(t => `title.ilike.*${t}*`).join(","));
+    else if (intent.search) q = q.ilike("title", `%${safeLike(intent.search)}%`);
     const { data, error } = await q;
     if (error) throw new HttpError(503, "SEARCH", "Search is temporarily unavailable");
     type Row = { id: string; title: string; city: string; price_cents: number | null; currency: string | null };
-    return ((data ?? []) as unknown as Row[]).map(l => ({ id: l.id, title: l.title, domain: intent.domain,
+    const rows = (data ?? []) as unknown as Row[];
+    return (terms.length ? rankByTerms(rows, terms).slice(0, 6) : rows).map(l => ({ id: l.id, title: l.title, domain: intent.domain,
       description: l.city + (intent.domain === "housing" || intent.domain === "marketplace"
         ? ` · ${new Intl.NumberFormat("en-GB", { style: "currency", currency: l.currency || "EUR" }).format((l.price_cents ?? 0) / 100)}` : "") }));
   };

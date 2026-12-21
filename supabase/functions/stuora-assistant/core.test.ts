@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { groundModelIntent, numbersInQuery, type ResolvedIntent, runAssistant } from "./core.ts";
+import { groundModelIntent, numbersInQuery, rankByTerms, type ResolvedIntent, runAssistant, searchTerms } from "./core.ts";
 import { cloudflareProvider, groqProvider, INTENT_SCHEMA, type LlmProvider, SYSTEM_PROMPT } from "./providers.ts";
 
 const provider = (id: "groq" | "cloudflare", output: string | Error): LlmProvider => ({
@@ -147,4 +147,64 @@ Deno.test("trips: a destination is never searched as the departure, even if the 
   const three = deps([provider("groq", '{"domain":"trips","city":null,"max_price_eur":null,"keywords":null}')]);
   await runAssistant(three.d, "Ausflüge am Wochenende", "Potsdam");
   assert.deepEqual([three.searches[0].city, three.searches[0].destination], ["Potsdam", null]);
+});
+
+// R-16 (live 21 Dec): "etwas Helles zum Lesen am Schreibtisch" missed the listing "Leselampe",
+// because the grounded keywords were matched as one phrase. They now match by fragment.
+Deno.test("R-16: item words become safe title fragments that only widen matches", () => {
+  assert.deepEqual(searchTerms("Helles Lesen Schreibtisch"), ["hell", "lese", "schreibtis"]);
+  assert.deepEqual(searchTerms("etwas zum Lesen am Schreibtisch"), ["lese", "schreibtis"]);
+  assert.deepEqual(searchTerms("Bett, Sofa!"), ["bett", "sofa"]);
+  assert.deepEqual(searchTerms("Fahrrad Fahrräder"), ["fahrr", "fahrräd"]);
+  // Anything that is not plain letters or digits is dropped, so a term can never extend the or() filter.
+  assert.deepEqual(searchTerms("lampe),id.eq.x title.ilike.%"), []);
+  assert.deepEqual(searchTerms("a b zu"), []);
+  assert.deepEqual(searchTerms(null), []);
+  assert.equal(searchTerms("eins zwei drei vier fünf sechs sieben").length, 5);
+});
+
+Deno.test("R-16: the best matches come first and rows matching nothing are dropped", () => {
+  const rows = [{ title: "Sofa" }, { title: "Helle Schreibtischlampe" }, { title: "Leselampe LED" }, { title: "Lesebrille" }];
+  assert.deepEqual(rankByTerms(rows, ["hell", "lese", "schreibtis"]).map(r => r.title),
+    ["Helle Schreibtischlampe", "Leselampe LED", "Lesebrille"]);
+  assert.deepEqual(rankByTerms(rows, ["kühlschr"]), []);
+});
+
+Deno.test("R-16: grounded model keywords search by fragment; quoted text stays exact; invented words stay out", async () => {
+  const lamp = deps([provider("groq", '{"domain":"marketplace","city":null,"max_price_eur":null,"keywords":"Helles Lesen Schreibtisch"}')]);
+  const reply = await runAssistant(lamp.d, "Ich suche etwas Helles zum Lesen am Schreibtisch", "");
+  assert.equal(reply.intent?.domain, "marketplace");
+  assert.deepEqual(lamp.searches[0].terms, ["hell", "lese", "schreibtis"]);
+  // Words the student did not write are still discarded before anything is searched.
+  const invented = deps([provider("groq", '{"domain":"marketplace","city":null,"max_price_eur":null,"keywords":"Leselampe"}')]);
+  await runAssistant(invented.d, "Ich suche etwas Helles zum Lesen am Schreibtisch", "");
+  assert.ok(!(invented.searches[0].terms ?? []).some(t => t.startsWith("leselamp")));
+  const quoted = deps([]);
+  await runAssistant(quoted.d, 'Marktplatz "Lese Lampe"', "");
+  assert.equal(quoted.searches[0].search, "Lese Lampe");
+  assert.equal(quoted.searches[0].terms ?? null, null);
+});
+
+Deno.test("R-16: short item terms stay constrained in English and German", async () => {
+  assert.deepEqual(searchTerms("TV PC"), ["tv", "pc"]);
+  for (const [query, expected] of [["buy a TV in Berlin", "tv"], ["PC kaufen in Berlin", "pc"]]) {
+    const test = deps([]);
+    await runAssistant(test.d, query, "");
+    assert.equal(test.searches[0].domain, "marketplace");
+    assert.deepEqual(test.searches[0].terms, [expected]);
+    assert.ok(test.searches[0].search, "must not silently drop item search");
+  }
+  assert.deepEqual(rankByTerms([{ title: "Sofa" }, { title: "TV" }], ["tv"]).map(r => r.title), ["TV"]);
+});
+
+Deno.test("R-16: when no safe fragment survives, retain the grounded literal instead of browsing all items", async () => {
+  const test = deps([]);
+  await runAssistant(test.d, "buy x in Berlin", "");
+  assert.equal(test.searches[0].domain, "marketplace");
+  assert.equal(test.searches[0].terms ?? null, null);
+  assert.equal(test.searches[0].search, "x");
+  // A genuinely generic shopping request stays unrestricted within normal RLS and other filters.
+  const generic = deps([]);
+  await runAssistant(generic.d, "buy something in Berlin", "");
+  assert.equal(generic.searches[0].search, null);
 });
