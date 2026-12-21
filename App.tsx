@@ -104,6 +104,14 @@ const categories: { name: Category }[] = [
 
 // Three primary discovery spaces, following the professor's handwritten sketch.
 // Every existing category remains accessible through its original URL and backend.
+type HomeState = {
+  account: string;
+  previewCity: { Housing?: string; Marketplace?: string };
+  tilesShown: boolean;
+  homeCity: string;
+  slowPreview: { Housing?: boolean; Marketplace?: boolean };
+};
+const freshHome = (account: string): HomeState => ({ account, previewCity: {}, tilesShown: false, homeCity: '', slowPreview: {} });
 type DiscoverySection = { id: 'uni' | 'life' | 'business'; title: string; summary: string; categories: Category[] };
 const discoverySections: DiscoverySection[] = [
   { id: 'uni', title: 'Uni', summary: 'University groups, classmates and study circles', categories: ['Groups'] },
@@ -217,22 +225,25 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const [botOpen, setBotOpen] = useState(false);
   const cityStorageKey = 'stuora.selected-city.' + (session?.user.id ?? 'guest');
   const citySelectionVersion = useRef(0);
-  const [cityPreference, setCityPreference] = useState('');
+  // Each value below belongs to one account. A value read or set for another account (also one that
+  // arrives late, after a switch) is never used: App stays mounted across sign-in, sign-out and deletion.
+  const [cityPreferenceFor, setCityPreferenceFor] = useState({ key: '', value: '' });
+  const cityPreference = cityPreferenceFor.key === cityStorageKey ? cityPreferenceFor.value : '';
   const [cityReadFor, setCityReadFor] = useState('');
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [cityDraft, setCityDraft] = useState('');
   const [cityError, setCityError] = useState<{ key: MessageKey } | { raw: string } | null>(null);
-  const profileCity = profile?.city?.trim() ?? '';
+  const ownProfile = profile && profile.id === session?.user.id ? profile : null;
+  const profileCity = ownProfile?.city?.trim() ?? '';
   const preferredCity = cityPreference === '__all__' ? '' : (cityPreference || profileCity);
   useEffect(() => {
     // Only store a coarse city preference. No location permission, IP or GPS inference.
     let alive = true;
     const readVersion = ++citySelectionVersion.current;
-    setCityPreference('');
     void AsyncStorage.getItem(cityStorageKey)
       .then(value => {
         if (alive && readVersion === citySelectionVersion.current && value && (value === '__all__' || (value.length <= 120 && value.length >= 2))) {
-          setCityPreference(value);
+          setCityPreferenceFor({ key: cityStorageKey, value });
         }
       })
       .catch(() => { /* A storage failure leaves profile city or All cities available. */ })
@@ -241,34 +252,38 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   }, [cityStorageKey]);
   // The category tiles appear once everything above them has its final height. Otherwise they jump while the
   // saved sign-in, the profile city and the two previews load, and a tap lands where the tile just was.
-  const [previewCity, setPreviewCity] = useState<{ Housing?: string; Marketplace?: string }>({});
-  const [tilesShown, setTilesShown] = useState(false);
   // Once the tiles are shown nothing above them may change height by itself any more: the previews keep
   // the city they started with (a city the student chooses still applies), and a preview still loading
-  // after 4 seconds gives way to a one-line note of fixed size.
-  const [homeCity, setHomeCity] = useState('');
-  const [slowPreview, setSlowPreview] = useState<{ Housing?: boolean; Marketplace?: boolean }>({});
-  useEffect(() => { if (!tilesShown) setHomeCity(preferredCity); }, [preferredCity, tilesShown]);
-  const homeSettled = !initializing && (access !== 'member'
-    || (!profileLoading && cityReadFor === cityStorageKey && homeCity === preferredCity && previewCity.Housing === homeCity && previewCity.Marketplace === homeCity));
-  useEffect(() => { if (homeSettled) setTilesShown(true); }, [homeSettled]);
-  const latestHome = useRef({ previewCity, homeCity, tilesShown });
-  latestHome.current = { previewCity, homeCity, tilesShown };
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const now = latestHome.current;
-      if (now.tilesShown) return;
-      setSlowPreview({ Housing: now.previewCity.Housing !== now.homeCity, Marketplace: now.previewCity.Marketplace !== now.homeCity });
-      setTilesShown(true);
-    }, 4000);
-    return () => clearTimeout(timer);
+  // after 4 seconds gives way to a one-line note of fixed size. This state is held per account and starts
+  // afresh for every account (guest included); an update meant for another account is dropped.
+  const homeAccount = session?.user.id ?? 'guest';
+  const currentHomeAccount = useRef(homeAccount);
+  currentHomeAccount.current = homeAccount;
+  const [homeState, setHomeState] = useState<HomeState>(() => freshHome(homeAccount));
+  const home = homeState.account === homeAccount ? homeState : freshHome(homeAccount);
+  const { previewCity, tilesShown, homeCity, slowPreview } = home;
+  const updateHome = useCallback((account: string, change: (now: HomeState) => Partial<HomeState>) => {
+    if (account !== currentHomeAccount.current) return;
+    setHomeState(seen => { const base = seen.account === account ? seen : freshHome(account); return { ...base, ...change(base) }; });
   }, []);
+  useEffect(() => { if (!tilesShown && homeCity !== preferredCity) updateHome(homeAccount, now => now.tilesShown ? {} : { homeCity: preferredCity }); }, [preferredCity, tilesShown, homeCity, homeAccount, updateHome]);
+  const homeSettled = !initializing && (access !== 'member'
+    || (!profileLoading && !(profile && !ownProfile) && cityReadFor === cityStorageKey && homeCity === preferredCity && previewCity.Housing === homeCity && previewCity.Marketplace === homeCity));
+  useEffect(() => { if (homeSettled && !tilesShown) updateHome(homeAccount, () => ({ tilesShown: true })); }, [homeSettled, tilesShown, homeAccount, updateHome]);
+  useEffect(() => {
+    const account = homeAccount;
+    const timer = setTimeout(() => updateHome(account, now => now.tilesShown ? {} : {
+      slowPreview: { Housing: now.previewCity.Housing !== now.homeCity, Marketplace: now.previewCity.Marketplace !== now.homeCity },
+      tilesShown: true,
+    }), 4000);
+    return () => clearTimeout(timer);
+  }, [homeAccount, updateHome]);
   const showCityPicker = () => { setCityDraft(preferredCity); setCityError(null); setCityCandidates(null); setCityPickerOpen(true); };
   const setSelectedCity = (city: string) => {
     citySelectionVersion.current += 1;
-    setCityPreference(city);
+    setCityPreferenceFor({ key: cityStorageKey, value: city });
     // The student's own choice: the previews load again for it.
-    setHomeCity(city === '__all__' ? '' : city); setSlowPreview({});
+    updateHome(homeAccount, () => ({ homeCity: city === '__all__' ? '' : city, slowPreview: {} }));
     setCityPickerOpen(false);
     void AsyncStorage.setItem(cityStorageKey, city).catch(() => {
       // Preference remains valid for this session even if device storage is unavailable.
@@ -475,10 +490,10 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
           {/* Signed-in students see real listings before the category tiles. */}
           {access === 'member' ? <>
           <View style={styles.sectionHeaderInline}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{t('shell.communityHousing')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllHousing')} onPress={() => goToCategory('Housing')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
-          {slowPreview.Housing ? <Text accessibilityRole="text" style={styles.slowPreview}>{t('home.previewSlow')}</Text> : <ListingWorkspace key={`home-${session?.user.id ?? 'public'}`} category="Housing" preferredCity={homeCity} preview onSettled={city => setPreviewCity(seen => ({ ...seen, Housing: city }))} onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Housing')} />}
+          {slowPreview.Housing ? <Text accessibilityRole="text" style={styles.slowPreview}>{t('home.previewSlow')}</Text> : <ListingWorkspace key={`home-${session?.user.id ?? 'public'}`} category="Housing" preferredCity={homeCity} preview onSettled={city => updateHome(homeAccount, now => ({ previewCity: { ...now.previewCity, Housing: city } }))} onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Housing')} />}
 
           <View style={styles.sectionHeaderInline}><Text accessibilityRole="header" aria-level={2} style={styles.sectionTitle}>{categoryName('Marketplace')}</Text><Pressable accessibilityRole="button" accessibilityLabel={t('shell.seeAllMarketplace')} onPress={() => goToCategory('Marketplace')} style={styles.seeAllHitArea}><Text style={styles.linkText}>{t('shell.seeAll')}</Text></Pressable></View>
-          {slowPreview.Marketplace ? <Text accessibilityRole="text" style={styles.slowPreview}>{t('home.previewSlow')}</Text> : <ListingWorkspace key={`home-market-${session?.user.id ?? 'public'}`} category="Marketplace" preferredCity={homeCity} preview onSettled={city => setPreviewCity(seen => ({ ...seen, Marketplace: city }))} onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Marketplace')} />}
+          {slowPreview.Marketplace ? <Text accessibilityRole="text" style={styles.slowPreview}>{t('home.previewSlow')}</Text> : <ListingWorkspace key={`home-market-${session?.user.id ?? 'public'}`} category="Marketplace" preferredCity={homeCity} preview onSettled={city => updateHome(homeAccount, now => ({ previewCity: { ...now.previewCity, Marketplace: city } }))} onAccount={() => setTab('profile')} onMessage={openListingConversation} onCreate={() => startListing('Marketplace')} />}
           </> : null}
           <ArrivalGuide key={access === 'member' ? `student-${session?.user.id}` : 'guest'} studentId={access === 'member' ? session?.user.id : undefined} onSignIn={() => setTab('profile')} />
           {tilesShown ? <>
