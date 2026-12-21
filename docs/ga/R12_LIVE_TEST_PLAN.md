@@ -11,10 +11,9 @@ real university address is not allowed, so one QA member is made verified throug
 ## What the fixture does and does not do
 - Writes one institution `QA synthetic university <run> (test only)`, one domain `qa-verified-<run>.invalid`
   (policy `students`, reserved `.invalid` TLD, no mailbox can exist) and one affiliation for one QA member.
-- The affiliation expires by itself after 1-4 hours (default 3). Removal deletes all three rows.
+- The affiliation expires by itself after 1-4 hours (default 3); this does not remove the institution or domain. A mandatory cleanup step removes all three fixture rows by deterministic run-specific identity, even after expiry or account deletion.
 - No code, rule, policy or function changes; no change to how verification works for anyone else.
-- Refuses: moderator or employer roles, an account without this run's QA metadata, an account with
-  staff rights, an account already verified, a second fixture for the same run.
+- Refuses: moderator or employer roles, an account without this run's exact original QA email/identity and metadata, an account with staff rights, a suspended account or one with an employer request, an already verified account, and a fixture/name/domain collision. Creation and removal SQL also check stuora-staging's independently verified database system identifier before writing. There is no runtime override.
 - Visible side effect during the window: the synthetic institution name can appear wherever signed-in
   members can read the institution list on staging.
 
@@ -22,7 +21,7 @@ Tooling: `scripts/qa-verified-fixture.mjs` (create / remove / residue), tests
 `tests/qa-verified-fixture.test.mjs` (in `npm run test:database`).
 
 ## Procedure (after authorization)
-1. Gates as for any staging write: G1 secrets clean, G3/G4 probe 96/96 before.
+1. Confirm the exact `stuora-staging` project reference `uptjcspizukpjcoayhtn` and database identity before any write, including the QA-account creation step. G1 secrets clean, G3/G4 probe 96/96 before. Use one fresh, owner-authorized run ID; never reuse it on a live project. Stop if target identity or baseline differs.
 2. Create the run's six QA accounts (`scripts/qa-accounts.mjs create <run>`), apply as before.
 3. `node scripts/qa-verified-fixture.mjs create <run> member_b 3` and apply the SQL once.
    Check: `my_student_verification` for member_b says verified; for member_a and member_c it does not.
@@ -32,9 +31,9 @@ Tooling: `scripts/qa-verified-fixture.mjs` (create / remove / residue), tests
    - member_a (not verified) cannot see the verified-only group, its messages, files or members.
    - Concurrency: two parallel "open to members" calls while a message is posted; at most the
      empty-group case succeeds, never a group with history.
-5. Cleanup: delete-account for all six accounts (preferred) or the fallback SQL; then
+5. Mandatory cleanup even after a timeout, interruption or test failure: close the test window; delete-account for all six accounts (preferred) or the fallback SQL; then
    `node scripts/qa-verified-fixture.mjs remove <run>` and apply; then the read-only residue checks
-   (`qa-accounts.mjs residue <run>` = 0 references, `qa-verified-fixture.mjs residue <run>` = 0/0/0).
+   (`qa-accounts.mjs residue <run>` = 0 references, `qa-verified-fixture.mjs residue <run>` = 0/0/0). If cleanup detects any conflicting identity or dependent challenge, abort without deleting unrelated data, investigate read-only, and obtain a scoped cleanup decision.
 6. Probe 96/96 after. Record LIVE evidence in the register; shred the run manifest.
 
 ## Authorization text to give (example)
