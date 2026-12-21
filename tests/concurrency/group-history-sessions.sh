@@ -63,6 +63,33 @@ for n in $(seq 21 140); do
   [ "$(audience $n)" = members ] && ! grep -q "seen=0" "$root/w$n.out" && bad=$((bad+1))
 done
 [ $bad = 0 ] && [ $other = 0 ] && [ $((opened+refused)) = 120 ] && result "H7 120 races: $opened opened with no history at commit, $refused refused, no error, no deadlock" PASS || result "H7" FAIL "(opened $opened refused $refused bad $bad post errors $other)"
+
+# R-15: use real RPCs, two reports per listing and the existing per-owner row lock.
+sql_as supabase_admin -c "insert into public.moderators(user_id) values(public.t_id('b',200))"
+for n in 141 142 143; do
+  out=$(tx authenticated a$n "select public.save_student_listing(null,'marketplace','QA concurrency item','','Berlin',50000,'room',false,false,'good');" 0)
+  ! grep -q ERROR <<< "$out" || { echo "R15 fixture listing: $out"; exit 1; }
+  lid=$(sql_as supabase_admin -At -c "select id from public.listings where owner_id=public.t_id('a',$n)")
+  [ -n "$lid" ] || { echo "R15 fixture listing missing"; exit 1; }
+  for reporter in "$n" "$((n+5))"; do
+    out=$(tx authenticated b$reporter "select public.report_content('listing','$lid','spam','QA race test');" 0)
+    ! grep -q ERROR <<< "$out" || { echo "R15 fixture report: $out"; exit 1; }
+  done
+  first=$(sql_as supabase_admin -At -c "select id from public.reports where listing_id='$lid' and reporter_id=public.t_id('b',$n)")
+  out=$(tx authenticated b200 "select public.moderate_report('$first','suspend_user','QA initial suspension.'); select public.lift_suspension(public.t_id('a',$n),'QA appeal accepted.');" 0)
+  ! grep -q ERROR <<< "$out" || { echo "R15 fixture suspension: $out"; exit 1; }
+done
+listing_for() { sql_as supabase_admin -At -c "select id from public.listings where owner_id=public.t_id('a',$1)"; }
+moderate_race() { local lid=$(listing_for "$1"); local rid=$(sql_as supabase_admin -At -c "select id from public.reports where listing_id='$lid' and reporter_id=public.t_id('b',$(($1+5)))"); tx authenticated b200 "select public.moderate_report('$rid','$2','QA repeat moderator action.');" "${3:-0}"; }
+republish_race() { local lid=$(listing_for "$1"); tx authenticated a$1 "select public.republish_listing_after_suspension('$lid');" "${2:-0}"; }
+listing_state() { sql_as supabase_admin -At -c "select l.status::text||'/'||(select count(*) from private.suspension_closed_listings s where s.listing_id=l.id) from public.listings l where l.owner_id=public.t_id('a',$1)"; }
+moderate_race 141 suspend_user 1.5 > "$root/r15-first.out" & sleep 0.5; timed republish_race 141; wait
+[ "$waited" -gt 700 ] && grep -q 'Your GISMATE account is suspended' <<< "$out" && ! grep -q ERROR "$root/r15-first.out" && [ "$(listing_state 141)" = closed/1 ] && result "R15 suspension first: republish waits and is denied" PASS || result "R15 suspension first" FAIL "($waited $out $(listing_state 141))"
+republish_race 142 1.5 > "$root/r15-republish.out" & sleep 0.5; timed moderate_race 142 suspend_user; wait
+[ "$waited" -gt 700 ] && ! grep -q ERROR <<< "$out" && ! grep -q ERROR "$root/r15-republish.out" && [ "$(listing_state 142)" = closed/1 ] && result "R15 republish first: suspension waits, closes it again" PASS || result "R15 republish first" FAIL "($waited $out $(listing_state 142))"
+moderate_race 143 remove_content 1.5 > "$root/r15-remove.out" & sleep 0.5; timed republish_race 143; wait
+[ "$waited" -gt 700 ] && grep -q 'This listing cannot be republished' <<< "$out" && ! grep -q ERROR "$root/r15-remove.out" && [ "$(listing_state 143)" = closed/0 ] && result "R15 explicit takedown first: republish waits and is denied" PASS || result "R15 explicit takedown first" FAIL "($waited $out $(listing_state 143))"
+
 # H0: control. Without the group lock in the message path the check misses a message that is being written.
 sql_as postgres <<'SQL'
 create or replace function private.guard_student_group_message_insert() returns trigger language plpgsql security definer set search_path = '' as $$

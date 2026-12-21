@@ -54,6 +54,7 @@ export async function backend(page: Page, failProfile = false, resendStatus = 20
     // The default fixture user has a GISMA login address, which the server counts as verified.
     if (url.pathname.endsWith('/rpc/my_student_verification')) return route.fulfill({ json: { verified_student: true, via_login_email: true, affiliations: [], pending_requests: [] } });
     if (url.pathname.endsWith('/moderation_notices')) return route.fulfill({ json: [] });
+    if (url.pathname.endsWith('/rpc/my_republishable_listings')) return route.fulfill({ json: [] });
     if (url.pathname.endsWith('/rpc/set_profile_discovery')) {
       writes++;
       const on = req.postDataJSON()?.p_discoverable === true;

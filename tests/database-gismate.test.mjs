@@ -1121,3 +1121,120 @@ test('Audit E-04: the shutdown rollback removes only its checks', async t => {
   await db.exec(UP('20261213010000_employer_shutdown'));
   assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0,'reapplies cleanly');
 });
+
+test('R-15: listings closed by a suspension stay closed after reinstatement; only their owner can republish them, one by one', async t => {
+  const { db, as, deny, rows, listing } = await world();
+  t.after(() => db.close());
+  const desk = await listing(P, 'marketplace', 'Desk lamp');
+  const room = await listing(P, 'housing', 'Bright room');
+  const job = await activity(as, P, 'job');
+  await db.exec(`update public.listings set review_status = 'approved', reviewed_at = now() where id = '${job}'`);
+  const closedBefore = await listing(P, 'marketplace', 'Old chair');
+  await as(P, `update public.listings set status = 'closed' where id = '${closedBefore}'`);
+  const other = await listing(Q, 'marketplace', 'Quinn bike');
+  const r = (await as(Q, `select public.report_content('listing','${desk}','spam','QA suspension test') id`)).rows[0].id;
+  await as(M, `select public.moderate_report('${r}','suspend_user','Repeated spam listings.')`);
+  const state = async () => Object.fromEntries((await db.query(`select id, status::text s, review_status rs from public.listings where owner_id = '${P}'`)).rows.map(x => [x.id, `${x.s}/${x.rs}`]));
+  // Suspension closed every open listing; the record holds exactly those, not the one P had closed himself.
+  assert.deepEqual((await db.query(`select listing_id from private.suspension_closed_listings order by listing_id`)).rows.map(x => x.listing_id).sort(), [desk, room, job].sort());
+  // While suspended: nothing can be republished and nothing is offered.
+  assert.deepEqual(await rows(P, `select * from public.my_republishable_listings()`), []);
+  await deny(P, `select public.republish_listing_after_suspension('${desk}')`);
+  await as(M, `select public.lift_suspension('${P}', 'Appeal accepted after review.')`);
+  // Reinstated: still closed; the notice says so; the explanation exists in German.
+  assert.ok(Object.values(await state()).every(v => v.startsWith('closed')));
+  const notice = (await rows(P, `select message from public.moderation_notices where kind = 'suspension_lifted'`))[0].message;
+  assert.equal(notice, 'Your GISMATE account suspension was lifted. Appeal accepted after review. Listings closed during the suspension stay closed. You can republish each one from your account page.');
+  assert.deepEqual((await rows(P, `select * from public.my_republishable_listings() id`)).map(x => x.id).sort(), [desk, room, job].sort());
+  // Refusals: someone else's listing, a listing P closed himself, a direct status update, a stranger, signed out, the table itself.
+  await deny(Q, `select public.republish_listing_after_suspension('${desk}')`);
+  await deny(P, `select public.republish_listing_after_suspension('${closedBefore}')`);
+  await deny(P, `select public.republish_listing_after_suspension('${other}')`);
+  await deny(P, `update public.listings set status = 'active' where id = '${desk}'`);
+  await assert.rejects(as(null, `select public.republish_listing_after_suspension('${desk}')`), e => e.code === '42501');
+  await assert.rejects(as(P, `select * from private.suspension_closed_listings`), e => e.code === '42501');
+  // The marker alone does not help a member: his own session is never the table owner.
+  await db.exec(`select set_config('gismate.republish_listing', '${desk}', false)`);
+  await deny(P, `update public.listings set status = 'active' where id = '${desk}'`);
+  await db.exec(`select set_config('gismate.republish_listing', '', false)`);
+  // Republish one by one: marketplace and housing go back online; the job goes back to review.
+  await as(P, `select public.republish_listing_after_suspension('${desk}')`);
+  await as(P, `select public.republish_listing_after_suspension('${job}')`);
+  const s = await state();
+  assert.equal(s[desk], 'active/not_required');
+  assert.equal(s[job], 'active/pending');
+  assert.equal(s[room], 'closed/not_required');
+  assert.equal(s[closedBefore], 'closed/not_required');
+  // Others see the republished item, not the job awaiting review; a second republish is refused.
+  assert.equal((await rows(Q, `select id from public.listings where id in ('${desk}','${job}')`)).map(x => x.id).join(), desk);
+  await deny(P, `select public.republish_listing_after_suspension('${desk}')`);
+  assert.deepEqual((await rows(P, `select * from public.my_republishable_listings() id`)).map(x => x.id), [room]);
+  // A notice without suspension-closed listings carries no extra sentence.
+  const r2 = (await as(P, `select public.report_content('listing','${other}','spam','QA second test') id`)).rows[0].id;
+  await as(M, `select public.moderate_report('${r2}','suspend_user','Second suspension test.')`);
+  await db.exec(`delete from private.suspension_closed_listings where owner_id = '${Q}'`);
+  await as(M, `select public.lift_suspension('${Q}', 'Second appeal accepted.')`);
+  assert.equal((await rows(Q, `select message from public.moderation_notices where kind = 'suspension_lifted'`))[0].message,
+    'Your GISMATE account suspension was lifted. Second appeal accepted.');
+});
+
+test('R-15: an employer vacancy closed by a suspension is never republished through the member path; rollback restores the reviewed functions', async t => {
+  const { db, as, deny } = await world();
+  t.after(() => db.close());
+  const item = await activity(as, P, 'job');
+  // Model an approved employer's vacancy closed during a suspension (set up directly, as the service would).
+  await db.exec(`insert into private.employer_requests(applicant, company, domain, state) values ('${P}','QA Employer','example.test','approved');
+    insert into private.employer_jobs(listing_id, request_id) select '${item}', request_id from private.employer_requests where applicant = '${P}';
+    insert into public.account_suspensions(user_id, reason) values ('${P}', 'Suspended for this test.');
+    update public.listings set status = 'closed' where id = '${item}';`);
+  // Closed while suspended, yet not recorded: employer vacancies return through employer review only.
+  assert.equal((await db.query(`select count(*)::int n from private.suspension_closed_listings where listing_id = '${item}'`)).rows[0].n, 0);
+  // Even a record written by mistake is refused by the function's own check.
+  await db.exec(`delete from public.account_suspensions where user_id = '${P}';
+    insert into private.suspension_closed_listings(listing_id, owner_id) values ('${item}','${P}');`);
+  assert.equal((await db.query(`select count(*)::int n from private.employer_jobs where listing_id = '${item}'`)).rows[0].n, 1);
+  await deny(P, `select public.republish_listing_after_suspension('${item}')`);
+  assert.equal((await db.query(`select status::text s from public.listings where id = '${item}'`)).rows[0].s, 'closed');
+  const md5 = async f => (await db.query(`select md5(prosrc) m from pg_proc where oid = '${f}'::regprocedure`)).rows[0].m;
+  await db.exec(readFileSync(new URL('../supabase/rollback/20261221090000_republish_after_suspension.down.sql', import.meta.url), 'utf8'));
+  assert.equal(await md5('private.enforce_listing_integrity()'), 'cebb5e1181b149faab2149cb09111797');
+  assert.equal(await md5('public.lift_suspension(uuid,text)'), '4a1e447bd73ef185cb4b506426e6d5b9');
+  assert.equal(await md5('public.moderate_report(uuid,text,text)'), '3907d80573f7a3c69b637d14a4446422');
+  assert.equal((await db.query(`select to_regclass('private.suspension_closed_listings') t`)).rows[0].t, null);
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261221090000_republish_after_suspension.sql', import.meta.url), 'utf8'));
+});
+
+test('R-15: explicit takedowns cannot be republished, even if suspension closed the item first', async t => {
+  const { db, as, deny, rows, listing } = await world();
+  t.after(() => db.close());
+  const removed = await listing(P, 'marketplace', 'QA removed item');
+  const eligible = await listing(P, 'marketplace', 'QA eligible item');
+  const suspension = (await as(Q, `select public.report_content('listing','${removed}','spam','QA suspension test') id`)).rows[0].id;
+  const takedown = (await as(S2, `select public.report_content('listing','${removed}','spam','QA removal test') id`)).rows[0].id;
+  await as(M, `select public.moderate_report('${suspension}','suspend_user','Repeated spam listings.')`);
+  assert.equal((await db.query(`select count(*)::int n from private.suspension_closed_listings where listing_id = '${removed}'`)).rows[0].n, 1);
+  await as(M, `select public.moderate_report('${takedown}','remove_content','Independent content removal.')`);
+  await as(M, `select public.lift_suspension('${P}', 'Appeal accepted after review.')`);
+  assert.deepEqual((await rows(P, 'select * from public.my_republishable_listings() id')).map(x => x.id), [eligible]);
+  await deny(P, `select public.republish_listing_after_suspension('${removed}')`);
+  await as(P, `select public.republish_listing_after_suspension('${eligible}')`);
+  assert.equal((await db.query(`select status::text s from public.listings where id = '${removed}'`)).rows[0].s, 'closed');
+});
+
+test('R-15: a privileged close during suspension creates no eligibility; absent reopen marker fails closed', async t => {
+  const { db, as, deny, listing } = await world();
+  t.after(() => db.close());
+  const item = await listing(P, 'marketplace', 'QA independent closure');
+  await db.exec(`select set_config('request.jwt.claim.sub', '', false);
+    insert into public.account_suspensions(user_id,reason) values ('${P}','QA simulated suspension');
+    update public.listings set status = 'closed' where id = '${item}';`);
+  assert.equal((await db.query(`select count(*)::int n from private.suspension_closed_listings where listing_id = '${item}'`)).rows[0].n, 0);
+  await as(M, `select public.lift_suspension('${P}', 'Appeal accepted after review.')`);
+  await deny(P, `select public.republish_listing_after_suspension('${item}')`);
+  try {
+    await db.exec(`select set_config('request.jwt.claim.sub', '${P}', false)`);
+    // Privileged owner context, but no transaction-local marker has ever been set.
+    assert.equal((await db.query("select current_setting('gismate.republish_listing',true) s")).rows[0].s, null);
+    await assert.rejects(db.exec(`update public.listings set status = 'active' where id = '${item}'`), e => e.code === '42501');
+  } finally { await db.exec("select set_config('request.jwt.claim.sub', '', false)"); }
+});
