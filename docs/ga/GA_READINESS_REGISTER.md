@@ -1,6 +1,6 @@
 # GISMATE GA readiness register
 
-**The only register.** It replaces `GA_REGISTER_20261219.md` and all earlier ones. Last change: 21 December 2026 (release-record reconciliation; no deployment).
+**The only register.** It replaces `GA_REGISTER_20261219.md` and all earlier ones. Last change: 21 December 2026, evening (staging deployment and first live acceptance run recorded).
 
 **Decision: NO-GO for public launch, on every platform.** No percentage is given: most launch conditions have not been tested at all.
 
@@ -10,57 +10,59 @@
 
 | | |
 |---|---|
-| QA branch | `qa/employer-e04` = `f79af700c17b72144a7d3019daf59663e7176efa`, tree `27b0df027b58a512e0e313654b80e41e56793bc6` (identical to independently reviewed #125 head `3c0a84622d942a37aee2928742b76ed9de65b6aa`). [#125](https://github.com/stanleymay20/Stuora-/pull/125) merged on 21 December. The release handover records all 12 checks green; recheck every required check on the exact candidate before deployment. |
-| Merged into it | #117 (#114, #115, #116); #121 (#118, #119, #120); #124 (#122, #123, start page); #125 (account-switch regression and R-12 group-history guard/concurrency evidence) |
-| Rollback | `c4913215fe6d2691cb385f2f4da813602d129f64` (before #125), `126f3945429bcf4503d4037bd6512572cca7cc56` (before #124), `5b4e4c1239736e435b8153e630239a47e8f9e379` (before #121), `9b2259bd24186789ea33f03746b66959d8b4e658` (before #117) |
-| Staging web app | Serves the QA branch (opened live on 20 December) |
-| Staging backend | **Old:** 63 migrations, latest `20261213162715`; `external-data` v31, `stuora-assistant` v23, `delete-account` v17, all identical to their rollback packages |
+| QA branch | `qa/employer-e04` = `8d3c4cf4c64d8a9389aaceba257ffe8d2f62d43a`, tree `a56130842dac8c5e0a81a6ee2be7e2c52e2e19b7` (identical to the independently reviewed #130 head `8aa04a3a`). Merged on 21 December, each at its exact reviewed commit with 12/12 checks: #125 (`3c0a846`), #126 (`4173af8`), #127 (`7af6010`), #128 (`557d2e8`), #129 (`7240250`), #130 (`8aa04a3`) |
+| Rollback | `cee2ecdd` (before #130), `5daa17f7` (before #129), `f79af700` (before #126–#128), `c4913215` (before #125), `126f3945`, `5b4e4c12`, `9b2259bd` |
+| Staging web app | `https://qa-employer-e04.gismate-staging.pages.dev`, serves the QA branch |
+| Staging backend | **Deployed 21 December (see below):** 72 migrations; `external-data` v34, `delete-account` v20, `stuora-assistant` v26, each read back and byte-identical to QA |
 | `main`, production | Untouched |
 
 ## Staging changes and approvals
 
-Everything here is for `stuora-staging` only and waits for G1 to G5. Order: `STAGING_DEPLOYMENT_PLAN.md`. Nothing of it is applied (63 migrations live, latest `20261213162715`).
+All for `stuora-staging` only. **Applied 21 December 2026, 17:36–17:50 CET** (LIVE), after all five gates, in the order of `STAGING_DEPLOYMENT_PLAN.md`; each step verified before the next.
 
-| Change | Reviewed | Owner approval |
-|---|---|---|
-| `20261212121000_ticketmaster_budget`, `20261213190000_ai_provider_budget`, new `external-data` and `stuora-assistant` | Yes | Yes, 19 December, conditional |
-| `20261219050000_vbb_cache`, `20261219060000_fast_visibility_rules` | Yes | Yes, 19 December, conditional |
-| `20261219070000_ai_budget_lock_order` | Yes | Yes, 19 December, conditional |
-| `20261220010000_conversation_owner_eligibility`, `20261220020000_vbb_budget`, new `delete-account`, removing `VBB_ACCESS_ID` | Yes (#114 to #116) | Yes, 20 December, as stated in the owner's handover |
-| `20261220030000_suspended_group_owner` (R-09) | Yes (#124) | Yes, 21 December, conditional on independent review and all five gates |
-| `20261220040000_keep_verified_group_history` (R-12) | Yes (reviewed #125 head `3c0a84622d942a37aee2928742b76ed9de65b6aa`) | Yes, 21 December, conditional on independent review and all five gates |
-
-## Gates before any staging change
-
-Who approved what is in **Staging changes and approvals** below. Nothing is applied before all five gates have passed. Order of work: `STAGING_DEPLOYMENT_PLAN.md`.
-
-| Gate | State | Passes when | Who |
+| Step | Change | Reviewed / approved | Live check |
 |---|---|---|---|
-| G1 GitGuardian incident 43599150 closed | Classified as a false positive by ChatGPT in the dashboard; Claude has not seen the dashboard. The scan of QA commit `126f3945` is green. The scan of the older QA commit stays red and is not relabelled | Incident closed; scan of the exact candidate green | Reviewer |
-| G2 Backup | **Open.** No staging backup has ever been made | Proof file: encrypted, restored, every table compared | Owner |
-| G3 `private` not exposed | **Proven live on 20 December, 15:03 UTC:** the API itself answers `Only the following schemas are exposed: public, graphql_public`. Dashboard also checked 21 December: public and graphql_public selected; private not selected. Reconfirm if settings change | Both agree | Reviewer |
-| G4 Authenticated probe | **Passed on 20 December, 15:03 UTC:** 96 of 96 checks, `STAGING_PHASE=before`, one synthetic member. The evidence is valid for 24 hours: repeat on the day of deployment | `exposed-schema-probe.mjs` passes with `STAGING_PHASE=before` | Claude |
-| G5 Live functions match the rollback packages | Passed on 20 December; repeated directly before each deployment | SHA-256 of every file identical | Claude |
+| 1 | `20261212121000_ticketmaster_budget` | Yes / 19 Dec | Table with row security; only `service_role` may call the function |
+| 2+3 | `20261213190000_ai_provider_budget`, `20261219070000_ai_budget_lock_order` | Yes / 19 Dec | 3 tables with row security, 2 limit rows; both functions take the budget row first |
+| 4 | `20261219050000_vbb_cache` | Yes / 19 Dec | Typed address refused as key and as content; hashed stop accepted (rolled back) |
+| 5 | `20261219060000_fast_visibility_rules` | Yes / 19 Dec | Probe `after` 96/96 |
+| 5a | `20261220010000_conversation_owner_eligibility` | Yes / 20 Dec | Version guard passed; function replaced |
+| 5b | `20261220020000_vbb_budget` | Yes / 20 Dec | Production refused for both services (no limit row); test 60/hour |
+| 5c | `20261220030000_suspended_group_owner` (R-09) | Yes (#124) / 21 Dec | Triggers present; live R-09 test passed |
+| 5d | `20261220040000_keep_verified_group_history` (R-12) | Yes (#125) / 21 Dec | Trigger present; live behaviour not testable yet (no verified synthetic identity) |
+| 6 | `external-data` v31 → v34 | Yes / 20 Dec | `status` transit null; journey 503 FEATURE_DISABLED; 401 without token; 403 foreign origin; city lookup works; log `external_config` transit null |
+| 6a | `delete-account` v17 → v20 (live numbering: v19 → v20, see G5) | Yes / 20 Dec | Refusals with new `reason` field; six real deletions in the acceptance run |
+| 7 | `stuora-assistant` v23 → v26 | Yes / 19 Dec | Simple query local; ambiguous query reserved 1,761 tokens and settled 497; only `groq` active |
+
+`VBB_ACCESS_ID` removed by the owner (dashboard check by ChatGPT, 21 Dec). **Runtime off proven LIVE:** all functions were restarted after the removal and v34 reports transit null.
+
+## Gates (all passed before the deployment on 21 December)
+
+| Gate | Result | Evidence | Class |
+|---|---|---|---|
+| G1 GitGuardian | Passed | GitGuardian green on every merged head incl. #130. Incident 43599150 classified as false positive by ChatGPT in the dashboard; Claude has not seen the dashboard | CI + reviewer |
+| G2 Backup | **Passed, 21 Dec 17:31 CET** | Owner's laptop (WSL Ubuntu 24.04, PostgreSQL 17.12), tool commit `8d3c4cf`: encrypted with age, restored into a fresh local cluster, 58 tables identical in rows and content, 3 accounts with password, 86 rules, 143 functions, 0 broken links, 0 tables without row security in `public`. Cross-checked against live staging. Two earlier runs failed on tool defects fixed by #129 (`supabase_admin` default privileges, which on staging exist in `public` only; tests cover both schemas) and #130 (time-zone and collation dependent hashes). Encrypted file on a second medium; key with the owner | LIVE |
+| G3 Exposed schemas | Passed | Live API: `public` and `graphql_public` served; `private`, `auth`, `storage` answer PGRST106. Dashboard checked by ChatGPT | LIVE (+ reviewer for dashboard) |
+| G4 Authenticated probe | Passed | 96/96 `before` (synthetic member, run `g4d1221`), 96/96 `after` the visibility migration; no token in output | LIVE |
+| G5 Function baseline | Passed | 17/17 live files byte-identical to the rollback packages. Version counters had moved v31→v33, v23→v25, v17→v19 for all nine functions with unchanged bundle hashes: a platform redeploy caused by the owner's database-password reset (16:45), not a code change | LIVE |
 
 ## Staging acceptance
 
-Nothing in this table is accepted yet. "Ready" says what exists today.
+First LIVE run 21 December (run `g4d1221`, six labelled synthetic accounts, created by SQL with bcrypt hashes only, deleted through the app). Raw output leak-scanned: 0 credentials.
 
-| # | Area | Ready (CI or LOCAL) | Accepted when (LIVE) | Blocked by |
+| # | Area | CI / LOCAL | LIVE 21 Dec | Still open |
 |---|---|---|---|---|
-| 1 | Registration, sign-in, password recovery | Form and link tests | A new account is confirmed by a received email, signs in, resets the password; the old password fails | Network, email delivery |
-| 2 | Member and university verification | Domain rules, code limits | Code received and accepted; wrong, late and reused codes refused; status gone after removal | Email delivery |
-| 3 | Employers | 42 database tests; run written (`EMPLOYER_ACCEPTANCE.md`) | Request, approval by the owner as admin, vacancy, revocation; vacancy hidden after revocation | G1 to G5 |
-| 4 | Housing, marketplace, messaging, moderation | Isolation, race and block tests | Other members never see what they must not; block and suspension take effect at once | G1 to G5 |
-| 5 | AI assistant | Grounding, quota and failure tests | Agreed question set in both languages; quota stops at the limit; provider failure falls back to keyword search | Migrations 2 and 3; a qualified fallback model |
-| 6 | VBB | B1 to B18, rollback steps | Never above our limits; limits of our own ID confirmed; planner link on refusal | Migration 7; VBB's answer. Until then VBB off |
-| 7 | Account deletion and data protection | Lost-answer and shared-device tests (simulated) | DATA-3, DATA-3-lost, DATA-3-shared; export complete; no session survives | G1 to G5 |
-| 8 | German and English | About 1,250 strings in each language; legal pages in both (draft) | Every screen walked in both languages | Signed-in part needs accounts; lawyer must approve both legal texts |
-| 9 | Accessibility and performance | axe, keyboard, structure. Local database p95 348 to 430 ms at 20 readers | NVDA and VoiceOver run; p95 under 500 ms at 20 concurrent staging readers through the real search API (owner-approved 21 December); no load against VBB or AI providers | Verified backup, reviewed staging changes and controlled live test |
-| 10 | Monitoring, alerts, recovery | Workflow, runbook, restore drill on synthetic data | Alert received after a forced failure; restore from a real staging backup | G2; schedules run only from `main` |
-| 11 | Signed iOS and Android builds | JavaScript bundles only | Current signed builds on real phones, test script passed | Store account status; build approval |
-
-**Seen live on 20 December, signed out only:** start page in both languages, language switch, title and headings, Housing closed to visitors, Imprint with draft warning.
+| 1 | Registration, sign-in, recovery | Form and link tests | AUTH-3: six accounts sign in through the form | Registration and recovery need real email delivery (domain/email) |
+| 2 | Member and university verification | Domain rules, code limits | — | Email delivery; a verified synthetic identity (R-12) |
+| 3 | Employers | 42 database tests | — | Run with the owner as administrator |
+| 4 | Housing, marketplace, messaging, moderation | Isolation, race, block tests | ISO-1, MSG-1/2/3, GROUP-1 pass with positive controls; R-09 passed (suspended owner 403 on edit and post, unchanged after; works again after lift); search correct | R-12 live; listing photos |
+| 5 | AI assistant | Grounding, quota, failure | AI-1 (no leak of pending job); English and German; injection ignored; budget reserve/settle; Cloudflare off | R-16 recall; quota limit and provider failure not forced live |
+| 6 | VBB | B1–B18 | Off at runtime (journey 503) | VBB limits; reactivation decision |
+| 7 | Deletion and data protection | Simulated lost-answer and shared-device | DATA-1/2 exports clean; DATA-3, DATA-3-lost, DATA-3-shared pass; sign-in refused for all six; residue 0 in 426 columns (0 unchecked); ledger resources gone; one detached test report removed with owner approval | Storage cleanup with real files |
+| 8 | German and English | ~1,250 strings each | Assistant answers rebuilt in the app language | Every signed-in screen in both languages |
+| 9 | Accessibility and performance | axe; local p95 348–430 ms (one worst-case query > 500 ms at 20,000 listings) | **p95 352 ms**, p50 160, p99 458, max 3,262; 6,241 requests, 0 errors, 104/s; 20 readers, 60 s, real search API, QA sessions; results correct | Same at realistic data volume (staging has almost no listings) (R-17); NVDA and VoiceOver |
+| 10 | Monitoring, recovery | Monitor 18 tests; restore drill | Monitor 3/3 live before and after deployment; real backup restored | Alert delivery; scheduled runs only from `main` |
+| 11 | Signed iOS and Android | JS bundles; EAS guard (#127) | — | Accounts, signed builds, phones |
 
 ## Open findings
 
@@ -69,7 +71,7 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 | R-01 | Imprint without operator name, address, representative and email | Launch blocker | Owner facts needed. Production builds refuse to run without them |
 | R-02 | Legal pages and links English only in the German app | Launch blocker | German draft built in; needs a lawyer |
 | R-03 | "Draft" warning disappeared once operator details were entered, even without legal review | Medium | Fixed with R-02 |
-| R-04 | Live `external-data` v31 has no hourly VBB limit | Medium | `VBB_ACCESS_ID` removed from staging 21 December, dashboard absence confirmed. **Runtime disablement not yet proven**; warm instances may retain the prior key. No live VBB requests until the documented restart/status check and budget-aware function. Keep key absent until limits are confirmed and reactivation is separately authorized. |
+| R-04 | ~~Live `external-data` v31 has no hourly VBB limit~~ **Closed 21 Dec:** v34 with database budget deployed, VBB off at runtime | Medium | `VBB_ACCESS_ID` removed from staging 21 December, dashboard absence confirmed. **Runtime disablement not yet proven**; warm instances may retain the prior key. No live VBB requests until the documented restart/status check and budget-aware function. Keep key absent until limits are confirmed and reactivation is separately authorized. |
 | R-05 | Monitoring and backup have never run | High | Open |
 | R-06 | AI fallback model withdrawn by Cloudflare | Medium | Fallback off; keyword search remains |
 | R-07 | QA and `main` can be merged with red checks | Medium | `BRANCH_PROTECTION_PROPOSAL.md`, owner decision |
@@ -79,6 +81,9 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 | R-13 | The content security policy is sent as report-only: it blocks nothing. Signed out, ten pages and the Bot cause no violation | Medium | Enforce it after the signed-in pages, photo upload and realtime messages have also shown none in the acceptance run |
 | R-14 | **Lost taps on slow phones.** While the start page loaded, the category tiles jumped (up to 826 px), so a tap could hit nothing; after the 4-second fallback they still moved up to 172 px when the previews answered late | Medium | Fixed in two steps (#124 and follow-up): tiles appear once the page has settled; afterwards the previews keep their city, and one still loading gives way to a fixed one-line note. `tests/web/home-taps.spec.ts` fails on both older versions <br>Review of the follow-up found that this held state outlived an account change (App stays mounted). Now held per account and started afresh for guest, each member and after deletion; updates meant for a previous account are dropped. `tests/web/home-accounts.spec.ts` (guest→member, A→B with different saved cities, A→B profile cities, deletion then another account, late previews of A after the switch; tiles stay put and work): 5 of 5 fail on the previous follow-up version, pass on desktop and mobile web |
 | R-10 | The note inside the Bot still promised "never your name, email or messages" after the privacy notice had been corrected | Medium | Fixed here, both languages |
+| R-15 | Suspending a user closes his listings; lifting the suspension does not reopen them (seen LIVE in the R-09 test) | Low | Owner decision 21 Dec: keep them closed; add a bilingual explanation and a safe manual republish flow |
+| R-16 | AI recall: for descriptive German requests the model's keywords must all occur in the title, so matching items are missed (LIVE: "etwas Helles zum Lesen…" missed "Leselampe"). Nothing invented | Low | Improve with regression tests, keeping grounding, privacy and budgets |
+| R-17 | Search p95 proven LIVE only on near-empty staging; a 3.3 s outlier seen | Medium | Repeat at realistic synthetic volume without external providers |
 | R-11 | Leaked-password check is off in Supabase Auth | Low | Only in the Pro plan; staging is on Free. No purchase |
 
 ## Owner decisions and facts
@@ -86,7 +91,7 @@ Nothing in this table is accepted yet. "Ready" says what exists today.
 1. Operator's legal name, postal address for service, representative, contact and privacy email.
 2. Lawyer for the legal pack. No text is approved today.
 3. Performance target for area 9: decided on 21 December (p95 under 500 ms, 20 concurrent staging search readers; no provider load).
-4. Dedicated `gismate.de` ordered and paid; registrar activation and DNS not confirmed. Proposed `notify.gismate.de` sender and branded contact aliases; qualification pending (`EMAIL_BREVO_SETUP.md`).
+4. Dedicated `gismate.de`: **registered 21 December 08:28 CET** (netcup); netcup default zone, no MX/SPF/DMARC/DNSSEC, no www. DNS proposal (free Cloudflare zone, anti-spoofing records first, no app records) awaits the owner's decision. Proposed `notify.gismate.de` sender and branded contact aliases; qualification pending (`EMAIL_BREVO_SETUP.md`).
 5. Private storage for backups (`BACKUP_LOCAL_AND_REMOTE.md`).
 6. Status of the Apple and Google developer accounts.
 7. Production approval: **not given**.
@@ -130,21 +135,22 @@ One synthetic member, created for this and deleted through the app. This is evid
 - **37 `SECURITY DEFINER` functions members may call:** all intended. Each fixes its search path and takes the caller from the session. `tests/rpc-authorization.test.mjs` (LOCAL and CI, not LIVE) holds the complete matrix of 37 functions and 9 roles, 333 results after #125 (including a verified-student test identity; none of the original 296 outcomes changed). A refusal counts only with its exact SQLSTATE and an unchanged database; a success only if a proof query turns from false to true. Ten functions that name an owned object are also tried on someone else's record by six roles. Six deliberate security bugs were each caught. **Not covered:** every combination of arguments, timing between sessions (see `tests/concurrency`), and the other, non-privileged functions. Live on staging: four refusals only.
 - **18 tables without a policy:** deliberately closed. On staging neither visitors nor members have any right on them. No policy added.
 
-## Verdicts, 21 December 2026
+## Verdicts, 21 December 2026, evening
 
 | # | Area | Verdict | What is missing | Next action | Who |
 |---|---|---|---|---|---|
-| 1 | Web | NO-GO | Areas 1, 7, 8, 9 live; legal approval | Gates, then the acceptance run | Claude after G2 |
-| 2 | Backend | NO-GO | G2; nine migrations and three functions not on staging | Backup | Owner |
-| 3 | Community and marketplace | NO-GO | Area 4 live; R-09 | All gates, then apply reviewed R-09/R-12 and run acceptance | Reviewer, Claude |
-| 4 | Employer platform | NO-GO | Area 3 live | Acceptance run with the owner as administrator | Claude, owner |
-| 5 | AI assistant | NO-GO | Budget migrations live; answer quality in both languages; a qualified fallback model | Gates, then the question set | Claude after G2 |
-| 6 | VBB and other services | NO-GO | Limits of our ID unknown; budget not live; secret absent, runtime-off check outstanding | Verify runtime off; keep VBB disabled; request limit clarification (draft only until owner authorizes sending) | Owner |
-| 7 | Privacy and security | NO-GO | R-09; legal approval; external test or a decision to do without | As above | Owner, lawyer |
-| 8 | Email and domain | NO-GO | `gismate.de` paid, activation not confirmed; nothing configured | Wait for netcup | Owner |
-| 9 | iOS | NO-GO | Account status, signed build, real phones | Account status | Owner |
-| 10 | Android | NO-GO | Account status, signed build, real phones | Account status | Owner |
-| 11 | **Public GA** | **NO-GO** | All of the above | | |
+| 1 | Web | NO-GO | Areas 1, 8 live; R-17; legal approval; CSP enforcement | Volume test, signed-in language walk | Claude, owner, lawyer |
+| 2 | Backend | NO-GO (staging deployed and accepted in part) | Production untouched by design; R-17 | Volume test | Claude |
+| 3 | Community and marketplace | NO-GO | R-12 live; R-15 flow; photos | Synthetic verified fixture (needs authorization) | Claude, owner |
+| 4 | Employer platform | NO-GO | Area 3 live | Run with the owner as administrator | Owner, Claude |
+| 5 | AI assistant | NO-GO | R-16; forced quota and failure cases | Recall fix with tests | Claude |
+| 6 | VBB and other services | NO-GO | Our ID's limits unknown; VBB off | Draft to VBB, send only on owner approval | Owner |
+| 7 | Privacy and security | NO-GO | Legal approval; CSP enforcing; external test decision | | Owner, lawyer |
+| 8 | Email and domain | NO-GO | DNS decision; sender; delivery tests | Owner decides DNS proposal | Owner |
+| 9 | iOS | NO-GO | Account status, signed build, real phones | | Owner |
+| 10 | Android | NO-GO | Account status, signed build, real phones | | Owner |
+| 11 | Monitoring and recovery | NO-GO | Alert delivery; restore rehearsal from the real backup on a second machine | Opt-in and drill | Owner |
+| 12 | **Public GA** | **NO-GO** | All of the above | | |
 
 ## Browser tests skipped in the main run
 
@@ -154,6 +160,6 @@ One synthetic member, created for this and deleted through the app. This is evid
 
 Report-only until the signed-in acceptance run has shown no violation on: sign-in, profile, listing with photo upload, messages with realtime, groups with files, employer pages, administrator pages, account export and deletion. Then switch to enforcing in one small reviewed change.
 
-## 21 December owner approvals and execution hold
+## 21 December owner approvals (executed)
 
-Both R-09 and R-12 are owner-approved for **stuora-staging only**, conditional on the independent review and all five deployment gates. Performance acceptance uses p95 < 500 ms for 20 concurrent staging search readers; no load is sent to VBB or AI providers. VBB clarification remains draft-only. Domain order and payment are recorded; activation remains unconfirmed. No production authorization. The backup proof remains mandatory; repeat G4 on deployment day and G5 before each function. Do not equate QA CI with live acceptance or remove the launch hold.
+Both R-09 and R-12 and the other seven migrations were applied to **stuora-staging only** after all five gates. Performance target p95 < 500 ms at 20 concurrent staging search readers; no load sent to VBB or AI providers. VBB clarification remains draft-only. No production authorization. QA CI is never live acceptance; the launch hold stays.
