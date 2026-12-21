@@ -184,3 +184,27 @@ Deno.test("R-16: grounded model keywords search by fragment; quoted text stays e
   assert.equal(quoted.searches[0].search, "Lese Lampe");
   assert.equal(quoted.searches[0].terms ?? null, null);
 });
+
+Deno.test("R-16: short item terms stay constrained in English and German", async () => {
+  assert.deepEqual(searchTerms("TV PC"), ["tv", "pc"]);
+  for (const [query, expected] of [["buy a TV in Berlin", "tv"], ["PC kaufen in Berlin", "pc"]]) {
+    const test = deps([]);
+    await runAssistant(test.d, query, "");
+    assert.equal(test.searches[0].domain, "marketplace");
+    assert.deepEqual(test.searches[0].terms, [expected]);
+    assert.ok(test.searches[0].search, "must not silently drop item search");
+  }
+  assert.deepEqual(rankByTerms([{ title: "Sofa" }, { title: "TV" }], ["tv"]).map(r => r.title), ["TV"]);
+});
+
+Deno.test("R-16: when no safe fragment survives, retain the grounded literal instead of browsing all items", async () => {
+  const test = deps([]);
+  await runAssistant(test.d, "buy x in Berlin", "");
+  assert.equal(test.searches[0].domain, "marketplace");
+  assert.equal(test.searches[0].terms ?? null, null);
+  assert.equal(test.searches[0].search, "x");
+  // A genuinely generic shopping request stays unrestricted within normal RLS and other filters.
+  const generic = deps([]);
+  await runAssistant(generic.d, "buy something in Berlin", "");
+  assert.equal(generic.searches[0].search, null);
+});
