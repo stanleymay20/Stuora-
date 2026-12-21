@@ -1,11 +1,13 @@
 # GISMATE operations: health checks every 6 hours and a weekly encrypted backup.
-# Free on GitHub Actions. A failed run emails the repository owner (alerting).
-# Each job is skipped, not failed, until its secrets exist, so nothing here
-# can touch a project that has not been configured on purpose.
+# No live schedule/alerts are qualified until the owner opts in, checks the
+# account's Actions allowance and receives an intentional failure notification.
+# Scheduled workflows run on the default branch. Skipped jobs are NOT evidence.
+# Variables (explicit owner approval): GISMATE_STAGING_MONITOR_ENABLED=true;
+# GISMATE_REMOTE_BACKUP_APPROVED=true only after private backup storage is approved.
 #
 # Secrets (Settings -> Secrets and variables -> Actions):
 #   GISMATE_STAGING_URL, GISMATE_STAGING_PUBLISHABLE_KEY      health check, staging
-#   GISMATE_PRODUCTION_URL, GISMATE_PRODUCTION_PUBLISHABLE_KEY health check, production (only after the production go)
+# Production checks are intentionally not configured; require separate approval.
 #   GISMATE_BACKUP_DB_URL      session-pooler connection string of the project to back up (read-only role recommended)
 #   GISMATE_BACKUP_AGE_RECIPIENT  public key from `age-keygen`; the private key never enters GitHub
 name: ops-monitor
@@ -17,7 +19,11 @@ on:
   workflow_dispatch:
     inputs:
       backup:
-        description: "Also run the backup now"
+        description: "Also run the approved private backup now"
+        type: boolean
+        default: false
+      simulate_health_failure:
+        description: "Test a failure notification without network requests or backup"
         type: boolean
         default: false
 
@@ -30,38 +36,31 @@ concurrency:
 
 jobs:
   health:
+    if: ${{ vars.GISMATE_STAGING_MONITOR_ENABLED == 'true' || (github.event_name == 'workflow_dispatch' && inputs.simulate_health_failure) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        env: [staging, production]
     steps:
-      - name: Check Auth and REST health
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.13.0'
+      - name: Check staging Auth, anonymous Data API and static web shell
         env:
-          TARGET: ${{ matrix.env }}
-          STAGING_URL: ${{ secrets.GISMATE_STAGING_URL }}
-          STAGING_KEY: ${{ secrets.GISMATE_STAGING_PUBLISHABLE_KEY }}
-          PRODUCTION_URL: ${{ secrets.GISMATE_PRODUCTION_URL }}
-          PRODUCTION_KEY: ${{ secrets.GISMATE_PRODUCTION_PUBLISHABLE_KEY }}
+          GISMATE_STAGING_URL: ${{ secrets.GISMATE_STAGING_URL }}
+          GISMATE_STAGING_PUBLISHABLE_KEY: ${{ secrets.GISMATE_STAGING_PUBLISHABLE_KEY }}
+          SIMULATE_HEALTH_FAILURE: ${{ inputs.simulate_health_failure }}
         run: |
           set -euo pipefail
-          if [ "$TARGET" = staging ]; then URL="${STAGING_URL:-}"; KEY="${STAGING_KEY:-}"; else URL="${PRODUCTION_URL:-}"; KEY="${PRODUCTION_KEY:-}"; fi
-          if [ -z "${URL:-}" ] || [ -z "${KEY:-}" ]; then
-            echo "::notice::${{ matrix.env }} is not configured for monitoring; skipped."
-            exit 0
+          if [ "$SIMULATE_HEALTH_FAILURE" = true ]; then
+            node scripts/ops/staging-health.mjs --simulate-failure
+          else
+            node scripts/ops/staging-health.mjs
           fi
-          case "$URL" in https://*.supabase.co) ;; *) echo "::error::Unexpected backend URL"; exit 1;; esac
-          fail=0
-          for path in /auth/v1/health /rest/v1/; do
-            code=$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 -H "apikey: $KEY" "$URL$path" || echo 000)
-            echo "$path -> $code"
-            case "$code" in 200|401) ;; *) fail=1;; esac   # 401 on /rest/v1/ still proves the API is up
-          done
-          if [ "$fail" = 1 ]; then echo "::error::${{ matrix.env }} backend health check failed"; exit 1; fi
 
   backup:
-    if: github.event.schedule == '41 3 * * 0' || inputs.backup
+    if: ${{ vars.GISMATE_REMOTE_BACKUP_APPROVED == 'true' && (github.event.schedule == '41 3 * * 0' || (github.event_name == 'workflow_dispatch' && inputs.backup && !inputs.simulate_health_failure)) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
