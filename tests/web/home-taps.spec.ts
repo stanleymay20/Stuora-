@@ -42,3 +42,19 @@ test('the tiles also appear when the previews never answer', async ({ page }) =>
   await page.goto('/');
   await expect(page.getByRole('button', { name: 'Browse Marketplace', exact: true })).toBeVisible({ timeout: 8_000 });
 });
+
+for (const [label, listings] of [['previews answer after the 4-second fallback', 7000], ['previews never answer and time out after 15 seconds', -1]] as const) {
+  test(`tiles stay in place and usable when ${label}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await slowStart(page, 2, { profile: 6000, listings: listings < 0 ? 600_000 : listings });
+    const tile = page.getByRole('button', { name: 'Browse Marketplace', exact: true });
+    await expect(tile).toBeVisible({ timeout: 8_000 });
+    const shownAt = await page.evaluate(() => (window as unknown as { tops: number[] }).tops.length);
+    await page.waitForTimeout(listings < 0 ? 17_000 : 6_000);
+    const tops = await page.evaluate(n => (window as unknown as { tops: number[] }).tops.slice(n - 1), shownAt);
+    expect(Math.max(...tops) - Math.min(...tops), `positions after the tiles appeared: ${tops}`).toBeLessThanOrEqual(8);
+    await expect(page.getByText('These listings are taking longer to load. Open them with "See all".')).toHaveCount(2);
+    await tile.click();
+    await expect(page).toHaveURL(/stuora=marketplace/);
+  });
+}

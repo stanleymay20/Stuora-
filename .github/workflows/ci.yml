@@ -322,6 +322,8 @@ jobs:
         run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/visibility-sessions.sh
       - name: New conversations against suspension, deletion and closing (E1-E6)
         run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/conversation-eligibility-sessions.sh
+      - name: Opening a verified-only group while content arrives (R-12)
+        run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/group-history-sessions.sh
 
   edge-origin-package:
     # Origin-only Edge Function package built from the LIVE staging sources
