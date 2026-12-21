@@ -1,6 +1,6 @@
 # Dedicated GISMATE domain and transactional email (2026-12-20)
 
-**Status:** domain registration ordered; payment sent, registrar activation not yet confirmed. No new DNS records, mailboxes, Brevo account changes, SMTP keys or deployments have been verified. This replaces the earlier personal-subdomain proposal. No production authorization.
+**Status (updated 21 December 2026):** netcup confirmed successful registration of `gismate.de` at 08:28 CET. Registrar-panel settings, authoritative DNS/delegation and sender qualification still require verification and separate owner decisions. No new DNS records, mailboxes, Brevo account changes, SMTP keys or deployments have been verified. This replaces the earlier personal-subdomain proposal. No production authorization.
 
 ## Proposed names (not live)
 
@@ -16,7 +16,7 @@ Do not publish the operator's contact details until the actual addresses work an
 
 ## Gate D1 — control and DNS delegation
 
-1. Confirm domain activation in the registrar panel and DENIC status. Save current zone records and delegation; store registrar recovery details privately and enable account MFA.
+1. Confirm current domain control in the registrar panel and DENIC status (registration confirmed by netcup email, not DNS qualification). Save current zone records and delegation; store registrar recovery details privately and enable account MFA.
 2. With owner approval, add **only** `gismate.de` as a Cloudflare zone on the intended account. Use the actual assigned nameservers; do not guess them. Review all imported MX/TXT/CAA and other records. Do not add a website origin or attach a Pages custom domain yet.
 3. At netcup, verify the domain uses the new CloudDNS panel or existing-domain panel; follow the matching instructions. Confirm nameservers serve the zone and complete DENIC's predelegation check before changing delegation. Keep old zone available during propagation.
 4. DNSSEC: check for an existing parent DS and safely retire old signing/delegation in correct order before changing nameservers. After Cloudflare is authoritative, enable signing there; use only the registrar-supported matching public-key/algorithm/flags or DS workflow, verify DNSSEC validation. Netcup CloudDNS documents a DNSKEY workflow and says direct DS entry is unsupported; verify actual compatibility with Cloudflare before proceeding. Never publish an unmatched key. If unable to validate, stop and resolve with registrar.
