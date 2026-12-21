@@ -9,7 +9,9 @@ import {
 } from "../_shared/intent.ts";
 import { INTENT_DOMAINS, type LlmProvider, type ProviderMeter } from "./providers.ts";
 
-export type ResolvedIntent = { domain: BotDomain; city: string | null; destination: string | null; maxPriceCents: number | null; search: string | null };
+// search: the text shown back and, when quoted by the student, matched as one exact phrase.
+// terms: for unquoted item words, title fragments of which ANY may match (ranked by how many do).
+export type ResolvedIntent = { domain: BotDomain; city: string | null; destination: string | null; maxPriceCents: number | null; search: string | null; terms?: string[] | null };
 export type AssistantResult = { id: string; title: string; description: string; domain: BotDomain };
 export type AssistantReply = {
   source: "groq" | "cloudflare" | "rules";
@@ -96,6 +98,31 @@ const CATEGORY: Record<BotDomain, string> = {
   housing: "housing", marketplace: "marketplace", jobs: "jobs", events: "events", trips: "trips", groups: "groups",
 };
 
+// Words that carry no item meaning in a German or English request ("etwas Helles zum Lesen").
+const TERM_FILLER = new Set([...FILLER, ..."etwas zum zur auf aus und oder du einer möchte moechte gern gerne fur fuer something and or want".split(" ")]);
+
+/** Item words become title fragments: lower-case, no filler, a light stem (a prefix, so it only widens matches:
+ *  "Lesen" -> "lese" matches "Leselampe"). Letters and digits only, so they are safe inside a filter. */
+export function searchTerms(text: string | null): string[] {
+  if (!text) return [];
+  const out: string[] = [];
+  for (const raw of text.split(/\s+/)) {
+    const w = raw.toLocaleLowerCase("de-DE").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    if (w.length < 3 || TERM_FILLER.has(w) || !/^[\p{L}\p{N}]+$/u.test(w)) continue;
+    const stem = w.length >= 6 ? w.slice(0, -2) : w.length === 5 ? w.slice(0, 4) : w;
+    if (!out.includes(stem)) out.push(stem);
+    if (out.length === 5) break;
+  }
+  return out;
+}
+
+/** Most matching fragments first; ties keep the database order (newest first). */
+export function rankByTerms<T extends { title: string }>(rows: T[], terms: string[]): T[] {
+  const score = (title: string) => { const t = title.toLocaleLowerCase("de-DE"); return terms.filter(x => t.includes(x)).length; };
+  return rows.map((row, i) => ({ row, i, n: score(row.title) })).filter(r => r.n > 0)
+    .sort((a, b) => b.n - a.n || a.i - b.i).map(r => r.row);
+}
+
 export function deterministicAnswer(intent: ResolvedIntent, count: number): string {
   const area = intent.destination
     ? (intent.city ? " from " + intent.city : "") + " to " + intent.destination
@@ -150,6 +177,12 @@ export async function runAssistant(deps: AssistantDeps, rawQuery: unknown, rawSe
     search: rules.search ?? (domain === "marketplace"
       ? grounded?.keywords ?? (local.sufficient && local.itemWords.length ? local.itemWords.join(" ") : null) : null),
   };
+  // Quoted text stays an exact phrase; unquoted item words match by fragment (R-16).
+  if (!rules.search && intent.search) {
+    const terms = searchTerms(intent.search);
+    intent.terms = terms.length ? terms : null;
+    if (!terms.length) intent.search = null;
+  }
   const results = (await deps.search(intent)).slice(0, 6);
   return { source, sourceLabel, intent, results, answer: deterministicAnswer(intent, results.length) };
 }
