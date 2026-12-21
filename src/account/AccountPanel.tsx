@@ -303,7 +303,7 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       </>}
       {profile ? <UniversityVerification state={verification.state} loading={verification.loading} failed={verification.failed} onChanged={() => void verification.reload()} /> : null}
       <ModerationNotices userId={session.user.id} />
-      <SuspensionClosedListings userId={session.user.id} />
+      <SuspensionClosedListings key={session.user.id} userId={session.user.id} />
       {isModerator ? <ModerationQueue /> : null}
       {isModerator ? <ActivityReviewQueue /> : null}
       {isAdmin ? <AdminPanel /> : null}
