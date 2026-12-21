@@ -23,6 +23,6 @@ test('Server write gate: staging only, exact activation, approved origin; client
  assert.match(readFileSync('supabase/functions/listing-photo-intake/core.ts','utf8'),/MAX_INPUT_BYTES = 2 \* 1024 \* 1024/);
  assert.match(readFileSync('src/listings/listingPhotoUpload.ts','utf8'),/PREPARED_MAX_BYTES = 2 \* 1024 \* 1024/);
  const eas=JSON.parse(readFileSync('eas.json','utf8'));
- assert.equal(eas.build['store-production'].env.EXPO_PUBLIC_STUORA_LISTING_PHOTOS,undefined,'no production photo uploads without a reviewed release change');
+ assert.equal(eas.build['store-production'].env.EXPO_PUBLIC_STUORA_LISTING_PHOTOS,'disabled','production photo uploads must be explicitly disabled without a reviewed release change');
  assert.match(readFileSync('.github/workflows/ci.yml','utf8'),/media-client-lockdown\.test\.mjs/);
 });
