@@ -18,6 +18,7 @@
     "test:web": "playwright test",
     "store:screenshots": "playwright test -c playwright.store.config.ts",
     "check:environment": "node scripts/check-environment.mjs",
+    "eas-build-post-install": "node --experimental-strip-types scripts/check-eas-build.mjs",
     "prestart": "npm run check:environment",
     "preweb": "npm run check:environment",
     "preios": "npm run check:environment",
