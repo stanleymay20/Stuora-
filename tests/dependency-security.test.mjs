@@ -55,3 +55,23 @@ test('rejects process failures, invalid JSON and exit status mismatch', () => {
     {status: null, stdout: JSON.stringify(report()), signal: 'SIGTERM'},
   ]) assert.throws(() => auditProduction(() => result));
 });
+
+// GHSA-rwwr-mcmf-whxp (plist < 5.0.1, binary parser recursion). plist 5 is ESM-only and cannot
+// be required by simple-plist (xcode -> @expo/config-plugins), so simple-plist uses Expo's own
+// maintained fork instead (package.json override). That fork has no binary parser; binary plists
+// still go through bplist-parser. This keeps the override honest: XML and binary plists still work.
+test('simple-plist works through the @expo/plist override (no vulnerable plist in the tree)', async () => {
+  const { createRequire } = await import('node:module');
+  const from = (file, id) => createRequire(file).resolve(id);
+  const plugins = from(import.meta.url, '@expo/config-plugins');
+  const xcode = from(plugins, 'xcode'), simple = from(xcode, 'simple-plist');
+  const req = createRequire(simple);
+  const sp = req(simple);
+  assert.equal(req('plist/package.json').name, '@expo/plist');
+  const obj = { CFBundleName: 'GISMATE', Version: 3, Flag: true, List: ['a', 'Ä'], Nested: { k: 'v' } };
+  // @expo/plist returns null-prototype objects; the only consumer (xcode, pbxProject.js) reads one key.
+  const plain = v => JSON.parse(JSON.stringify(v));
+  assert.deepEqual(plain(sp.parse(sp.stringify(obj))), obj);
+  const binary = req('bplist-creator')(obj);
+  assert.deepEqual(plain(sp.parse(binary)), obj);
+});
