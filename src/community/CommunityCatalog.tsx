@@ -232,7 +232,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
         onPress={() => setSelected(item.id)} style={styles.card}>
         <Text style={styles.title}>{item.title}</Text>
         <StudentOnlyBadge audience={item.audience} />
-        {category === 'Jobs' ? <VerifiedEmployerLabel verified={verifiedJobs.has(item.id)} /> : null}
+        {category === 'Jobs' ? <VerifiedEmployerLabel verified={verifiedJobs.verified.has(item.id)} community={verifiedJobs.community.has(item.id)} /> : null}
         <ReviewNotice review={item.review} />
         <Text style={styles.detailMeta}>{item.city}</Text>
         {fields(item)}

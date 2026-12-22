@@ -915,6 +915,7 @@ export type Database = {
         Returns: string
       }
       is_employer_job: { Args: { p_listing: string }; Returns: boolean }
+      job_sources: { Args: { p_listings: string[] }; Returns: { listing_id: string; source: string }[] }
       am_i_platform_admin: { Args: Record<string, never>; Returns: boolean }
       save_student_listing_for_audience: {
         Args: {
