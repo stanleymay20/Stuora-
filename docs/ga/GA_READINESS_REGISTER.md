@@ -1,6 +1,6 @@
 # GISMATE GA readiness register
 
-**The only register.** It replaces `GA_REGISTER_20261219.md` and all earlier ones. Last change: 22 December 2026, morning (review corrections from #146; combined candidate #147; verdicts reconciled per area and platform).
+**The only register.** It replaces `GA_REGISTER_20261219.md` and all earlier ones. Last change: 22 December 2026, 10:00 CET (#147 merged into QA; status of #145, #148–#151 after the 08:27 reviews; metadata corrections from the #146 re-review).
 
 **Decision: NO-GO for public launch, on every platform.** Staging acceptance has advanced (see 22 December). Email, legal, privacy approval, alert delivery to the owner's phone, real-device and screen-reader accessibility, signed mobile builds and recovery on a second machine remain open. No readiness percentage is inferred.
 
@@ -10,8 +10,8 @@
 
 | | |
 |---|---|
-| QA branch | **22 Dec:** `qa/employer-e04` = `b535e61f73d2b41b48997ca941d7ce756f8ae80b` (merge of #142 at its reviewed head `8c4b4311`, 12/12; tree `818ac2e4` identical to the PR tree). Before that `845ba939` (#137 combined candidate, merged by the reviewer). 21 Dec state: `8d3c4cf4c64d8a9389aaceba257ffe8d2f62d43a`, tree `a56130842dac8c5e0a81a6ee2be7e2c52e2e19b7` (identical to the independently reviewed #130 head `8aa04a3a`). Merged on 21 December, each at its exact reviewed commit with 12/12 checks: #125 (`3c0a846`), #126 (`4173af8`), #127 (`7af6010`), #128 (`557d2e8`), #129 (`7240250`), #130 (`8aa04a3`) |
-| Rollback | `845ba939` (before #142), `8d3c4cf4` (before #137), `cee2ecdd` (before #130), `5daa17f7` (before #129), `f79af700` (before #126–#128), `c4913215` (before #125), `126f3945`, `5b4e4c12`, `9b2259bd` |
+| QA branch | **22 Dec, 09:40:** `qa/employer-e04` = `54806ce34e19a8c986899d4e46519e60efe81dbc` = #147 merged at its reviewed head `92a3a5fc` (12/12 on that exact SHA incl. GitGuardian and Cloudflare; tree `d63c36ff` identical to the PR tree). Before that `b535e61f73d2b41b48997ca941d7ce756f8ae80b` (merge of #142 at its reviewed head `8c4b4311`, 12/12; tree `818ac2e4` identical to the PR tree). Before that `845ba939` (#137 combined candidate, merged by the reviewer). 21 Dec state: `8d3c4cf4c64d8a9389aaceba257ffe8d2f62d43a`, tree `a56130842dac8c5e0a81a6ee2be7e2c52e2e19b7` (identical to the independently reviewed #130 head `8aa04a3a`). Merged on 21 December, each at its exact reviewed commit with 12/12 checks: #125 (`3c0a846`), #126 (`4173af8`), #127 (`7af6010`), #128 (`557d2e8`), #129 (`7240250`), #130 (`8aa04a3`) |
+| Rollback | `b535e61f` (before #147), `845ba939` (before #142), `8d3c4cf4` (before #137), `cee2ecdd` (before #130), `5daa17f7` (before #129), `f79af700` (before #126–#128), `c4913215` (before #125), `126f3945`, `5b4e4c12`, `9b2259bd` |
 | Staging web app | `https://qa-employer-e04.gismate-staging.pages.dev`, serves the QA branch |
 | Staging backend | **22 December:** 73 migrations (+ `20261221090000_republish_after_suspension`); `stuora-assistant` v27 from `845ba939` (read back identical; v26 kept as rollback package); `external-data` v34, `delete-account` v20 unchanged |
 | `main`, production | Untouched |
@@ -87,7 +87,7 @@ First LIVE run 21 December (run `g4d1221`, six labelled synthetic accounts, crea
 | R-10 | The note inside the Bot still promised "never your name, email or messages" after the privacy notice had been corrected | Medium | Fixed here, both languages |
 | R-15 | Suspending a user closes his listings; lifting the suspension does not reopen them (seen LIVE in the R-09 test) | Low | Owner decision 21 Dec: keep them closed; add a bilingual explanation and a safe manual republish flow. **Deployed to staging 22 Dec; LIVE 24/24** |
 | R-16 | AI recall: for descriptive German requests the model's keywords must all occur in the title, so matching items are missed (LIVE: "etwas Helles zum Lesen…" missed "Leselampe"). Nothing invented | Low | LIVE 22 Dec on v27: 1/4. Fix in PR #140 (CI green, awaiting review); live retest after an approved deployment |
-| R-17 | Search p95 proven LIVE only on near-empty staging; a 3.3 s outlier seen | Medium | Keep open for realistic-volume end-to-end API qualification without external providers. Local-only load evidence in open PR #135 does not replace LIVE acceptance. |
+| R-17 | Search p95 proven LIVE only on near-empty staging; a 3.3 s outlier seen | Medium | Keep open for realistic-volume end-to-end API qualification without external providers. Local-only load evidence from #135 (merged into QA via #137 on 21 Dec) does not replace LIVE acceptance. |
 | R-18 | Catalogue reads scale with active listing count and repeat owner eligibility checks for embedded details | Medium | #135 is **merged into QA via #137** (21 Dec). Its evidence is LOCAL only (PostgreSQL 16, 20 clients; browse p95 124 ms at 4,000 listings, 408 ms at 20,000; mixed 131/488 ms). Still open: hosted-API qualification at realistic volume (with R-17) |
 | R-11 | Leaked-password check is off in Supabase Auth | Low | Only in the Pro plan; staging is on Free. No purchase |
 
@@ -164,7 +164,7 @@ No readiness percentage is given. "Pass criterion" is what turns a row to GO; LI
 
 | Platform | Decision | Depends on |
 |---|---|---|
-| Web (controlled beta) | NO-GO | Rows 1, 2, 4, 7 (legal), 8, 10, legal, CSP |
+| Web (controlled beta) | NO-GO | Rows 1, 2, 4, 7 (legal), 8, 10, legal, CSP; the applicable manual accessibility (keyboard, screen reader), security and performance checks; the owner's explicit beta release approval. A feature that is switched off is not a pass for that feature |
 | Web (public) | NO-GO | Web beta plus rows 3, 5, 9 and the owner's launch authorization |
 | Backend (production) | NO-GO | Production untouched by design; migrations and functions only after release authorization, a verified production backup and the gates |
 | Employer platform | NO-GO | Row 3 |
@@ -185,10 +185,21 @@ No readiness percentage is given. "Pass criterion" is what turns a row to GO; LI
 | Cleanup | LIVE | Six `g5d1221` accounts deleted through the app (sign-in refused); fixture removed; residue 0 in 428 columns (0 unchecked, 0 references); manifest shredded |
 | Final probe (owner-approved, one account) | LIVE | One synthetic account, probe **96/96**, deleted (200), sign-in refused (`invalid_credentials`), residue 0 in 428 columns; credentials shredded |
 | Detached test reports (owner-approved) | LIVE | Only `a5a8f960…` and `211a75eb…`: reports 2 → 0; other reports 0 → 0; notices 0 → 0 |
-| Monitoring (R-05) | LIVE (partly) | Scheduled task every 6 h pinned to `845ba939`, publishable key only; manual run and failure drill both ran. **Not qualified:** phone delivery not confirmed by the owner; connectors still attached |
+| Monitoring (R-05) | LIVE (partly) | Scheduled task every 6 h pinned to `845ba939`, publishable key only; manual run and failure drill both ran. **Not qualified:** phone delivery and key custody can only be confirmed by the owner (owner evidence, not yet given); connectors still attached; a second recovery rehearsal on another machine is still open |
 | UI/UX audit | LIVE (staging web build of `845ba939`, 22 Dec 01:50–02:30 CET, synthetic accounts) | 32 screens at 320, 390 and 1280 px, EN and DE, signed out, member, verified fixture, moderator; axe WCAG 2.2 A/AA 0 violations (automated only, not a sign-off), 0 console errors; U-01/U-02 positions measured live; findings U-01…U-15. The #141 before/after geometry is LOCAL (staging-equivalent flags). Not covered: real devices, screen readers, keyboard-only, admin and employer screens |
 
-**Pull requests (22 Dec, 07:30):** register **#146** (this document; #131 was merged on 21 Dec). Combined QA candidate **#147** (`7ca1bf85`, tree `17ebf6a9`) = QA `b535e61` + the reviewed heads of #140 `194ca9f6`, #141 `7ff56ab7`, #143 `d387d633`, #144 `12420b76`, merged without conflicts or edits; 12 checks on that exact commit pending at the time of writing. Review verdicts are **QA integration only, not acceptance**: #140 not accepted live (recall incomplete by design: 40 newest fragment matches, item codes such as PS5 lose digits); #141 needs LIVE/DEVICE geometry at 320/390 px on the integrated preview and real Tab/tap tests; #143 trailing-whitespace edge case open; #144 German labels Hochschule / Campusleben / Karriere & Marktplatz await owner confirmation. **#145 held** (request changes): a false `is_employer_job` was shown as "Community post" (verification is not provenance) and checks grew with each loaded page; corrected at `5acf5e79` (verified label only, ≤ 24 checks per refresh, ≤ 6 concurrent, 8 s timeout, single-flight, re-query on loss), awaiting re-review. #139 interim monitoring doc open. Merged 22 Dec: #142.
+**Pull requests (22 Dec, 10:00):** QA = `54806ce3` with **#147 merged** (#140 R-16 recall, #141 narrow layout, #143 notice punctuation, #144 navigation, plus a reviewed test-only wait). Verdicts were **QA integration only, not acceptance**: #140 not accepted live (recall incomplete by design: 40 newest fragment matches; item codes such as PS5 lose digits); #141 needs LIVE/DEVICE geometry at 320/390 px on the integrated preview and real Tab/tap tests; #144 German labels Hochschule / Campusleben / Karriere & Marktplatz await owner confirmation.
+
+| PR | Head | Review 08:27 | State |
+|---|---|---|---|
+| #146 register (this document) | `3645b8d5` + these metadata edits | PASS docs; factual edits need no new full review | Integrating with combined CI |
+| #149 notice whitespace (U-03) | `368667e8` | PASS for QA | Retargeted to QA; integrating with combined CI |
+| #150 launcher (U-04) | `55132fe1` | PASS for QA; not proof of no overlap on phones, not WCAG conformance | Retargeted to QA; integrating with combined CI. Real tap, Tab/Shift-Tab, visible focus and devices still open |
+| #145 employer label (U-15) | `5acf5e79` | **HOLD**: lifecycle (batches while inactive, stale badges on resume) and real account-switch tests | Being corrected |
+| #148 R-16 live recall plan | `3d512c0f` | **HOLD**: exact host pin, fixture validation, quota (5/min, 40/day per student), unknown ids as integrity failures, acceptance criteria | Being corrected; **not run**; needs deployment and synthetic-test authorization |
+| #151 job provenance migration | `26e87d79` | **HOLD**: provenance lost on rollback/reapply; rollout race before the trigger | Being corrected; **not applied** |
+
+#139 interim monitoring doc open. Merged 22 Dec: #142, #147.
 
 **Still open from the UI/UX audit:** U-04 assistant launcher covering controls; U-06 "Needs your attention" and a separate staff dashboard; U-07…U-14; unified create flow; Home/Explore differentiation; manual keyboard, NVDA/VoiceOver and real-device checks.
 
