@@ -45,7 +45,13 @@ export default function FloatingStuoraBot({
   // scroll that control's scroll container until it sits clear above the launcher.
   useEffect(() => {
     if (Platform.OS !== 'web' || !visible || typeof document === 'undefined') return;
+    // Only keyboard focus: a tap or click focuses its own target, and scrolling then would move the
+    // control away between press and release.
+    let keyboard = false;
+    const onKey = () => { keyboard = true; };
+    const onPointer = () => { keyboard = false; };
     const onFocus = (event: FocusEvent) => {
+      if (!keyboard) return;
       const target = event.target as HTMLElement | null;
       const bot = document.querySelector('[data-testid="floating-stuora-bot"]');
       if (!target || !bot || bot.contains(target) || typeof target.getBoundingClientRect !== 'function') return;
@@ -55,8 +61,14 @@ export default function FloatingStuoraBot({
       while (box && !(box.scrollHeight > box.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
       (box ?? document.scrollingElement as HTMLElement | null)?.scrollBy({ top: r.bottom - b.top + 12 });
     };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPointer, true);
     document.addEventListener('focusin', onFocus);
-    return () => document.removeEventListener('focusin', onFocus);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('focusin', onFocus);
+    };
   }, [visible]);
 
   if (!visible) return null;

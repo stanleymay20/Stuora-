@@ -95,6 +95,7 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
     await page.goto('/?stuora=marketplace');
     await expect(page.getByTestId('floating-stuora-bot')).toBeVisible();
     await expect(page.getByRole('button', { name: 'View Desk lamp 0' })).toBeVisible();
+    await page.keyboard.press('Shift'); // keyboard in use, as when tabbing
     const result = await page.evaluate(async () => {
       const bot = document.querySelector('[data-testid="floating-stuora-bot"]')!;
       const b = bot.getBoundingClientRect();
@@ -118,3 +119,25 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }
     expect(result.inView).toBe(true);
   });
 }
+
+// A tap must never move the page: a pointer press on a control under the launcher's edge is not scrolled.
+test('tapping a control near the launcher does not scroll the page', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await asStudent(page); await backend(page);
+  await page.route('**/rest/v1/listings?*', route => route.request().url().includes('kind=eq.marketplace') ? route.fulfill({ json: Array.from({ length: 12 }, (_, n) => listing(n)) }) : route.fallback());
+  await page.goto('/?stuora=marketplace');
+  await expect(page.getByRole('button', { name: 'View Desk lamp 0' })).toBeVisible();
+  const scrolled = await page.evaluate(async () => {
+    const scroller = [...document.querySelectorAll('div')].find(d => d.scrollHeight > d.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(d).overflowY))!;
+    const bot = document.querySelector('[data-testid="floating-stuora-bot"]')!.getBoundingClientRect();
+    const target = [...document.querySelectorAll<HTMLElement>('[role=button]')].find(e => e.getAttribute('aria-label')?.startsWith('View Desk lamp 4'))!;
+    const r = target.getBoundingClientRect();
+    scroller.scrollTop += (r.top + r.bottom) / 2 - (bot.top + bot.bottom) / 2;
+    const before = scroller.scrollTop;
+    target.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    target.focus({ preventScroll: true }); // isolate the app's handler from the browser's own focus scrolling
+    await new Promise(resolve => setTimeout(resolve, 300));
+    return scroller.scrollTop - before;
+  });
+  expect(scrolled).toBe(0);
+});
