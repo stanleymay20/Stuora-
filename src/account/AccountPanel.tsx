@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { StuoraMark } from '../ui/Brand';
 import { supabase } from '../backend/supabase';
@@ -48,6 +48,11 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [isModerator, setIsModerator] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  // U-06: what needs the member now, and the separate staff view (never shown to ordinary members).
+  const [attention, setAttention] = useState({ notices: 0, republish: 0 });
+  const [staffView, setStaffView] = useState(false);
+  const onNoticeCount = useCallback((n: number) => setAttention(a => a.notices === n ? a : { ...a, notices: n }), []);
+  const onRepublishCount = useCallback((n: number) => setAttention(a => a.republish === n ? a : { ...a, republish: n }), []);
   const consentedDiscovery = !!(profile?.is_discoverable && profile.discoverable_consented_at);
   const legacyDiscovery = !!(profile?.is_discoverable && !profile.discoverable_consented_at);
   const [busy, setBusy] = useState(false);
@@ -72,11 +77,16 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     if (session) { setForgot(false); preserveRecoveryNotice.current = false; }
     setIsModerator(false);
     setIsAdmin(false);
+    setStaffView(false);
+    setAttention({ notices: 0, republish: 0 });
+    let current = true;
     if (session) {
-      void supabase.rpc('am_i_moderator').then(({ data }) => setIsModerator(data === true), () => setIsModerator(false));
-      // Display hint only; every administration call is checked on the server.
-      void supabase.rpc('am_i_platform_admin').then(({ data }) => setIsAdmin(data === true), () => setIsAdmin(false));
+      // Display hints only; every moderation and administration call is checked on the server.
+      // A late answer for a previous account is ignored.
+      void supabase.rpc('am_i_moderator').then(({ data }) => { if (current) setIsModerator(data === true); }, () => { if (current) setIsModerator(false); });
+      void supabase.rpc('am_i_platform_admin').then(({ data }) => { if (current) setIsAdmin(data === true); }, () => { if (current) setIsAdmin(false); });
     }
+    return () => { current = false; };
   }, [session?.user.id]);
 
   async function authenticate() {
@@ -280,15 +290,33 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       <Text style={styles.description}>{session.user.email}</Text>
       {/* The access line already sits in the profile header once a profile exists. */}
       {!profile ? <Text style={styles.trust}>{t(studentAccessLabel(session, null, verification.verifiedStudent))}</Text> : null}
-      {legacyDiscovery ? (
-        <View style={styles.banner} testID="legacy-discovery-banner">
-          <Text style={styles.bannerText}>{t('account.legacyDiscovery')}</Text>
-          <View style={styles.bannerActions}>
-            <Pressable accessibilityRole="button" disabled={busy || !canEnableDiscovery} onPress={() => void resolveLegacyDiscovery(true)} style={styles.bannerPrimary}><Text style={styles.bannerPrimaryText}>{t('account.showProfile')}</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resolveLegacyDiscovery(false)} style={styles.bannerSecondary}><Text style={styles.bannerSecondaryText}>{t('account.keepPrivate')}</Text></Pressable>
+      {staffView && (isModerator || isAdmin) ? <View style={styles.staffArea} testID="staff-area">
+        <Pressable accessibilityRole="button" onPress={() => setStaffView(false)} style={styles.staffBack}><Text style={styles.staffBackText}>{t('staff.back')}</Text></Pressable>
+        <Text accessibilityRole="header" aria-level={2} style={styles.sectionLabel}>{t('staff.title')}</Text>
+        <Text style={styles.description}>{t('staff.hint')}</Text>
+        {isModerator ? <ModerationQueue /> : null}
+        {isModerator ? <ActivityReviewQueue /> : null}
+        {isAdmin ? <AdminPanel /> : null}
+      </View> : <>
+      {/* U-06: one place for what needs the member now. Hidden when there is nothing to do. */}
+      <View testID="needs-attention" style={(legacyDiscovery || attention.notices || attention.republish) ? styles.attention : undefined}>
+        {(legacyDiscovery || attention.notices || attention.republish) ? <Text accessibilityRole="header" aria-level={2} style={styles.attentionTitle}>{t('attention.title')}</Text> : null}
+        {legacyDiscovery ? (
+          <View style={styles.banner} testID="legacy-discovery-banner">
+            <Text style={styles.bannerText}>{t('account.legacyDiscovery')}</Text>
+            <View style={styles.bannerActions}>
+                <Pressable accessibilityRole="button" disabled={busy || !canEnableDiscovery} onPress={() => void resolveLegacyDiscovery(true)} style={styles.bannerPrimary}><Text style={styles.bannerPrimaryText}>{t('account.showProfile')}</Text></Pressable>
+                <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resolveLegacyDiscovery(false)} style={styles.bannerSecondary}><Text style={styles.bannerSecondaryText}>{t('account.keepPrivate')}</Text></Pressable>
+            </View>
           </View>
-        </View>
-      ) : null}
+        ) : null}
+        <ModerationNotices userId={session.user.id} onCount={onNoticeCount} />
+        <SuspensionClosedListings key={session.user.id} userId={session.user.id} onCount={onRepublishCount} />
+      </View>
+      {isModerator || isAdmin ? <Pressable accessibilityRole="button" onPress={() => setStaffView(true)} style={styles.staffEntry} testID="staff-entry">
+        <Text style={styles.staffEntryTitle}>{t('staff.open')}</Text>
+        <Text style={styles.description}>{t('staff.entryHint')}</Text>
+      </Pressable> : null}
       {profileLoading ? <ActivityIndicator /> : error ? button(t('account.retryProfile'), reloadProfile) : <>
         <Text style={styles.sectionLabel}>{t(profile ? 'account.editProfile' : 'account.buildProfile')}</Text>
         <Text style={styles.label}>{t('account.displayName')}</Text>
@@ -302,12 +330,8 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
         {button(t(profile ? 'account.saveProfile' : 'account.createProfile'), () => void save())}
       </>}
       {profile ? <UniversityVerification state={verification.state} loading={verification.loading} failed={verification.failed} onChanged={() => void verification.reload()} /> : null}
-      <ModerationNotices userId={session.user.id} />
-      <SuspensionClosedListings key={session.user.id} userId={session.user.id} />
-      {isModerator ? <ModerationQueue /> : null}
-      {isModerator ? <ActivityReviewQueue /> : null}
-      {isAdmin ? <AdminPanel /> : null}
       <AccountDataControls />
+      </>}
       {/* Sign out is a plain row, apart from Save, so it is not pressed by mistake. */}
       <Pressable accessibilityRole="button" accessibilityLabel={t('account.signOut')} disabled={busy} onPress={() => void logout()} style={({ pressed }) => [styles.signOut, busy && styles.disabled, pressed && styles.pressed]}><Text style={styles.signOutText}>{t('account.signOut')}</Text></Pressable>
     </>}
@@ -325,6 +349,13 @@ const styles = StyleSheet.create({
   passportBio: { fontSize: 14, lineHeight: 20, color: '#252B4A' },
   welcome: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   welcomeSubtitle: { color: '#555C72', fontSize: 14, fontWeight: '700' },
+  attention: { gap: 12, padding: 16, borderRadius: 18, borderWidth: 2, borderColor: '#7048FF', backgroundColor: '#FBFAFF' },
+  attentionTitle: { color: '#11162F', fontWeight: '900', fontSize: 18 },
+  staffEntry: { gap: 4, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: '#D5D7E2', backgroundColor: '#F7F8FB', minHeight: 48 },
+  staffEntryTitle: { color: '#11162F', fontWeight: '800', fontSize: 15 },
+  staffArea: { gap: 14 },
+  staffBack: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  staffBackText: { color: '#5B33E6', fontWeight: '800', fontSize: 15 },
   sectionLabel: { color: '#11162F', fontWeight: '900', fontSize: 17, marginTop: 6 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   switchTrack: { width: 46, height: 28, borderRadius: 14, backgroundColor: '#D5D7E2', padding: 3, justifyContent: 'center' },

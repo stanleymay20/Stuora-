@@ -20,13 +20,16 @@ export function republishErrorKey(message: string | undefined): MessageKey {
   return 'republish.failed';
 }
 
-export function SuspensionClosedListings({ userId }: { userId: string }) {
+export function SuspensionClosedListings({ userId, onCount }: { userId: string; onCount?: (n: number) => void }) {
   const { t } = useLanguage();
   const [rows, setRows] = useState<Row[]>([]);
   const [failed, setFailed] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<Note>(null);
+
+  // U-06: tells the account page whether this belongs in "Needs your attention".
+  useEffect(() => { onCount?.(rows.length + (failed ? 1 : 0) + (note ? 1 : 0)); }, [rows.length, failed, note, onCount]);
 
   const load = useCallback(async () => {
     setFailed(false);
