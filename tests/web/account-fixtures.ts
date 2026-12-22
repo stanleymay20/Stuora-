@@ -108,3 +108,9 @@ export async function asStudent(page: Page, email = 'alice@gisma-student.com', i
     localStorage.setItem('sb-stuora-test-auth-token', value);
   }, JSON.stringify(stored));
 }
+
+/** U-06: moderation and administration live in their own view, opened from the account page (staff only). */
+export async function openStaffArea(page: Page) {
+  await page.getByTestId('staff-entry').click();
+  await expect(page.getByTestId('staff-area')).toBeVisible();
+}
