@@ -206,6 +206,11 @@ No readiness percentage is given. "Pass criterion" is what turns a row to GO; LI
 
 #139 interim monitoring doc open.
 
+**CI notes (22 Dec, afternoon), not counted as passes:**
+- QA `81405f64` post-merge `verify`: **failed**, one test, `arrival.spec.ts` › *student can save arrival choices…* (desktop): the "My first 30 days" button was not found within 30 s after a page reload. The same test passed on the identical tree (candidate `e6caffc7`), on mobile-web in the same run, and 30/30 locally under 4 workers. Not touched by #145/#151. Cause not identified; recorded as an unexplained intermittent failure, not hidden by a test change. QA gets a fresh run at the next integration (re-runs cannot be triggered from this session).
+- Two `verify` runs on #154 were **cancelled** by the 15-minute job limit (15:15 and 15:12) under shared runners; fresh runs were triggered with empty commits. #158 proposes a 25-minute limit (no test removed or weakened).
+- New: #157 batched provenance client (one `job_sources` call per refresh; per-card fallback only while the RPC does not exist).
+
 **Still open from the UI/UX audit:** unified creation entry point; Home/Explore differentiation; search and city-selection consolidation; U-08…U-14 remainder; the kept refresh controls (group members/files/discussion, staff queues); manual keyboard (Tab/Shift-Tab, visible focus), NVDA/VoiceOver and real-device checks at 320–1920 px in EN and DE. U-04 (#150, in QA), U-06 (#154), U-07 (#153) addressed; automated evidence only.
 
 **Domain (gismate.de):** last DNS read 21 Dec 08:28 CET registration and netcup nameservers (`netcup.firstns.cc` …); no MX/SPF/DMARC then. Not re-verified on 22 Dec: this session's tools returned only a cached copy. No DNS change made.
