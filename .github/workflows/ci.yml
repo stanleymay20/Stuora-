@@ -262,7 +262,7 @@ jobs:
           EXPO_PUBLIC_STUORA_AI_ASSISTANT: enabled
         run: |
           npm run export:web
-          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts tests/web/city-lookup.spec.ts tests/web/bot-ai.spec.ts tests/web/bot.spec.ts tests/web/a11y-provider-details.spec.ts tests/web/legal-de.spec.ts tests/web/narrow-layout.spec.ts
+          npx playwright test tests/web/external-feed.spec.ts tests/web/journey.spec.ts tests/web/employer.spec.ts tests/web/city-lookup.spec.ts tests/web/bot-ai.spec.ts tests/web/bot.spec.ts tests/web/a11y-provider-details.spec.ts tests/web/legal-de.spec.ts tests/web/narrow-layout.spec.ts tests/web/launcher-overlap.spec.ts
 
       - name: Test trusted listing photo upload in a photo-enabled web build
         env:

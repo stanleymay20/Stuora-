@@ -17,10 +17,13 @@ import { useLanguage } from '../i18n/LanguageProvider';
 export default function FloatingStuoraBot({
   onPress,
   desktop,
+  compact = false,
   visible = true,
 }: {
   onPress: () => void;
   desktop: boolean;
+  /** Desktop below 1280 px: the 56 px button instead of the 106 x 134 character. */
+  compact?: boolean;
   visible?: boolean;
 }) {
   // Safe default: no motion until the device's preference can be read.
@@ -41,9 +44,9 @@ export default function FloatingStuoraBot({
 
   // Gen-3 audit: on phones the 106×134 character covered listing actions.
   // Use a standard 56 px floating button that keeps the same accessible name.
-  if (!desktop) {
+  if (!desktop || compact) {
     return (
-      <View pointerEvents="box-none" style={[styles.host, styles.mobileHost]}>
+      <View pointerEvents="box-none" style={[styles.host, desktop ? styles.desktopHost : styles.mobileHost]}>
         <Pressable
           testID="floating-stuora-bot"
           accessibilityRole="button"
