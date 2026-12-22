@@ -128,7 +128,7 @@ jobs:
 
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25   # 15 was cancelled twice on 22 Dec at 15:12 and 15:15 while runners were shared; typical run ~12 min
     env:
       EXPO_PUBLIC_STUORA_ENV: test
       EXPO_PUBLIC_SUPABASE_URL: https://stuora-test.invalid
