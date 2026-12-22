@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page } from '@playwright/test';
+import { returnToApp } from './account-fixtures';
 
 const alice = '00000000-0000-0000-0000-000000000001';
 const bob = '00000000-0000-0000-0000-000000000002';
@@ -83,7 +84,8 @@ test('signed-in student can start and persist a listing conversation', async ({ 
 });
 
 async function messagesPersisted(page: Page) {
-  await page.getByRole('button', { name: 'Refresh messages', exact: true }).click();
+  await page.reload();  // stronger than the old refresh button: a fresh page must show the stored message
+  await openThread(page, 'Listing: Room near campus');
   await expect(page.getByText('Hi, is this room still available?', { exact: true })).toBeVisible();
 }
 
@@ -150,7 +152,7 @@ test('private inbox clears an unsent draft on thread switch and does not mislabe
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
   failMessages = true;
-  await page.getByRole('button', { name: 'Refresh messages' }).click();
+  await returnToApp(page);
   await expect(page.getByText('Could not load messages. Check your connection and retry.', { exact: true })).toBeVisible();
   await expect(page.getByText('No messages yet. Say hello.', { exact: true })).toHaveCount(0);
 });

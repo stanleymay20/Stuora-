@@ -108,3 +108,11 @@ export async function asStudent(page: Page, email = 'alice@gisma-student.com', i
     localStorage.setItem('sb-stuora-test-auth-token', value);
   }, JSON.stringify(stored));
 }
+
+/** Leave the app and come back (tab hidden, then visible): screens reload on return, at most once per 30 s after the first. */
+export async function returnToApp(page: Page) {
+  for (const visible of [false, true]) await page.evaluate(v => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v ? 'visible' : 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, visible);
+}
