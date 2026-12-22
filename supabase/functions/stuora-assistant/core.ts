@@ -114,16 +114,39 @@ export function searchTerms(text: string | null): string[] {
     if (chars.length < 2 || TERM_FILLER.has(w) || !/^[\p{L}\p{N}]+$/u.test(w)) continue;
     const stem = chars.length >= 6 ? chars.slice(0, -2).join("") : chars.length === 5 ? chars.slice(0, 4).join("") : w;
     if (!out.includes(stem)) out.push(stem);
-    if (out.length === 5) break;
+    if (out.length === MAX_TERMS) break;
   }
   return out;
 }
 
-/** The student's own words that could name an item ("Fahrrad" included): no place, number, generic shop word or filler. */
+/** The student's own words that could name an item ("Fahrrad" included), in their original case:
+ *  no quoted text, number, price sign, generic shop word, filler, or word of the city (matched as
+ *  whole words, so "Essensbox in Essen" keeps "Essensbox"). */
 export function queryItemWords(query: string, city: string | null): string[] {
-  let rest = query.toLowerCase().replace(/["“„][^"”“]*["”“]/g, " ").replace(/\d[\d.,:]*/g, " ").replace(/[€$]/g, " ");
-  if (city) rest = rest.split(city.toLowerCase()).join(" ");
-  return rest.split(/[^\p{L}'-]+/u).filter(w => w && !TERM_FILLER.has(w) && !MARKETPLACE_GENERIC.test(w) && !MARKETPLACE_VAGUE.has(w));
+  const rest = query.replace(/["“„][^"”“]*["”“]/g, " ").replace(/\d[\d.,:]*/g, " ").replace(/[€$]/g, " ");
+  const lower = (w: string) => w.toLocaleLowerCase("de-DE");
+  const cityWords = new Set(city ? lower(city).split(/[^\p{L}'-]+/u).filter(Boolean) : []);
+  return rest.split(/[^\p{L}'-]+/u).filter(w => {
+    const l = lower(w);
+    return w && !TERM_FILLER.has(l) && !MARKETPLACE_GENERIC.test(l) && !MARKETPLACE_VAGUE.has(l) && !cityWords.has(l);
+  });
+}
+
+/** Search fragments read per request: the newest rows matching any fragment, then ranked. */
+export const FRAGMENT_ROWS = 40;
+export const MAX_TERMS = 6;
+
+/** Deterministic choice of at most MAX_TERMS fragments from the student's own item words:
+ *  capitalised words first (German nouns: "Lesen", "Schreibtisch"), then words the model also
+ *  picked, then the rest, each group in the order typed. Model words that are not the student's
+ *  never get in: the model only changes the order, never the content. */
+export function selectTerms(own: string[], keywords: string | null): string[] {
+  const picked = new Set(searchTerms(keywords));
+  const ranked = own.map((w, i) => ({ w, i, noun: /^\p{Lu}/u.test(w), model: searchTerms(w).some(t => picked.has(t)) }))
+    .sort((a, b) => Number(b.noun) - Number(a.noun) || Number(b.model) - Number(a.model) || a.i - b.i);
+  const out: string[] = [];
+  for (const { w } of ranked) for (const t of searchTerms(w)) if (!out.includes(t) && out.length < MAX_TERMS) out.push(t);
+  return out;
 }
 
 /** Most matching fragments first; ties keep the database order (newest first). */
@@ -187,17 +210,18 @@ export async function runAssistant(deps: AssistantDeps, rawQuery: unknown, rawSe
     search: rules.search ?? (domain === "marketplace"
       ? grounded?.keywords ?? (local.sufficient && local.itemWords.length ? local.itemWords.join(" ") : null) : null),
   };
-  // Quoted text stays an exact phrase; unquoted item words match by fragment (R-16).
-  if (!rules.search && intent.search) {
-    // R-16b (live 22 Dec): the model's keywords vary between calls ("Helles Schreibtisch" without
-    // "Lesen"). The student's own item words are added, so recall no longer depends on that choice.
-    // Grounded by construction: every term comes from the request. Places, prices, category words
-    // and filler are left out; the model's words come first, at most five terms in total.
-    const own = domain === "marketplace" && grounded?.keywords ? queryItemWords(query, intent.city) : [];
-    const terms = [...new Set([...searchTerms(intent.search), ...searchTerms(own.join(" "))])].slice(0, 5);
+  // Quoted text stays an exact phrase. Unquoted marketplace requests match the student's own item
+  // words by fragment (R-16, R-16b), with or without a model answer: a missing, failed, partial or
+  // invented model answer cannot drop a word the student typed. A request with no item words
+  // ("Marktplatz in Berlin") stays a general browse.
+  if (!rules.search && domain === "marketplace") {
+    const own = queryItemWords(query, intent.city);
+    const terms = selectTerms(own, grounded?.keywords ?? null);
     intent.terms = terms.length ? terms : null;
-    // If no safe fragment survives, retain the original grounded literal. The
-    // existing ilike path escapes wildcard characters; never silently browse all items.
+    if (terms.length && !intent.search) intent.search = own.join(" ").slice(0, 60);
+  } else if (!rules.search && intent.search) {
+    const terms = searchTerms(intent.search);
+    intent.terms = terms.length ? terms : null;
   }
   const results = (await deps.search(intent)).slice(0, 6);
   return { source, sourceLabel, intent, results, answer: deterministicAnswer(intent, results.length) };

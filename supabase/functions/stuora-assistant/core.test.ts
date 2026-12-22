@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { groundModelIntent, numbersInQuery, queryItemWords, rankByTerms, type ResolvedIntent, runAssistant, searchTerms } from "./core.ts";
+import { FRAGMENT_ROWS, groundModelIntent, MAX_TERMS, numbersInQuery, queryItemWords, rankByTerms, type ResolvedIntent, runAssistant, searchTerms } from "./core.ts";
 import { cloudflareProvider, groqProvider, INTENT_SCHEMA, type LlmProvider, SYSTEM_PROMPT } from "./providers.ts";
 
 const provider = (id: "groq" | "cloudflare", output: string | Error): LlmProvider => ({
@@ -160,7 +160,7 @@ Deno.test("R-16: item words become safe title fragments that only widen matches"
   assert.deepEqual(searchTerms("lampe),id.eq.x title.ilike.%"), []);
   assert.deepEqual(searchTerms("a b zu"), []);
   assert.deepEqual(searchTerms(null), []);
-  assert.equal(searchTerms("eins zwei drei vier fünf sechs sieben").length, 5);
+  assert.equal(searchTerms("eins zwei drei vier fünf sechs sieben acht").length, MAX_TERMS);
 });
 
 Deno.test("R-16: the best matches come first and rows matching nothing are dropped", () => {
@@ -210,15 +210,83 @@ Deno.test("R-16: when no safe fragment survives, retain the grounded literal ins
 });
 
 // R-16b (live 22 Dec): Groq returned "Helles Schreibtisch" without "Lesen" in 3 of 4 calls.
-Deno.test("R-16b: the student's own item words join the model's, so a dropped word still matches", async () => {
-  assert.deepEqual(queryItemWords("Ich suche etwas Helles zum Lesen am Schreibtisch", null), ["helles", "lesen", "schreibtisch"]);
-  assert.deepEqual(queryItemWords("Marktplatz Lampe unter 20 Euro in Berlin", "Berlin"), ["lampe"]);
-  assert.deepEqual(queryItemWords("gebrauchtes Fahrrad kaufen", null), ["fahrrad"]);
-  const partial = deps([provider("groq", '{"domain":"marketplace","city":null,"max_price_eur":null,"keywords":"Helles Schreibtisch"}')]);
-  await runAssistant(partial.d, "Ich suche etwas Helles zum Lesen am Schreibtisch", "");
-  assert.deepEqual(partial.searches[0].terms, ["hell", "schreibtis", "lese"]);
-  // Still grounded: invented keywords are dropped, only the student's words remain.
-  const invented = deps([provider("groq", '{"domain":"marketplace","city":null,"max_price_eur":null,"keywords":"Leselampe"}')]);
-  await runAssistant(invented.d, "Ich suche etwas Helles zum Lesen am Schreibtisch", "");
-  assert.ok(!(invented.searches[0].terms ?? []).some(t => t.startsWith("leselamp")));
+// The search below behaves like the Edge Function's database query: any fragment matches the title
+// (newest first, FRAGMENT_ROWS read), then ranking; without fragments a phrase match; else everything.
+const LAMP = { id: "lamp", title: "Leselampe LED" };
+const DISTRACTORS = [{ id: "sofa", title: "Sofa grau" }, { id: "helmet", title: "Fahrradhelm" }, { id: "box", title: "Essensbox" }];
+function dbDeps(providers: LlmProvider[], rows = [...DISTRACTORS, LAMP]) {
+  const searches: ResolvedIntent[] = [];
+  return { searches, d: { consumeQuota: async () => true, providers, fetcher: fetch,
+    search: async (intent: ResolvedIntent) => {
+      searches.push(intent);
+      const lc = (t: string) => t.toLocaleLowerCase("de-DE");
+      let found = rows;
+      if (intent.terms?.length) found = rankByTerms(rows.filter(r => intent.terms!.some(t => lc(r.title).includes(t))).slice(0, FRAGMENT_ROWS), intent.terms);
+      else if (intent.search) found = rows.filter(r => lc(r.title).includes(lc(intent.search!)));
+      return found.slice(0, 6).map(r => ({ ...r, description: "Berlin", domain: intent.domain }));
+    } } };
+}
+const model = (keywords: string | null) => provider("groq", JSON.stringify({ domain: "marketplace", city: null, max_price_eur: null, keywords }));
+const ids = (r: { results: { id: string }[] }) => r.results.map(x => x.id);
+const LAMP_QUERY = "Ich suche etwas Helles zum Lesen am Schreibtisch";
+
+Deno.test("R-16b: the student's item words, in their own case, without filler, numbers or the city", () => {
+  assert.deepEqual(queryItemWords(LAMP_QUERY, null), ["Helles", "Lesen", "Schreibtisch"]);
+  assert.deepEqual(queryItemWords("Marktplatz Lampe unter 20 Euro in Berlin", "Berlin"), ["Lampe"]);
+  assert.deepEqual(queryItemWords("gebrauchtes Fahrrad kaufen", null), ["Fahrrad"]);
+  // The city is removed as whole words only, multiword and with diacritics.
+  assert.deepEqual(queryItemWords("Ich suche eine Essensbox in Essen", "Essen"), ["Essensbox"]);
+  assert.deepEqual(queryItemWords("Fahrrad in Frankfurt am Main", "Frankfurt am Main"), ["Fahrrad"]);
+  assert.deepEqual(queryItemWords("Schreibtisch in Düsseldorf", "Düsseldorf"), ["Schreibtisch"]);
+});
+
+Deno.test("R-16b: valid, partial, missing and invented model keywords all find the lamp and only it", async () => {
+  for (const [label, keywords] of [["valid", "Helles Lesen Schreibtisch"], ["partial", "Helles Schreibtisch"], ["null", null], ["invented", "Leselampe"], ["one word", "Schreibtisch"]] as const) {
+    const t = dbDeps([model(keywords)]);
+    const reply = await runAssistant(t.d, LAMP_QUERY, "");
+    assert.deepEqual(ids(reply), ["lamp"], label);
+    assert.ok(!(t.searches[0].terms ?? []).some(x => x.startsWith("leselamp")), `${label}: the model's own word never becomes a term`);
+  }
+});
+
+Deno.test("R-16b: a failing provider still searches the student's words, never everything", async () => {
+  const t = dbDeps([provider("groq", new Error("provider status 500"))]);
+  const reply = await runAssistant(t.d, "Marktplatz: etwas Helles zum Lesen am Schreibtisch", "");
+  assert.equal(reply.source, "rules");
+  assert.deepEqual(ids(reply), ["lamp"]);
+});
+
+Deno.test("R-16b: many item words keep the nouns, so the dropped one is still searched", async () => {
+  const q = "Ich suche etwas Helles bequem schönes modernes kleines zum Lesen am Schreibtisch";
+  const t = dbDeps([model("Helles bequem schönes modernes kleines")]);
+  const reply = await runAssistant(t.d, q, "");
+  assert.ok(t.searches[0].terms!.length <= MAX_TERMS);
+  assert.ok(t.searches[0].terms!.includes("lese"));
+  assert.deepEqual(ids(reply), ["lamp"]);
+});
+
+Deno.test("R-16b: generic requests stay generic, quoted text stays exact, a city is never a term", async () => {
+  const generic = dbDeps([]);
+  const reply = await runAssistant(generic.d, "Marktplatz in Berlin", "");
+  assert.equal(generic.searches[0].terms ?? null, null);
+  assert.equal(reply.results.length, 4);
+  const quoted = dbDeps([]);
+  const exact = await runAssistant(quoted.d, 'Marktplatz "Lese Lampe"', "");
+  assert.equal(quoted.searches[0].search, "Lese Lampe");
+  assert.equal(quoted.searches[0].terms ?? null, null);
+  assert.deepEqual(ids(exact), []);
+  const city = dbDeps([provider("groq", '{"domain":"marketplace","city":"Essen","max_price_eur":null,"keywords":"Essensbox"}')]);
+  const box = await runAssistant(city.d, "Ich suche eine Essensbox in Essen", "");
+  assert.equal(city.searches[0].city, "Essen");
+  assert.deepEqual(city.searches[0].terms, ["essensb"]);
+  assert.deepEqual(ids(box), ["box"]);
+});
+
+Deno.test("R-16b: known limit, documented: newer weaker matches beyond FRAGMENT_ROWS can hide an older match", async () => {
+  const best = { id: "lamp", title: "Helle Leselampe für den Schreibtisch" };
+  const newer = Array.from({ length: FRAGMENT_ROWS }, (_, i) => ({ id: `h${i}`, title: `Helle Vase ${i}` }));
+  const within = await runAssistant(dbDeps([model(null)], [...newer.slice(0, FRAGMENT_ROWS - 1), best]).d, LAMP_QUERY, "");
+  assert.equal(ids(within)[0], "lamp", "within the read window the best match ranks first");
+  const beyond = await runAssistant(dbDeps([model(null)], [...newer, best]).d, LAMP_QUERY, "");
+  assert.ok(!ids(beyond).includes("lamp"), "beyond it the lamp is not read (residual retrieval limit)");
 });
