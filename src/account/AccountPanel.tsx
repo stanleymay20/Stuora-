@@ -307,7 +307,8 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       {isModerator ? <ModerationQueue /> : null}
       {isModerator ? <ActivityReviewQueue /> : null}
       {isAdmin ? <AdminPanel /> : null}
-      <AccountDataControls />
+      {/* Keyed by account: a direct switch drops the previous account's form and deletion state. */}
+      <AccountDataControls key={`data-${session.user.id}`} userId={session.user.id} />
       {/* Sign out is a plain row, apart from Save, so it is not pressed by mistake. */}
       <Pressable accessibilityRole="button" accessibilityLabel={t('account.signOut')} disabled={busy} onPress={() => void logout()} style={({ pressed }) => [styles.signOut, busy && styles.disabled, pressed && styles.pressed]}><Text style={styles.signOutText}>{t('account.signOut')}</Text></Pressable>
     </>}
