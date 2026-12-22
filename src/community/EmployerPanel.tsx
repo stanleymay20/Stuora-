@@ -61,6 +61,10 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
   const key = `${user}|${list}`;
   const lost = useRef(onVerificationLost);
   lost.current = onVerificationLost;
+  // The last COMPLETE answer, per user, kept across restarts of the effect below (CI 22 Dec: a restart
+  // for the same user forgot it, so a revocation hid the label without re-querying the list). A different
+  // user never inherits it.
+  const remembered = useRef<{ user: string; ids: Set<string> }>({ user: '', ids: new Set() });
   useEffect(() => {
     // Keyed by USER id, not the session object: a token refresh (new session object, same user) must
     // not restart this and forget the last confirmed answer, or a revocation seen right after a refresh
@@ -73,9 +77,6 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
     let alive = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controllers = new Set<AbortController>();
-    // The last COMPLETE answer, kept apart from what is shown, so a loss is still noticed after the
-    // labels were hidden while the app was in the background.
-    let confirmed = new Set<string>();
     const active = () => AppState.currentState === 'active';
     const current = (g: number) => alive && g === generation && active();
     const stop = () => {
@@ -138,8 +139,12 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
         part.forEach((id, n) => { if (answers[n]) verified.add(id); });
       }
       if (!current(g)) return;            // a background, account change or newer refresh won
-      const dropped = [...confirmed].some(id => !verified.has(id));
-      confirmed = verified;
+      // Kept apart from what is shown, so a loss is still noticed after the labels were hidden (app in
+      // the background, or a restart). Only cards still listed count, so a re-query cannot loop.
+      const prior = remembered.current.user === user ? remembered.current.ids : new Set<string>();
+      const listed = new Set(all);
+      const dropped = [...prior].some(id => listed.has(id) && !verified.has(id));
+      remembered.current = { user, ids: verified };
       setState({ key, verified, community });
       if (dropped) lost.current?.();
       timer = setTimeout(() => { void refresh(); }, CHECK_INTERVAL_MS);

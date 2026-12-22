@@ -423,3 +423,24 @@ test('batched provenance: an open client adopts job_sources after the migration 
   await expect.poll(() => stats.batches.length).toBe(batches + 1);
   expect(stats.checks, 'no per-card checks once job_sources answers').toBe(adopted);
 });
+// CI 22 Dec (#157 and #164, mobile-web): the label vanished after a revocation but the list was not
+// re-queried. Cause: the label hook restarted (same user) and forgot which cards it had confirmed, so
+// the next 'not verified' answer was not seen as a loss. Here another tab announces a refreshed session
+// for the SAME user between the label appearing and the revocation.
+test('job cards: a revocation is still noticed after the label check restarts for the same user', async ({ page }) => {
+  await page.clock.install();
+  await asStudent(page); await backend(page);
+  let visible = true;
+  const stats = await jobsBackend(page, () => visible ? [jobRow('j-emp', 'Employer vacancy'), jobRow('j-2', 'Other job')] : [jobRow('j-2', 'Other job')]);
+  let verified = true;
+  await answer(page, stats, id => id === 'j-emp' && verified);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Employer vacancy').getByText('Verified employer', { exact: true })).toBeVisible();
+  const readsBefore = stats.listingReads;
+  verified = false; visible = false;
+  await page.evaluate(s => new BroadcastChannel('sb-stuora-test-auth-token').postMessage({ event: 'TOKEN_REFRESHED', session: s }), session());
+  await page.waitForTimeout(500);
+  await page.clock.fastForward(61_000);
+  await expect.poll(() => stats.listingReads).toBeGreaterThan(readsBefore);
+  await expect(card(page, 'Employer vacancy')).toHaveCount(0);
+});
