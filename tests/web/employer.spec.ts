@@ -256,3 +256,26 @@ test('job cards are labelled in German', async ({ page }) => {
   await page.goto('/?stuora=jobs');
   await expect(page.getByText('Verifizierter Arbeitgeber', { exact: true })).toHaveCount(1);
 });
+// Candidate #159 (22 Dec): a background reload (return to the app) keeps the list visible until the
+// new answer arrives, instead of emptying it; a failed background reload still says so.
+test('job list: a background reload on return keeps the list until the new answer, then updates it', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  let rows = [jobRow('j-1', 'Job 1')];
+  const stats = await jobsBackend(page, () => rows);
+  await answer(page, stats, () => false);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1')).toBeVisible();
+  let release = () => {};
+  await page.route('**/rest/v1/listings?*', async route => {
+    if (route.request().method() !== 'GET' || !route.request().url().includes('kind=eq.job')) return route.fallback();
+    await new Promise<void>(r => { release = r; });
+    return route.fallback();
+  });
+  rows = [jobRow('j-2', 'Job 2'), jobRow('j-1', 'Job 1')];
+  await setVisible(page, false); await setVisible(page, true);
+  await page.waitForTimeout(500);
+  await expect(card(page, 'Job 1'), 'still listed while the reload is pending').toBeVisible();
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
+  release();
+  await expect(card(page, 'Job 2')).toBeVisible();
+});
