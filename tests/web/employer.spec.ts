@@ -46,7 +46,7 @@ const jobRow = (id: string, title: string, extra: Record<string, unknown> = {}) 
   description: 'Synthetic CI job', price_cents: 0, created_at: '2026-12-22T00:00:00Z', review_status: 'approved', audience: 'members',
   job_details: { company_name: 'Test Employer', compensation_text: 'EUR 20/hour', workplace_mode: 'onsite' }, ...extra });
 async function jobsBackend(page: Page, rows: () => unknown[], sources?: (ids: string[], who: string) => { listing_id: string; source: string }[]) {
-  const stats = { listingReads: 0, checks: 0, inFlight: 0, maxInFlight: 0, bodies: [] as unknown[], batches: [] as string[][] };
+  const stats = { listingReads: 0, checks: 0, bodies: [] as unknown[], batches: [] as string[][], readClientMax: async () => 0 } as { listingReads: number; checks: number; bodies: unknown[]; batches: string[][]; readClientMax: () => Promise<number>; maxInFlight?: number };
   // Without `sources` the server behaves like stuora-staging today: job_sources does not exist yet
   // (migration #151 not applied), so the client falls back to per-card is_employer_job checks.
   await page.route('**/rest/v1/rpc/job_sources', route => {
@@ -65,9 +65,27 @@ async function jobsBackend(page: Page, rows: () => unknown[], sources?: (ids: st
   });
   // In-flight as the browser sees it: a request ends when answered or when the client aborts it.
   const isCheck = (r: { url(): string }) => r.url().includes('/rest/v1/rpc/is_employer_job');
-  page.on('request', r => { if (isCheck(r)) { stats.inFlight++; stats.maxInFlight = Math.max(stats.maxInFlight, stats.inFlight); } });
-  page.on('requestfinished', r => { if (isCheck(r)) stats.inFlight--; });
-  page.on('requestfailed', r => { if (isCheck(r)) stats.inFlight--; });
+  // In-flight = the CLIENT's outstanding checks, counted inside the page from fetch() call to settle
+  // (answered, failed or aborted). Playwright's requestfinished/requestfailed events can arrive after the
+  // page has already started its next batch, which made the earlier event-based count briefly read 7
+  // under load (CI and local, also on QA) although the client never had more than 6 outstanding.
+  // A check the client aborted may still be processed by a real server: client abort is not server
+  // cancellation, so this bounds the client only.
+  void isCheck;
+  await page.addInitScript(() => {
+    const w = window as unknown as { __checks: { now: number; max: number } };
+    w.__checks = { now: 0, max: 0 };
+    const original = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!url.includes('/rest/v1/rpc/is_employer_job')) return original(input, init);
+      w.__checks.now++; w.__checks.max = Math.max(w.__checks.max, w.__checks.now);
+      return original(input, init).finally(() => { w.__checks.now--; });
+    };
+  });
+  Object.defineProperty(stats, 'maxInFlight', { get: () => clientMax, enumerable: true });
+  let clientMax = 0;
+  stats.readClientMax = async () => { clientMax = await page.evaluate(() => (window as unknown as { __checks: { max: number } }).__checks.max); return clientMax; };
   return stats;
 }
 async function answer(page: Page, stats: Awaited<ReturnType<typeof jobsBackend>>, decide: (id: string) => boolean | 'error' | 'hang') {
@@ -122,7 +140,7 @@ test('job cards: requests are bounded across pages, batches and slow answers', a
   await page.goto('/?stuora=jobs');
   await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible({ timeout: 20_000 });
   expect(stats.checks).toBeLessThanOrEqual(24);
-  expect(stats.maxInFlight).toBeLessThanOrEqual(6);
+  expect(await stats.readClientMax()).toBeLessThanOrEqual(6);
   // Two more pages: still at most 24 checks per refresh, and later cards get no label.
   await page.getByRole('button', { name: 'Load more listings' }).click();
   await page.getByRole('button', { name: 'Load more listings' }).click();
@@ -132,7 +150,7 @@ test('job cards: requests are bounded across pages, batches and slow answers', a
   await expect.poll(() => stats.checks).toBeGreaterThan(afterPages);
   await page.clock.fastForward(20_000);
   expect(stats.checks - afterPages).toBeLessThanOrEqual(24);
-  expect(stats.maxInFlight).toBeLessThanOrEqual(6);
+  expect(await stats.readClientMax()).toBeLessThanOrEqual(6);
   await expect(card(page, 'Job 30').getByText('Verified employer', { exact: true })).toHaveCount(0);
 });
 
