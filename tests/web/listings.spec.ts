@@ -100,7 +100,13 @@ function api() {
 async function explore(page: Page, category: string) {
   if (await page.getByText('Explore', { exact: true }).count()) await page.getByText('Explore', { exact: true }).click();
   else await page.getByText(category, { exact: true }).first().click();
-  await page.getByRole('button', { name: `Browse ${category}`, exact: true }).click();
+  // Explore shows one section at a time (University / Student Life / Careers & Marketplace).
+  const browse = page.getByRole('button', { name: `Browse ${category}`, exact: true });
+  if (!(await browse.count())) {
+    const section = ['Marketplace', 'Jobs'].includes(category) ? 'Careers & Marketplace' : category === 'Groups' ? 'University' : 'Student Life';
+    await page.getByRole('button', { name: `Open ${section} section` }).click();
+  }
+  await browse.click();
 }
 for (const category of ['Housing', 'Marketplace']) for (const closure of ['archive', 'fulfil']) {
   test(`${category}: publish, second-client read, reload, edit and ${closure}`, async ({ page, browser }) => {

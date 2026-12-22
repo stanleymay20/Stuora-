@@ -4,7 +4,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
 import { appOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
 import { safeLike } from "../_shared/intent.ts";
-import { type AssistantResult, rankByTerms, type ResolvedIntent, runAssistant } from "./core.ts";
+import { type AssistantResult, FRAGMENT_ROWS, rankByTerms, type ResolvedIntent, runAssistant } from "./core.ts";
 import { cloudflareProvider, groqProvider, type LlmProvider } from "./providers.ts";
 
 const env = Deno.env.toObject();
@@ -44,10 +44,11 @@ function searchAs(token: string) {
     // A trip destination filters on trip_details.destination (inner join: trips without details never match).
     const columns: string = intent.destination ? "id,title,city,price_cents,currency,trip_details!inner(destination)" : "id,title,city,price_cents,currency";
     const terms = intent.terms ?? [];
-    // Fragment search reads a few more rows so the best matches can be ranked first (still RLS-scoped).
+    // Fragment search reads up to FRAGMENT_ROWS newest matches so the best can be ranked first (still RLS-scoped).
+    // Known limit: with more newer rows matching only a weaker fragment, an older better match can be missed.
     let q = db.from("listings").select(columns)
       .eq("kind", KIND[intent.domain]).eq("status", "active")
-      .order("created_at", { ascending: false }).order("id").limit(terms.length ? 24 : 6);
+      .order("created_at", { ascending: false }).order("id").limit(terms.length ? FRAGMENT_ROWS : 6);
     if (intent.city) q = q.ilike("city", `%${safeLike(intent.city)}%`);
     if (intent.destination) q = q.ilike("trip_details.destination", `%${safeLike(intent.destination)}%`);
     if (intent.maxPriceCents !== null) q = q.lte("price_cents", intent.maxPriceCents);
