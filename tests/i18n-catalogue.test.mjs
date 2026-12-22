@@ -22,7 +22,7 @@ test('nothing is left untranslated by accident', () => {
   assert.deepEqual(same, []);
 });
 test('Stanley\'s required German names are used', () => {
-  assert.deepEqual([de['section.uni'], de['section.life'], de['section.business']], ['Uni', 'Leben', 'Karriere & Business']);
+  assert.deepEqual([de['section.uni'], de['section.life'], de['section.business']], ['Hochschule', 'Campusleben', 'Karriere & Marktplatz']);
   assert.deepEqual(['Housing', 'Jobs', 'Events', 'Marketplace', 'Groups', 'Trips'].map(c => de[`category.${c}`]),
     ['Wohnen', 'Stellenangebote', 'Veranstaltungen', 'Marktplatz', 'Gruppen', 'Ausflüge']);
 });
