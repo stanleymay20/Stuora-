@@ -1238,3 +1238,69 @@ test('R-15: a privileged close during suspension creates no eligibility; absent 
     await assert.rejects(db.exec(`update public.listings set status = 'active' where id = '${item}'`), e => e.code === '42501');
   } finally { await db.exec("select set_config('request.jwt.claim.sub', '', false)"); }
 });
+
+// 20261222090000_job_sources (review of #145): provenance is recorded at creation, never inferred
+// from a false verification; only visible job listings are answered; bounded; rollback restores.
+test('U-15: job_sources tells employer vacancies, community jobs and unconfirmable ones apart', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='member@work.example' where id='${P}'`);
+  const rid = (await rows(P, "select public.request_employer_review('Test Employer','work.example') id"))[0].id;
+  await as(ADM, `select public.decide_employer('${rid}','approved')`);
+  const vacancy = (await rows(P, `select public.submit_employer_job('${rid}','members','Research assistant','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  const pendingVacancy = (await rows(P, `select public.submit_employer_job('${rid}','members','Second vacancy','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M, `select public.review_student_activity('${vacancy}','approve','Employer and pay checked.')`);
+  // The employer's own student-route job is a community post: it never went through employer review.
+  const studentRoute = (await rows(P, `select public.publish_student_activity('job','Tutor','Köln','x','{"company_name":"Test Employer","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}') id`))[0].id;
+  const community = (await rows(Q, `select public.publish_student_activity('job','Babysitting','Köln','x','{"company_name":"Family","compensation_text":"EUR 14/hour","workplace_mode":"onsite"}') id`))[0].id;
+  for (const j of [studentRoute, community]) await as(M, `select public.review_student_activity('${j}','approve','Checked by moderation.')`);
+  const room = (await rows(Q, "select id from public.listings where kind='housing' limit 1"))[0]?.id ?? '00000000-0000-4000-8000-0000000000aa';
+  const unknown = '00000000-0000-4000-8000-0000000000ff';
+  const call = (ids) => `select listing_id::text id, source from public.job_sources(array[${ids.map(i => `'${i}'`).join(',')}]::uuid[]) order by 1`;
+  const map = async (who, ids) => Object.fromEntries((await rows(who, call(ids))).map(r => [r.id, r.source]));
+  const all = [vacancy, pendingVacancy, studentRoute, community, room, unknown, vacancy];
+  assert.deepEqual(await map(Q, all), { [vacancy]: 'employer', [studentRoute]: 'community', [community]: 'community' });
+  // Same answers as the existing badge for the verified case.
+  assert.equal((await rows(Q, `select public.is_employer_job('${vacancy}') ok`))[0].ok, true);
+  // Feature off: the vacancy is unconfirmable, not community; community stays community.
+  await db.exec('delete from private.employer_window');
+  assert.deepEqual(await map(Q, [vacancy, community]), { [vacancy]: 'unavailable', [community]: 'community' });
+  await db.exec(openEmployerTrial);
+  // Revoked: unavailable. Request deleted outright: still unavailable, never community.
+  await as(ADM, `select public.decide_employer('${rid}','revoked')`);
+  assert.equal((await rows(Q, `select public.is_employer_job('${vacancy}') ok`))[0].ok, false);
+  // Revocation hides the vacancy from members (as on staging), so there is no row to label.
+  assert.deepEqual(await rows(Q, `select id from public.listings where id='${vacancy}'`), []);
+  assert.deepEqual(await map(Q, [vacancy]), {});
+  // Model the worst case directly: the vacancy still active while its request row is gone.
+  // (The integrity trigger refuses to reactivate a revoked employer's vacancy, so the request goes first.)
+  await db.exec(`delete from private.employer_requests where request_id='${rid}';
+    update public.listings set status='active', review_status='approved' where id='${vacancy}'`);
+  assert.equal((await db.query(`select count(*)::int n from private.employer_jobs where listing_id='${vacancy}'`)).rows[0].n, 0);
+  assert.deepEqual(await map(Q, [vacancy]), { [vacancy]: 'unavailable' });
+  // Closed or not visible to the caller: no row at all.
+  await db.exec(`update public.listings set status='closed' where id='${community}'`);
+  assert.deepEqual(await map(Q, [community]), {});
+  // A verified-students-only job: its verified author's peers get an answer, a plain member gets none.
+  const studentsOnly = (await rows(S1, `select public.publish_student_activity_for_audience('verified_students','job','Student assistant','Köln','x','{"company_name":"Lab","compensation_text":"EUR 15/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${studentsOnly}','approve','Checked by moderation.')`);
+  assert.deepEqual(await map(S2, [studentsOnly]), { [studentsOnly]: 'community' });
+  assert.deepEqual(await rows(Q, `select id from public.listings where id='${studentsOnly}'`), []);
+  assert.deepEqual(await map(Q, [studentsOnly]), {});
+  // Visitors are refused; unconfirmed and suspended accounts get nothing; over 24 ids is refused.
+  await deny(null, call([vacancy]));
+  assert.deepEqual(await map(U, [studentRoute]), {});
+  await db.exec(`insert into public.account_suspensions(user_id,reason) values ('${Q}','Suspended for review.')`);
+  assert.deepEqual(await map(Q, [studentRoute]), {});
+  await db.exec(`delete from public.account_suspensions where user_id='${Q}'`);
+  await deny(Q, call(Array.from({ length: 25 }, (_, n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`)), '22023');
+  assert.equal((await rows(Q, call(Array.from({ length: 24 }, () => studentRoute)))).length, 1);
+  // Clients cannot read or write the provenance table.
+  await deny(Q, 'select * from private.employer_listing_origin');
+  await deny(P, `insert into private.employer_listing_origin(listing_id) values ('${community}')`);
+  // Rollback removes everything it added; reapplying works.
+  await db.exec(readFileSync(new URL('../supabase/rollback/20261222090000_job_sources.down.sql', import.meta.url), 'utf8'));
+  assert.equal((await db.query("select to_regclass('private.employer_listing_origin') t, to_regprocedure('public.job_sources(uuid[])') f")).rows[0].t, null);
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261222090000_job_sources.sql', import.meta.url), 'utf8'));
+});
