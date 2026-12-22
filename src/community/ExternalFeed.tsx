@@ -1,5 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import ProviderDetails, { providerDate } from './ProviderDetails';
+import { translateKnown, useLanguage } from '../i18n/LanguageProvider';
+import { en as englishCatalogue, type MessageKey } from '../i18n/messages';
+const en = (key: MessageKey) => englishCatalogue[key];
 import { useAuth } from '../account/AuthProvider';
 import { isPlausibleCity } from '../ai/botCore';
 import { loadExternalFeed, ServiceError, type FeedReply } from '../backend/externalData';
@@ -10,26 +15,58 @@ type RequestState = { phase: 'loading' | 'disabled' } | { phase: 'error'; messag
 /** Third-party jobs/events, fetched and cached server-side. */
 export default function ExternalFeed({ kind, city, search, refreshKey = 0 }: { kind: FeedKind; city: string; search: string; refreshKey?: number }) {
   const { session } = useAuth();
+  const { t } = useLanguage();
+  const k = (part: string) => t(`external.${part}.${kind}` as MessageKey);
   const cityName = city.trim();
   const query = search.trim().slice(0, 60);
   return (
     <View style={styles.panel} testID={`external-${kind}`}>
-      <Text accessibilityRole="header" style={styles.title}>More {kind} from external sources</Text>
-      <Text style={styles.muted}>These come from the providers named on each entry, not from GISMATE students. Opening one takes you to the provider’s site.</Text>
-      {!session ? <Text style={styles.muted}>Sign in to see external {kind}.</Text>
-        : !isPlausibleCity(cityName) ? <Text style={styles.muted}>Choose a city using the filter above to see external {kind}.</Text>
+      <Text accessibilityRole="header" style={styles.title}>{k('title')}</Text>
+      <Text style={styles.muted}>{t('external.intro')}</Text>
+      {!session ? <Text style={styles.muted}>{k('signIn')}</Text>
+        : !isPlausibleCity(cityName) ? <Text style={styles.muted}>{k('city')}</Text>
         : <ExternalFeedRequest key={JSON.stringify([session.user.id, kind, cityName, query])} kind={kind} city={cityName} query={query} refreshKey={refreshKey} />}
     </View>
   );
 }
 
 function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind; city: string; query: string; refreshKey: number }) {
+  const { session } = useAuth();
+  const storageKey = 'gismate:provider-saved:' + session?.user.id + ':' + kind;
+  const { t, language } = useLanguage();
+  const de = language === 'de';
+  const k = (part: string) => t(`external.${part}.${kind}` as MessageKey);
+  const [selected, setSelected] = useState('');
+  const [saved, setSaved] = useState<string[] | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [onlySaved, setOnlySaved] = useState(false);
+  const [storageFailed, setStorageFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(storageKey).then(raw => {
+      const ids: unknown = JSON.parse(raw ?? '[]');
+      if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) throw new Error();
+      if (active) setSaved(ids);
+    }).catch(() => { if (active) setStorageFailed(true); });
+    return () => { active = false; };
+  }, [storageKey]);
+  async function toggleSave() {
+    if (!saved || saving || !selected) return;
+    const next = saved.includes(selected) ? saved.filter(id => id !== selected) : [...saved, selected];
+    setSaving(true);
+    try {
+      if (next.length) await AsyncStorage.setItem(storageKey, JSON.stringify(next));
+      else await AsyncStorage.removeItem(storageKey);
+      setSaved(next);
+    } finally { setSaving(false); }
+  }
   const [revision, setRevision] = useState(0);
   const [state, setState] = useState<RequestState>({ phase: 'loading' });
   const [linkError, setLinkError] = useState(false);
   useEffect(() => {
     const controller = new AbortController();
     setState({ phase: 'loading' });
+    setSelected('');
     setLinkError(false);
     loadExternalFeed(kind, city, query, controller.signal).then(reply => {
       if (!controller.signal.aborted) setState({ phase: 'ready', reply });
@@ -39,7 +76,7 @@ function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind
         setState({ phase: 'disabled' });
         return;
       }
-      setState({ phase: 'error', message: error instanceof ServiceError ? error.message : 'External listings are unavailable right now.' });
+      setState({ phase: 'error', message: error instanceof ServiceError ? error.message : en('external.unavailable') });
     });
     return () => controller.abort();
   }, [kind, city, query, revision, refreshKey]);
@@ -50,30 +87,40 @@ function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind
     try { await Linking.openURL(url); } catch { setLinkError(true); }
   };
   const reply = state.phase === 'ready' ? state.reply : null;
+  const current = reply?.items.find(i => i.id === selected);
+  const provider = reply?.sources.find(src => src.id === current?.source);
+  const savedCount = reply?.items.filter(i => saved?.includes(i.id)).length ?? 0;
   const outcome = reply ? externalFeedOutcome(reply) : null;
   return (
     <>
-      {state.phase === 'loading' ? <ActivityIndicator accessibilityLabel={`Loading external ${kind}`} /> : null}
-      {state.phase === 'disabled' ? <Text style={styles.muted}>External {kind} aren’t enabled yet. GISMATE listings are separate.</Text> : null}
-      {state.phase === 'error' ? <Text accessibilityRole="alert" style={styles.error}>{state.message}</Text> : null}
-      {outcome === 'unavailable' ? <Text accessibilityRole="alert" style={styles.error}>External {kind} couldn’t be checked. Try again shortly.</Text> : null}
-      {outcome === 'partial' ? <Text accessibilityRole="alert" style={styles.error}>Some external sources are unavailable. Results may be incomplete.</Text> : null}
+      {state.phase === 'loading' ? <ActivityIndicator accessibilityLabel={k('loading')} /> : null}
+      {state.phase === 'disabled' ? <Text style={styles.muted}>{k('disabled')}</Text> : null}
+      {state.phase === 'error' ? <Text accessibilityRole="alert" style={styles.error}>{translateKnown(language, state.message)}</Text> : null}
+      {outcome === 'unavailable' ? <Text accessibilityRole="alert" style={styles.error}>{k('unchecked')}</Text> : null}
+      {outcome === 'partial' ? <Text accessibilityRole="alert" style={styles.error}>{t('external.partial')}</Text> : null}
       {outcome === 'empty' ? <Text style={styles.muted}>No external {kind} found for {city}.</Text> : null}
       {state.phase === 'error' || outcome === 'unavailable' || outcome === 'partial' ? (
         <Pressable accessibilityRole="button" onPress={retry} style={styles.retry}>
-          <Text style={styles.itemSource}>Retry external {kind}</Text>
+          <Text style={styles.itemSource}>{k('retry')}</Text>
         </Pressable>
       ) : null}
-      {linkError ? <Text accessibilityRole="alert" style={styles.error}>The provider’s website couldn’t be opened.</Text> : null}
-      {(kind === 'events' ? [...(reply?.items ?? [])].sort((a,b) => (a.startsAt ? Date.parse(a.startsAt) : Infinity) - (b.startsAt ? Date.parse(b.startsAt) : Infinity) || a.id.localeCompare(b.id)) : reply?.items ?? []).map(item => {
+      {linkError ? <Text accessibilityRole="alert" style={styles.error}>{t('external.linkFailed')}</Text> : null}
+      {storageFailed && <Text accessibilityRole="alert" style={styles.error}>{t('external.storageFailed')}</Text>}
+      {current && provider && <ProviderDetails key={current.id} item={current} source={provider} close={() => setSelected('')}
+        saved={!!saved?.includes(current.id)} saving={!saved || saving} onSave={toggleSave} />}
+      {reply && reply.items.length > 0 && !storageFailed && <Pressable accessibilityRole="button" disabled={!savedCount && !onlySaved} accessibilityState={{ selected: onlySaved, disabled: !savedCount && !onlySaved }}
+        style={styles.retry} onPress={() => setOnlySaved(!onlySaved)}>
+        <Text style={styles.itemTitle}>{onlySaved ? (de ? 'Alle anzeigen' : 'Show all') : (de ? 'Gemerkt in dieser Suche' : 'Saved in these results')} ({savedCount})</Text>
+      </Pressable>}
+      {(kind === 'events' ? [...(reply?.items ?? [])].sort((a,b) => (a.startsAt ? Date.parse(a.startsAt) : Infinity) - (b.startsAt ? Date.parse(b.startsAt) : Infinity) || a.id.localeCompare(b.id)) : reply?.items ?? []).filter(i => !onlySaved || saved?.includes(i.id)).map(item => {
         const source = reply?.sources.find(src => src.id === item.source);
         return (
           <View key={item.id} style={styles.item}>
-            <Pressable accessibilityRole="link" accessibilityLabel={`${item.title}, from ${item.source}, opens external site`}
-              onPress={() => void openProvider(item.url)} style={({ pressed }) => [styles.itemLink, pressed && styles.pressed]}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${item.title}, ${item.source}, ${de ? 'Details anzeigen' : 'View details'}`}
+              onPress={() => setSelected(item.id)} style={({ pressed }) => [styles.itemLink, pressed && styles.pressed]}>
               <Text style={styles.itemTitle}>{item.title}</Text>
-              <Text style={styles.itemMeta}>{[item.subtitle, item.location, item.startsAt ? new Date(item.startsAt).toLocaleString() : null].filter(Boolean).join(' · ')}</Text>
-              <Text style={styles.itemSource}>Source: {source?.label ?? item.source} ↗</Text>
+              <Text style={styles.itemMeta}>{[item.subtitle, item.location, item.startsAt ? providerDate(item.startsAt, de) : null].filter(Boolean).join(' · ')}</Text>
+              <Text style={styles.itemSource}>{de ? 'Quelle' : 'Source'} · {source?.label ?? item.source} · {saved?.includes(item.id) ? (de ? 'Gemerkt · ' : 'Saved · ') : ''}{de ? 'Details anzeigen' : 'View details'} ›</Text>
             </Pressable>
             {item.source === 'adzuna' && source ? (
               // Adzuna API terms: every displayed advert carries "Adzuna", at least
@@ -90,7 +137,7 @@ function ExternalFeedRequest({ kind, city, query, refreshKey }: { kind: FeedKind
         <View style={styles.attribution}>
           {reply.sources.map(src => (
             <Pressable key={src.id} accessibilityRole="link" onPress={() => void openProvider(src.url)}>
-              <Text style={styles.attributionText}>{src.status === 'ok' ? src.label : `${src.label} (unavailable)`}</Text>
+              <Text style={styles.attributionText}>{src.status === 'ok' ? src.label : `${src.label} (unavailable)`} ↗</Text>
             </Pressable>
           ))}
         </View>

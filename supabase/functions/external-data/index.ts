@@ -10,7 +10,7 @@ import { type ExternalDeps, loadFeed, lookupCity } from "./core.ts";
 import {
   adzunaProvider, bundesagenturProvider, cityLookupChain, type FeedProvider, geonamesLookup, placeResolver, ticketmasterProvider,
 } from "./providers.ts";
-import { planJourney, vbbProvider } from "./transit.ts";
+import { planJourney, vbbCacheSecret, vbbProvider } from "./transit.ts";
 
 const env = Deno.env.toObject();
 const url = env.SUPABASE_URL, anonKey = env.SUPABASE_ANON_KEY, serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
@@ -29,7 +29,9 @@ const feeds = [ticketmasterProvider(env, 5000, () => rpcBoolean("take_ticketmast
 // Stored beside cached cities; city keys always start with a letter, so this cannot collide.
 const BREAKER_KEY = "__refused__";
 // VBB journey planning: off unless VBB_ACCESS_ID is set; VBB_API_BASE picks test (default) or production.
-const transit = vbbProvider(env);
+// Every request to VBB is taken from the shared budget first; without the budget nothing is sent.
+const transit = vbbProvider(env, (p_environment, p_service) => rpcBoolean("take_vbb_request", { p_environment, p_service }));
+const transitCache = vbbCacheSecret(env);
 const cityLookup = cityLookupChain(env, {
   async isOpen() {
     const { data, error } = await admin.rpc("external_cache_get", { p_provider: "nominatim", p_key: BREAKER_KEY });
@@ -45,7 +47,7 @@ const localCityLookup = geonamesLookup(async query => await admin.rpc("geo_city_
 // Feeds: the saved city's best GeoNames match, so providers can search by position.
 const placeLookup = geonamesLookup(async query => await admin.rpc("geo_city_search", { p_query: query, p_limit: 1 }));
 const resolvePlace = placeResolver(placeLookup);
-console.log(JSON.stringify({ event: "external_config", feeds: feeds.map(f => f.id), cityLookup: cityLookup !== null, transit: transit?.environment ?? null, origins: origins.size }));
+console.log(JSON.stringify({ event: "external_config", feeds: feeds.map(f => f.id), cityLookup: cityLookup !== null, transit: transit?.environment ?? null, transitCache: transitCache.cache, origins: origins.size }));
 
 async function rpcBoolean(name: string, args: Record<string, unknown> = {}): Promise<boolean> {
   const { data, error } = await admin.rpc(name, args);
@@ -67,7 +69,7 @@ Deno.serve(async req => {
     const { data: { user }, error } = await users.auth.getUser(token);
     if (error || !user) throw new HttpError(401, "AUTH", "Invalid user session");
     const { error: accessError } = await users.rpc("require_external_student");
-    if (accessError?.code === "42501") throw new HttpError(403, "STUDENT_REQUIRED", "A confirmed GISMA student account is required");
+    if (accessError?.code === "42501") throw new HttpError(403, "STUDENT_REQUIRED", "A confirmed GISMATE account is required");
     if (accessError) throw new HttpError(503, "UNAVAILABLE", "Student access could not be checked");
     const body = await readJson(req, 1024);
     const deps: ExternalDeps = {
@@ -76,7 +78,9 @@ Deno.serve(async req => {
         return e ? null : data;
       },
       async cachePut(provider, key, payload, ttl) {
-        await admin.rpc("external_cache_put", { p_provider: provider, p_key: key, p_payload: payload, p_ttl_seconds: ttl });
+        const { error: e } = await admin.rpc("external_cache_put", { p_provider: provider, p_key: key, p_payload: payload, p_ttl_seconds: ttl });
+        // The answer is still served, but a cache that never works must be visible in the logs.
+        if (e) console.warn(JSON.stringify({ event: "cache_write_failed", provider, code: e.code ?? "unknown" }));
       },
       consumeQuota: () => rpcBoolean("consume_external_data_request", { p_student: user.id }),
       acquireNominatimSlot: () => rpcBoolean("acquire_nominatim_slot"),
@@ -87,6 +91,7 @@ Deno.serve(async req => {
     if (body.action === "journey") {
       return json(200, await planJourney({
         transit, fetcher: fetch, consumeQuota: deps.consumeQuota, cacheGet: deps.cacheGet, cachePut: deps.cachePut,
+        cacheSecret: transitCache.secret,
       }, body.from, body.to), cors);
     }
     if (body.action === "status") {

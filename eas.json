@@ -49,7 +49,8 @@
         "EXPO_PUBLIC_SUPABASE_URL": "https://mljmifovcthvtuquvyzf.supabase.co",
         "EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS": "disabled",
         "EXPO_PUBLIC_STUORA_CITY_LOOKUP": "disabled",
-        "EXPO_PUBLIC_STUORA_AI_ASSISTANT": "disabled"
+        "EXPO_PUBLIC_STUORA_AI_ASSISTANT": "disabled",
+        "EXPO_PUBLIC_STUORA_LISTING_PHOTOS": "disabled"
       },
       "android": {
         "buildType": "app-bundle",

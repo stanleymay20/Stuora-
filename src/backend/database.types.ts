@@ -839,6 +839,8 @@ export type Database = {
       }
       export_my_data: { Args: Record<string, never>; Returns: Json }
       lift_suspension: { Args: { p_user: string; p_reason: string }; Returns: undefined }
+      my_republishable_listings: { Args: Record<string, never>; Returns: string[] }
+      republish_listing_after_suspension: { Args: { p_listing: string }; Returns: undefined }
       moderate_report: {
         Args: { p_report: string; p_action: "dismiss" | "remove_content" | "suspend_user"; p_reason: string }
         Returns: undefined

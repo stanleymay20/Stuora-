@@ -1,19 +1,19 @@
 {
   "brand": "GISMATE",
   "subjects": {
-    "confirmation": "GISMATE | Confirm your email",
-    "invite": "GISMATE | Invitation to join",
-    "magic_link": "GISMATE | Your sign-in link",
-    "email_change": "GISMATE | Confirm email change",
-    "recovery": "GISMATE | Reset your password",
-    "reauthentication": "GISMATE | Your verification code",
-    "password_changed_notification": "GISMATE | Password changed",
-    "email_changed_notification": "GISMATE | Email address changed",
-    "phone_changed_notification": "GISMATE | Phone number changed",
-    "identity_linked_notification": "GISMATE | Sign-in method linked",
-    "identity_unlinked_notification": "GISMATE | Sign-in method removed",
-    "mfa_factor_enrolled_notification": "GISMATE | Verification method added",
-    "mfa_factor_unenrolled_notification": "GISMATE | Verification method removed"
+    "confirmation": "GISMATE | E-Mail bestätigen / Confirm your email",
+    "invite": "GISMATE | Einladung / Invitation to join",
+    "magic_link": "GISMATE | Dein Anmeldelink / Your sign-in link",
+    "email_change": "GISMATE | E-Mail-Änderung bestätigen / Confirm email change",
+    "recovery": "GISMATE | Passwort zurücksetzen / Reset your password",
+    "reauthentication": "GISMATE | Dein Bestätigungscode / Your verification code",
+    "password_changed_notification": "GISMATE | Passwort geändert / Password changed",
+    "email_changed_notification": "GISMATE | E-Mail-Adresse geändert / Email address changed",
+    "phone_changed_notification": "GISMATE | Telefonnummer geändert / Phone number changed",
+    "identity_linked_notification": "GISMATE | Anmeldemethode verknüpft / Sign-in method linked",
+    "identity_unlinked_notification": "GISMATE | Anmeldemethode entfernt / Sign-in method removed",
+    "mfa_factor_enrolled_notification": "GISMATE | Bestätigungsmethode hinzugefügt / Verification method added",
+    "mfa_factor_unenrolled_notification": "GISMATE | Bestätigungsmethode entfernt / Verification method removed"
   },
   "stagingOnly": true,
   "installed": false

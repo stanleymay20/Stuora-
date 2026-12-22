@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import AnimatedStuoraMascot from './AnimatedStuoraMascot';
+import { useLanguage } from '../i18n/LanguageProvider';
 
 /**
  * The floating Bot is a character, not a cropped illustration in a round icon.
@@ -16,13 +18,17 @@ import AnimatedStuoraMascot from './AnimatedStuoraMascot';
 export default function FloatingStuoraBot({
   onPress,
   desktop,
+  compact = false,
   visible = true,
 }: {
   onPress: () => void;
   desktop: boolean;
+  /** Desktop below 1280 px: the 56 px button instead of the 106 x 134 character. */
+  compact?: boolean;
   visible?: boolean;
 }) {
   // Safe default: no motion until the device's preference can be read.
+  const { t } = useLanguage();
   const [reduceMotion, setReduceMotion] = useState(true);
   useEffect(() => {
     let mounted = true;
@@ -35,18 +41,48 @@ export default function FloatingStuoraBot({
     return () => { mounted = false; subscription.remove(); };
   }, []);
 
+  // U-04 (WCAG 2.4.11): on the web, when keyboard focus moves to a control the launcher covers,
+  // scroll that control's scroll container until it sits clear above the launcher.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !visible || typeof document === 'undefined') return;
+    // Only keyboard focus: a tap or click focuses its own target, and scrolling then would move the
+    // control away between press and release.
+    let keyboard = false;
+    const onKey = () => { keyboard = true; };
+    const onPointer = () => { keyboard = false; };
+    const onFocus = (event: FocusEvent) => {
+      if (!keyboard) return;
+      const target = event.target as HTMLElement | null;
+      const bot = document.querySelector('[data-testid="floating-stuora-bot"]');
+      if (!target || !bot || bot.contains(target) || typeof target.getBoundingClientRect !== 'function') return;
+      const r = target.getBoundingClientRect(), b = bot.getBoundingClientRect();
+      if (r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom) return;
+      let box: HTMLElement | null = target.parentElement;
+      while (box && !(box.scrollHeight > box.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+      (box ?? document.scrollingElement as HTMLElement | null)?.scrollBy({ top: r.bottom - b.top + 12 });
+    };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPointer, true);
+    document.addEventListener('focusin', onFocus);
+    return () => {
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('pointerdown', onPointer, true);
+      document.removeEventListener('focusin', onFocus);
+    };
+  }, [visible]);
+
   if (!visible) return null;
 
   // Gen-3 audit: on phones the 106×134 character covered listing actions.
   // Use a standard 56 px floating button that keeps the same accessible name.
-  if (!desktop) {
+  if (!desktop || compact) {
     return (
-      <View pointerEvents="box-none" style={[styles.host, styles.mobileHost]}>
+      <View pointerEvents="box-none" style={[styles.host, desktop ? styles.desktopHost : styles.mobileHost]}>
         <Pressable
           testID="floating-stuora-bot"
           accessibilityRole="button"
-          accessibilityLabel="Open GISMATE Bot"
-          accessibilityHint="Open the beta assistant for read-only searches of GISMATE"
+          accessibilityLabel={t('bot.open')}
+          accessibilityHint={t('bot.openHint')}
           onPress={onPress}
           style={({ pressed }) => [styles.fab, pressed && styles.pressed]}
         >
@@ -61,16 +97,17 @@ export default function FloatingStuoraBot({
       <Pressable
         testID="floating-stuora-bot"
         accessibilityRole="button"
-        accessibilityLabel="Open GISMATE Bot"
-        accessibilityHint="Open the beta assistant for read-only searches of GISMATE"
+        // The name contains the visible words (WCAG 2.5.3 label in name).
+        accessibilityLabel={t('bot.openDesktop')}
+        accessibilityHint={t('bot.openHint')}
         onPress={onPress}
         style={({ pressed }) => [styles.launcher, pressed && styles.pressed]}
       >
         <View pointerEvents="none" style={styles.mascotFrame}>
           <View style={styles.mascotScaled}><AnimatedStuoraMascot reducedMotion={reduceMotion} active={visible} /></View>
         </View>
-        <View style={styles.caption}><Text style={styles.captionText}>Ask me</Text></View>
-        <Text style={styles.beta}>SEARCH BETA</Text>
+        <View style={styles.caption}><Text style={styles.captionText}>{t('bot.askMe')}</Text></View>
+        <Text style={styles.beta}>{t('bot.searchBeta')}</Text>
       </Pressable>
     </View>
   );

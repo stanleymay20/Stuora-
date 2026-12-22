@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { cloudflareHeaders, injectHtml, manifest, postExport, serviceWorker } from '../scripts/web-postexport.mjs';
 
 const html = '<!DOCTYPE html><html><head><title>GISMATE</title></head><body><div id="root"></div><script src="/_expo/static/js/web/index-abc.js" defer></script></body></html>';
@@ -33,10 +34,57 @@ test('the service worker never handles cross-origin or non-GET requests and keep
   const sw = serviceWorker('0123456789abcdef');
   assert.match(sw, /if \(request\.method !== 'GET'\) return;/);
   assert.match(sw, /if \(url\.origin !== self\.location\.origin\) return;/);
-  assert.match(sw, /cache\.put\('\/', copy\)/, 'navigations are stored under / only');
+  assert.doesNotMatch(sw, /cache\.put\('\/'/, 'only installation writes the clean shell');
   assert.match(sw, /CACHEABLE\.test\(url\.pathname\) && !url\.search/);
   assert.doesNotMatch(sw, /supabase/i);
   assert.throws(() => serviceWorker('not-a-hash'));
+});
+
+test('navigations retain no callback metadata and fall back to the clean installed shell', async () => {
+  const origin = 'https://app.test';
+  const events = {}, stored = new Map(), pending = [];
+  const cache = {
+    async addAll(requests) {
+      for (const r of requests) {
+        assert.equal(r.redirect, 'error');
+        assert.equal(r.credentials, 'omit');
+        assert.equal(new URL(r.url).search, '');
+        assert.notEqual(new URL(r.url).pathname, '/offline.html');
+        stored.set(new URL(r.url).pathname, { url: r.url });
+      }
+    },
+    async put(key, response) { stored.set(key, response); },
+  };
+  let online = true;
+  runInNewContext(serviceWorker('0123456789abcdef'), {
+    self: { location: { origin }, addEventListener: (k, h) => { events[k] = h; }, skipWaiting() {} },
+    caches: { open: async () => cache, match: async path => stored.get(path) },
+    URL, Request, Response,
+    fetch: async req => {
+      if (!online) throw new Error('offline');
+      return { ok: true, type: 'basic', url: req.url, clone() { return this; } };
+    },
+  });
+  const waitUntil = task => pending.push(task);
+  events.install({ waitUntil });
+  await Promise.all(pending);
+  const navigate = async path => {
+    let response;
+    events.fetch({ request: { url: origin + path, method: 'GET', mode: 'navigate' },
+      waitUntil, respondWith: task => { response = task; } });
+    const result = await response;
+    await Promise.all(pending);
+    return result;
+  };
+  assert.equal((await navigate('/?code=qa-marker')).url, origin + '/?code=qa-marker');
+  assert.equal(stored.get('/').url, origin + '/');
+  assert.equal(stored.size, 3);
+  online = false;
+  assert.equal((await navigate('/?stuora=jobs')).url, origin + '/');
+  stored.delete('/');
+  const fallback = await navigate('/?stuora=jobs');
+  assert.match(fallback.headers.get('Content-Type'), /text\/html/);
+  assert.match(await fallback.text(), /You're offline/);
 });
 
 test('Cloudflare headers keep the Vercel security headers and never cache the worker', () => {
@@ -50,4 +98,15 @@ test('Cloudflare headers keep the Vercel security headers and never cache the wo
 test('HTML injection refuses an unexpected template', () => {
   assert.throws(() => injectHtml('<html><body></body></html>'));
   assert.equal(manifest().theme_color, '#17152F');
+});
+
+test('a static boot shell paints before the bundle: inside #root, no inline script, announced as status', () => {
+  const out = injectHtml(html);
+  assert.match(out, /<div id="root"><div id="gismate-boot" role="status" aria-live="polite"/);
+  assert.match(out, /Loading GISMATE…/);
+  const shell = out.slice(out.indexOf('<div id="root">'), out.indexOf('<script'));
+  assert.doesNotMatch(shell, /<script/i, 'no inline script (CSP script-src self)');
+  assert.doesNotMatch(shell, /on[a-z]+=/i, 'no inline event handlers');
+  assert.equal(injectHtml(out), out, 'idempotent');
+  assert.throws(() => injectHtml(html.replace('<div id="root"></div>', '<div id="app"></div>')), /#root/);
 });

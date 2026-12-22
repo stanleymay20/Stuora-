@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useLanguage } from '../i18n/LanguageProvider';
 
 export type Audience = 'members' | 'verified_students';
 
@@ -11,15 +12,16 @@ export type Audience = 'members' | 'verified_students';
 export function AudienceChoice({ value, onChange, disabled, verifiedStudent }: {
   value: Audience; onChange: (a: Audience) => void; disabled?: boolean; verifiedStudent: boolean;
 }) {
+  const { t } = useLanguage();
   if (!verifiedStudent) return null;
   const options: { v: Audience; label: string; hint: string }[] = [
-    { v: 'members', label: 'All members', hint: 'Every signed-in GISMATE member can see it.' },
-    { v: 'verified_students', label: 'Verified students only', hint: 'Only members with a verified university email can see it.' },
+    { v: 'members', label: t('audience.members'), hint: t('audience.membersHint') },
+    { v: 'verified_students', label: t('audience.verified'), hint: t('audience.verifiedHint') },
   ];
   return (
     <View style={styles.wrap} testID="audience-choice">
-      <Text style={styles.label}>Who can see this</Text>
-      <View accessibilityRole="radiogroup" accessibilityLabel="Who can see this" style={styles.row}>
+      <Text style={styles.label}>{t('audience.who')}</Text>
+      <View accessibilityRole="radiogroup" accessibilityLabel={t('audience.who')} style={styles.row}>
         {options.map(o => (
           <Pressable key={o.v} accessibilityRole="radio" accessibilityState={{ checked: value === o.v, disabled }} aria-checked={value === o.v}
             accessibilityHint={o.hint} disabled={disabled} onPress={() => onChange(o.v)}
@@ -34,8 +36,9 @@ export function AudienceChoice({ value, onChange, disabled, verifiedStudent }: {
 
 /** Marks content limited to verified students (only verified students and the author see it). */
 export function StudentOnlyBadge({ audience }: { audience?: string | null }) {
+  const { t } = useLanguage();
   if (audience !== 'verified_students') return null;
-  return <Text style={styles.badge} testID="student-only-badge" accessibilityLabel="Visible to verified students only">Verified students only</Text>;
+  return <Text style={styles.badge} testID="student-only-badge" accessibilityLabel={t('audience.badgeLabel')}>{t('audience.verified')}</Text>;
 }
 
 const styles = StyleSheet.create({

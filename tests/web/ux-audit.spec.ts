@@ -19,8 +19,10 @@ test('listing cards use locale prices, say Free, and hide internal values', asyn
   await asStudent(page); await backend(page); await withListings(page);
   await page.goto('/?stuora=housing');
   const card = page.getByRole('button', { name: 'View Bright room in a flat share' });
-  // de-DE device locale: 590 € rather than the old hard-coded €590.00.
-  await expect(card.getByText('590 € / month')).toBeVisible();
+  // Prices follow the APP language (2026-12-13), like dates: this test runs the English
+  // interface on a de-DE device, so en-GB "€590", never the old hard-coded "€590.00" and no
+  // longer the device's "590 €" inside English text. German: see i18n-core.spec.ts.
+  await expect(card.getByText('€590 / month')).toBeVisible();
   await expect(card.getByText(/Flat share \(WG\)/)).toBeVisible();
   await expect(card.getByText(/active|wg\b|Photo not added yet/)).toHaveCount(0);
   await card.click();
@@ -78,6 +80,6 @@ test('signed-out visitors get a sign-in action instead of searches that cannot r
 test('Explore shows only the chosen section categories', async ({ page }) => {
   await asStudent(page); await backend(page);
   await page.goto('/?stuora=events');
-  for (const name of ['People', 'Events', 'Trips']) await expect(page.getByRole('button', { name: `Browse ${name}`, exact: true })).toBeVisible();
-  for (const name of ['Housing', 'Marketplace', 'Jobs']) await expect(page.getByRole('button', { name: `Browse ${name}`, exact: true })).toHaveCount(0);
+  for (const name of ['People', 'Events', 'Trips', 'Housing']) await expect(page.getByRole('button', { name: `Browse ${name}`, exact: true })).toBeVisible();
+  for (const name of ['Groups', 'Marketplace', 'Jobs']) await expect(page.getByRole('button', { name: `Browse ${name}`, exact: true })).toHaveCount(0);
 });

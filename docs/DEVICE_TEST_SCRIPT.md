@@ -1,5 +1,7 @@
 # Device test script (one Android phone + one iPhone, about 15 minutes each)
 
+> **Superseded for current builds (14 Dec 2026):** use `store/GISMATE_DEVICE_ACCEPTANCE_R4.md`. Step 1.2 below (non-GISMA signup refused) contradicts the agreed open registration.
+
 Purpose: collect physical-device evidence for the 0.1.7 controlled beta and the physical-device gate in [GA_RELEASE_GATE.md](GA_RELEASE_GATE.md). The full GA gate is unchanged: a beta pass with photos disabled is not GA acceptance.
 Emulated phones in CI (Pixel 7 web, 198 browser tests on 26 Nov 2026) catch layout
 and flow bugs; they do not prove native sign-in, deep links, camera/photo access or

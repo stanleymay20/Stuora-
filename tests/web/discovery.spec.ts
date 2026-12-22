@@ -17,8 +17,8 @@ test('People requires login and reads opted-in profile fields with retry and rel
   });
   if (await page.getByText('Explore', { exact: true }).count()) await page.getByText('Explore', { exact: true }).click();
   else await page.getByText('People', { exact: true }).first().click();
-  // Explore shows only the chosen section's categories; People lives under Life.
-  await page.getByRole('button', { name: 'Open Life section' }).click();
+  // Explore shows only the chosen section's categories; People lives under Student Life.
+  await page.getByRole('button', { name: 'Open Student Life section' }).click();
   await page.getByRole('button', { name: 'Browse People', exact: true }).click();
   await expect(page.getByText(/Could not load people/)).toBeVisible();
   await page.getByRole('button', { name: 'Retry people' }).click();
@@ -46,9 +46,10 @@ test('Savings uses verified backend prices with errors, refresh and no invented 
   await expect(page.getByText('Database offer', { exact: true })).toBeVisible();
   await expect(page.getByText('Not started yet')).toHaveCount(0);
   await expect(page.getByText('Funded by Real partner record')).toBeVisible();
-  await expect(page.getByText('12,50 €', { exact: true })).toBeVisible();
-  await expect(page.getByText('8,50 €', { exact: true })).toBeVisible();
-  await expect(page.getByText('4,00 € (32%)', { exact: true })).toBeVisible();
+  // Amounts follow the app language (English here, on a de-DE device): en-GB format.
+  await expect(page.getByText('€12.50', { exact: true })).toBeVisible();
+  await expect(page.getByText('€8.50', { exact: true })).toBeVisible();
+  await expect(page.getByText('€4.00 (32%)', { exact: true })).toBeVisible();
   await expect(page.getByText(/42,80|Savings this month|Demo Partner/)).toHaveCount(0);
   await page.route('**/rest/v1/student_benefits?*', async route => {
     const kind = new URL(route.request().url()).searchParams.get('offer_kind');
@@ -81,7 +82,7 @@ test('People lets members view opt-in public profiles and filter by city without
   });
   // The account helper leaves us on Profile after sign-in. Return to Explore first.
   await page.getByText('Explore', { exact: true }).first().click();
-  await page.getByRole('button', { name: 'Open Life section' }).click();
+  await page.getByRole('button', { name: 'Open Student Life section' }).click();
   await page.getByRole('button', { name:'Browse People', exact:true }).click();
   await expect(page.getByRole('button',{name:'View Public member profile'})).toBeVisible();
   await page.getByRole('textbox',{name:'Filter people by city'}).fill('Potsdam');
@@ -111,7 +112,11 @@ test('Funding requires student access and remembers self-reported applications o
   await browse.click();
   await expect(page.getByText('Erasmus+ traineeship abroad', { exact: true })).toBeVisible();
   await expect(page.getByText(/B2 level is accepted, also without a certificate/)).toBeVisible();
-  await expect(page.getByText(/shorter than three semesters are not funded/)).toBeVisible();
+  // Verified on fes.de 14 Dec 2026: €992, +€255 with a child, up to €633 gross earnings; the
+  // three-semester rule is only on FES's undated English page, so the card says to confirm it.
+  await expect(page.getByText(/€992 a month plus health insurance, and €255 more a month if you have a child\. You may earn up to €633 gross/)).toBeVisible();
+  await expect(page.getByText(/confirm with FES before applying/)).toBeVisible();
+  await expect(page.getByText(/€400/)).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'FES information in English' })).toBeVisible();
   await page.getByRole('button', { name: 'Save opportunity' }).first().click();
   await expect(page.getByText('My status: Saved')).toBeVisible();

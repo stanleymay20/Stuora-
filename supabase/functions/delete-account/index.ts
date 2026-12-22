@@ -2,7 +2,7 @@
 // Requires a valid user JWT AND the account password, verified here (rate-limited).
 import { createClient } from "npm:@supabase/supabase-js@2.117.3";
 import { appOrigins, bearer, corsHeaders, HttpError, json, preflight, readJson } from "../_shared/http.ts";
-import { deleteAccount, type DeleteAccountDeps } from "./core.ts";
+import { deleteAccount, DetailedHttpError, type DeleteAccountDeps } from "./core.ts";
 
 const url = Deno.env.get("SUPABASE_URL");
 const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
@@ -24,6 +24,12 @@ const deps: DeleteAccountDeps = {
   async deleteUser(userId) {
     const { error } = await admin.auth.admin.deleteUser(userId);
     if (error) throw new HttpError(503, "AUTH", "Files were removed but the account could not be deleted; retry");
+  },
+  async userExists(userId) {
+    const { data, error } = await admin.auth.admin.getUserById(userId);
+    if (data?.user?.id === userId) return true;
+    if (error && (error.code === "user_not_found" || error.status === 404)) return false;
+    throw new HttpError(503, "AUTH", "Account state unknown");
   },
   async admitAttempt(userId) {
     const { data, error } = await admin.rpc("consume_account_deletion_attempt", { p_student: userId });
@@ -52,6 +58,7 @@ Deno.serve(async req => {
     const result = await deleteAccount(deps, user, body.confirmation, body.password);
     return json(200, { ok: true, removedObjects: result.removedObjects }, cors);
   } catch (err) {
+    if (err instanceof DetailedHttpError) return json(err.status, { code: err.code, error: err.message, ...err.extra }, cors);
     if (err instanceof HttpError) return json(err.status, { code: err.code, error: err.message }, cors);
     console.error("delete-account internal failure", err instanceof Error ? err.name : "unknown");
     return json(503, { code: "UNAVAILABLE", error: "Account deletion is temporarily unavailable" }, cors);

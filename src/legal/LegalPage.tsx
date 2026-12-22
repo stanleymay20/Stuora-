@@ -1,20 +1,27 @@
 import React from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { features, operator } from '../backend/features';
+import { legalDraftNotice } from './operator';
+import { useLanguage, type Language } from '../i18n/LanguageProvider';
+import { documentsDe, INDEPENDENCE_NOTICE_DE, legalTitlesDe } from './de';
 
 export type LegalDocument = 'privacy' | 'terms' | 'imprint' | 'safety' | 'verification' | 'moderation';
-export const legalTitles: Record<LegalDocument, string> = {
+const titlesEn: Record<LegalDocument, string> = {
   privacy: 'Privacy notice', terms: 'Terms of use', imprint: 'Imprint', safety: 'Community guidelines and safety',
   verification: 'University verification policy', moderation: 'Moderation and reporting',
 };
 
-type Section = { heading: string; body: string[] };
+export const legalTitles = (language: Language) => (language === 'de' ? legalTitlesDe : titlesEn);
+
+export type Section = { heading: string; body: string[] };
 
 function privacy(): Section[] {
   const optional: string[] = [];
-  if (features.aiAssistant) optional.push('GISMATE Bot (optional): when you ask the Bot a question, the text of that question — never your name, email or messages — is sent from our server to Groq, Inc. (USA) and, if Groq is unavailable, to Cloudflare, Inc. (USA) to recognise what you are looking for. Results always come from GISMATE itself. Transfers rely on the EU–US Data Privacy Framework or standard contractual clauses.');
-  if (features.externalFeeds) optional.push('Jobs and events feeds (optional): the city and search words you choose are sent from our server — not from your device — to Ticketmaster, Adzuna and/or the Bundesagentur für Arbeit to show their public listings. Opening a listing takes you to that provider, whose own privacy notice applies.');
-  if (features.cityLookup) optional.push('City check (optional): the city name you type is sent from our server to OpenStreetMap Nominatim (OpenStreetMap Foundation, UK) or, if that is unavailable, to Photon (komoot GmbH, Germany), which uses the same OpenStreetMap data. No location, GPS or IP address of yours is shared.');
+  if (features.aiAssistant) optional.push('GISMATE Bot (optional): when the Bot cannot interpret your question locally, the text you enter may be sent from our server to Groq, Inc. (USA) or, if enabled and needed, to Cloudflare, Inc. (USA) to recognise what you are looking for. Account details and message history are not automatically attached, but any personal information you type in the question may be included. Do not enter names, email addresses, private messages or other personal or sensitive information. Results always come from GISMATE itself. Transfers rely on the EU–US Data Privacy Framework or standard contractual clauses.');
+  if (features.externalFeeds) optional.push('Jobs and events feeds (optional): the city and search words you choose are sent from our server — not from your device — to the listing providers that are switched on (currently Ticketmaster; Adzuna and the Bundesagentur für Arbeit only if enabled under their terms) to show their public listings. Each listing names its provider. Details open in GISMATE. Saving a result stores its provider ID on this device under your account until removed. Sharing sends the public link through the service you choose. External links open the provider, whose privacy notice applies.');
+  if (features.cityLookup) optional.push('City check (optional, for signed-in members): the city name you type is first matched against GeoNames place data held in GISMATE’s own database, so no one else receives it (place data © GeoNames, CC BY 4.0). Only when that finds nothing — for example a city outside Germany — is the name sent from our server to OpenStreetMap Nominatim (OpenStreetMap Foundation, UK) or, if that is unavailable, to Photon (komoot GmbH, Germany), which uses the same OpenStreetMap data. No location, GPS or IP address of yours is shared.');
+  if (features.transitPlanner) optional.push('Journey planner (optional, for signed-in members): the start and destination you submit are sent from our server — not from your device — to VBB Verkehrsverbund Berlin-Brandenburg GmbH, Germany, to find public-transport connections. Your account name, email address and device location are not automatically attached to the request; an address you type may be sent to VBB as a start or destination. When caching is enabled, only qualifying station-to-station connections and matched stops are cached without a link to your account: connections can be reused for about a minute, matched stops for up to a week. Journey answers containing addresses are not cached, and typed addresses are not stored in the shared cache. Expired cache entries may remain until later cleanup.');
+  if (features.employerReview) optional.push('Employer verification (optional, at your request, Art. 6(1)(b) GDPR): the legal organisation name and work email domain you enter, your account email address, the request status and decision dates. The platform administrator sees these to check your authority to post for the organisation. Vacancies you publish as a verified employer are linked to the request. The request is deleted with your account.');
   return [
     { heading: 'Controller', body: [`${operator.name}, ${operator.address}. Email: ${operator.email}. Privacy contact: ${operator.privacyContact}.`] },
     { heading: 'What we process and why', body: [
@@ -36,13 +43,13 @@ function privacy(): Section[] {
       `You may complain to a data-protection supervisory authority, for example ${operator.supervisoryAuthority}.`,
     ] },
     { heading: 'Device storage and cookies', body: [
-      'GISMATE sets no advertising or analytics cookies and uses no tracking tools, so no cookie banner is shown. It stores only what is strictly necessary for the service you asked for (§ 25(2) no. 2 TDDDG): your sign-in session, your chosen city and, on the web, an offline copy of the app’s own files so it can open without a connection. None of this is shared with third parties.',
+      'GISMATE sets no advertising or analytics cookies and uses no tracking tools, so no cookie banner is shown. It stores only what is strictly necessary for the service you asked for (§ 25(2) no. 2 TDDDG): your sign-in session, your chosen city and language, your arrival plan, your notes on funding offers, the results you saved from event and job providers and, on the web, an offline copy of the app’s own files so it can open without a connection. None of this is shared with third parties. Deleting your account in the app also removes your entries on that device, but not on other devices you have used; if something cannot be removed, the app tells you.',
     ] },
     { heading: 'Downloading and deleting your data', body: [
       'Profile → Download my data gives you a machine-readable (JSON) copy of your account, profile, listings and photos, saved items, conversations, messages you sent, groups and posts, reports you filed, blocks, notices, university verifications and requests, and the audience you chose for your content (Art. 15 and 20 GDPR). You can download it up to five times a day.',
-      'Profile → Delete account removes your account immediately and permanently. Your profile, listings and photos, saved items, group memberships and posts, messages you sent, university verifications and requests, and reports you filed are deleted with it. What is kept is listed under "How long we keep data". Deleting your account cannot be undone; download your data first if you want a copy.',
+      'Profile → Delete account deletes your account permanently, without a waiting period. The app confirms the deletion; if it cannot confirm it, it says so and lets you check again. Your profile, listings and photos, saved items, group memberships and posts, messages you sent, university verifications and requests, and reports you filed are deleted with it. What is kept is listed under "How long we keep data". Deleting your account cannot be undone; download your data first if you want a copy.',
     ] },
-    { heading: 'No tracking, no advertising', body: ['GISMATE uses no advertising trackers and does not sell personal data. Device storage is used only to keep you signed in and to remember your selected city.'] },
+    { heading: 'No tracking, no advertising', body: ['GISMATE uses no advertising trackers and does not sell personal data.'] },
   ];
 }
 
@@ -59,7 +66,7 @@ function terms(): Section[] {
       'Only post genuine offers, jobs, trips and events that you are entitled to make. Do not post prohibited, illegal, discriminatory, misleading or unsafe content, and do not harass other members. Follow the community guidelines.',
       'You keep the rights to your content and allow GISMATE to display it within the service for as long as it is published.',
     ] },
-    { heading: 'Deals between students', body: ['GISMATE does not take part in, guarantee or process payments for deals between students. Never pay a deposit before viewing a room or meeting the seller, and never share bank or identity documents in messages.'] },
+    { heading: 'Deals between members', body: ['GISMATE does not take part in, guarantee or process payments for deals between members. Never pay a deposit before viewing a room or meeting the seller, and never share bank or identity documents in messages.'] },
     { heading: 'Moderation', body: ['We may remove content or suspend accounts that break these terms. You will be told why in your GISMATE notices and can reply to the contact address below if you disagree.'] },
     { heading: 'External listings', body: ['Jobs and events marked with a provider name come from that provider. GISMATE does not check or guarantee them, and the provider’s terms apply once you follow a link.'] },
     { heading: 'Liability', body: ['We are liable without limitation for intent and gross negligence and for injury to life, body or health. For slight negligence we are liable only for breaches of essential obligations and limited to typical, foreseeable damage. Statutory consumer rights are unaffected.'] },
@@ -72,6 +79,7 @@ function imprint(): Section[] {
     { heading: 'Provider (§ 5 DDG)', body: [operator.name, operator.address, `Represented by: ${operator.representative}`] },
     { heading: 'Contact', body: [`Email: ${operator.email}`] },
     { heading: 'Independence', body: [INDEPENDENCE_NOTICE] },
+    ...(features.transitPlanner ? [{ heading: 'Timetable data', body: ['Public-transport connections: VBB Verkehrsverbund Berlin-Brandenburg GmbH (vbb.de). Timetable data is provided without guarantee; check your journey with VBB before you travel.'] }] : []),
     ...(operator.register ? [{ heading: 'Register', body: [operator.register] }] : []),
     ...(operator.vatId ? [{ heading: 'VAT ID (§ 27a UStG)', body: [operator.vatId] }] : []),
     { heading: 'Responsible for content (§ 18(2) MStV)', body: [`${operator.representative}, ${operator.address}`] },
@@ -139,18 +147,22 @@ function safety(): Section[] {
   ];
 }
 
-const documents: Record<LegalDocument, () => Section[]> = { privacy, terms, imprint, safety, verification, moderation };
-
+const documents: Record<Language, Record<LegalDocument, () => Section[]>> = {
+  en: { privacy, terms, imprint, safety, verification, moderation },
+  de: documentsDe(features, operator),
+};
 export default function LegalPage({ document, onNavigate }: { document: LegalDocument; onNavigate: (doc: LegalDocument) => void }) {
+  const { language } = useLanguage();
+  const draftNotice = legalDraftNotice(operator, language);
   return (
     <View style={styles.card} testID={`legal-${document}`}>
-      <Text accessibilityRole="header" style={styles.title}>{legalTitles[document]}</Text>
-      {operator.placeholder ? (
-        <Text accessibilityRole="alert" style={styles.draft}>Draft for review: operator details are not complete yet. This build must not be used publicly.</Text>
+      <Text accessibilityRole="header" style={styles.title}>{legalTitles(language)[document]}</Text>
+      {draftNotice ? (
+        <Text accessibilityRole="alert" style={styles.draft}>{draftNotice}</Text>
       ) : null}
-      {documents[document]().map(section => (
+      {documents[language][document]().map(section => (
         <View key={section.heading} style={styles.section}>
-          <Text accessibilityRole="header" style={styles.heading}>{section.heading}</Text>
+          <Text accessibilityRole="header" aria-level={2} style={styles.heading}>{section.heading}</Text>
           {section.body.map((paragraph, i) => <Text key={i} style={styles.body}>{paragraph}</Text>)}
         </View>
       ))}
@@ -163,21 +175,22 @@ export default function LegalPage({ document, onNavigate }: { document: LegalDoc
 export const INDEPENDENCE_NOTICE = 'GISMATE is an independent platform open to everyone. It is not operated, endorsed or sponsored by any university, including Gisma University of Applied Sciences.';
 
 export function LegalLinks({ current, onNavigate }: { current?: LegalDocument; onNavigate: (doc: LegalDocument) => void }) {
+  const { language } = useLanguage();
   return (
     <View style={styles.footer}>
     <View style={styles.links} accessibilityRole="none">
-      {(Object.keys(legalTitles) as LegalDocument[]).filter(d => d !== current).map(doc => (
+      {(Object.keys(titlesEn) as LegalDocument[]).filter(d => d !== current).map(doc => (
         <Pressable key={doc} accessibilityRole="link" onPress={() => onNavigate(doc)} style={styles.link}>
-          <Text style={styles.linkText}>{legalTitles[doc]}</Text>
+          <Text style={styles.linkText}>{legalTitles(language)[doc]}</Text>
         </Pressable>
       ))}
       {!operator.placeholder ? (
         <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(`mailto:${operator.email}`)} style={styles.link}>
-          <Text style={styles.linkText}>Contact</Text>
+          <Text style={styles.linkText}>{language === 'de' ? 'Kontakt' : 'Contact'}</Text>
         </Pressable>
       ) : null}
     </View>
-    <Text style={styles.independence} testID="independence-notice">{INDEPENDENCE_NOTICE}</Text>
+    <Text style={styles.independence} testID="independence-notice">{language === 'de' ? INDEPENDENCE_NOTICE_DE : INDEPENDENCE_NOTICE}</Text>
     </View>
   );
 }

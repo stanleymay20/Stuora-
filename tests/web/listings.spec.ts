@@ -100,7 +100,13 @@ function api() {
 async function explore(page: Page, category: string) {
   if (await page.getByText('Explore', { exact: true }).count()) await page.getByText('Explore', { exact: true }).click();
   else await page.getByText(category, { exact: true }).first().click();
-  await page.getByRole('button', { name: `Browse ${category}`, exact: true }).click();
+  // Explore shows one section at a time (University / Student Life / Careers & Marketplace).
+  const browse = page.getByRole('button', { name: `Browse ${category}`, exact: true });
+  if (!(await browse.count())) {
+    const section = ['Marketplace', 'Jobs'].includes(category) ? 'Careers & Marketplace' : category === 'Groups' ? 'University' : 'Student Life';
+    await page.getByRole('button', { name: `Open ${section} section` }).click();
+  }
+  await browse.click();
 }
 for (const category of ['Housing', 'Marketplace']) for (const closure of ['archive', 'fulfil']) {
   test(`${category}: publish, second-client read, reload, edit and ${closure}`, async ({ page, browser }) => {
@@ -200,7 +206,7 @@ test('anonymous posting gate, listing read failure, validation and save retry pr
   await page.getByLabel('Listing city').fill('Aachen');
   await page.getByLabel('Price (EUR)').fill('-1');
   await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
-  await expect(page.getByText(/Enter a EUR price/)).toBeVisible(); expect(data.rows).toHaveLength(0);
+  await expect(page.getByText(/Enter a price in euros from 0 to 9,999,999.99/)).toBeVisible(); expect(data.rows).toHaveLength(0);
   await page.getByLabel('Price (EUR)').fill('35.50'); data.fail('save_student_listing');
   await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
   await expect(page.getByText(/Could not save. Your input is preserved./)).toBeVisible();

@@ -51,11 +51,17 @@ export function serviceWorker(version) {
 const VERSION = '${version}';
 const SHELL = 'gismate-shell-' + VERSION;
 const STATIC = 'gismate-static-' + VERSION;
-const SHELL_URLS = ['/', '/offline.html', '/manifest.webmanifest', '/icons/icon-192.png'];
+// Cloudflare redirects /offline.html to /offline. Embed that small fallback so
+// install never depends on a host rewrite and can reject all network redirects.
+const SHELL_URLS = ['/', '/manifest.webmanifest', '/icons/icon-192.png'];
+const OFFLINE_HTML = ${JSON.stringify(offlinePage())};
 const CACHEABLE = /^\\/(_expo\\/static|icons|assets)\\//;
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(SHELL_URLS)).then(() => self.skipWaiting()));
+  const shellRequests = SHELL_URLS.map(path => new Request(new URL(path, self.location.origin), {
+    redirect: 'error', credentials: 'omit', cache: 'reload',
+  }));
+  event.waitUntil(caches.open(SHELL).then(cache => cache.addAll(shellRequests)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', event => {
@@ -71,20 +77,16 @@ self.addEventListener('fetch', event => {
   // Cross-origin traffic (backend, functions, providers) is never handled here.
   if (url.origin !== self.location.origin) return;
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).then(response => {
-      // The shell is stored under '/' only, never under the visited URL, so
-      // query strings (including sign-in callbacks) are not kept in the cache.
-      if (response.ok && response.type === 'basic') {
-        const copy = response.clone();
-        event.waitUntil(caches.open(SHELL).then(cache => cache.put('/', copy)));
-      }
-      return response;
-    }).catch(async () => (await caches.match('/', { cacheName: SHELL })) || (await caches.match('/offline.html')) || Response.error()));
+    // Response.url preserves callback parameters even under a clean cache key.
+    // Only the install step may populate the offline shell.
+    event.respondWith(fetch(request).catch(async () =>
+      (await caches.match('/', { cacheName: SHELL })) ||
+      new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })));
     return;
   }
   if (CACHEABLE.test(url.pathname) && !url.search) {
     event.respondWith(caches.match(request).then(hit => hit || fetch(request).then(response => {
-      if (response.ok && response.type === 'basic') {
+      if (response.ok && response.type === 'basic' && !response.redirected && response.url === url.href) {
         const copy = response.clone();
         event.waitUntil(caches.open(STATIC).then(cache => cache.put(request, copy)));
       }
@@ -144,11 +146,23 @@ const HEAD_TAGS = [
   '<meta name="description" content="Housing, marketplace, jobs, trips, events and community for students and newcomers. Independent platform, open to everyone." />',
 ];
 
+// Painted immediately, before the JavaScript bundle arrives; React's first render
+// replaces everything inside #root. Static markup and inline styles only (the CSP
+// allows inline styles, not inline scripts). Contrast: #11162F and #4325C9 on
+// #F7F7FB both exceed 4.5:1. role=status announces loading to screen readers.
+export const BOOT_SHELL = '<div id="root"><div id="gismate-boot" role="status" aria-live="polite" '
+  + 'style="display:flex;flex:1;flex-direction:column;align-items:center;justify-content:center;min-height:100%;'
+  + 'background:#F7F7FB;color:#11162F;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;gap:12px">'
+  + '<span style="font-size:28px;font-weight:800;letter-spacing:0.5px">GISMATE</span>'
+  + '<span style="font-size:15px;color:#4325C9">Loading GISMATE…</span></div></div>';
+
 export function injectHtml(html) {
   if (!html.includes('</head>') || !html.includes('</body>')) throw new Error('Unexpected index.html layout');
   if (html.includes('rel="manifest"')) return html; // idempotent
+  if (!html.includes('<div id="root"></div>')) throw new Error('Unexpected index.html layout: empty #root not found');
   return html
     .replace('</head>', HEAD_TAGS.join('\n') + '\n</head>')
+    .replace('<div id="root"></div>', BOOT_SHELL)
     .replace('</body>', '<script src="/register-sw.js" defer></script>\n</body>');
 }
 
@@ -156,7 +170,8 @@ export function postExport(dist) {
   const indexFile = join(dist, 'index.html');
   if (!existsSync(indexFile)) throw new Error('Run the web export first: dist/index.html is missing');
   const html = injectHtml(readFileSync(indexFile, 'utf8'));
-  const version = createHash('sha256').update(html).digest('hex').slice(0, 16);
+  // Invalidate previous caches even when only the worker's storage policy changes.
+  const version = createHash('sha256').update(html).update(serviceWorker('0000000000000000')).digest('hex').slice(0, 16);
   mkdirSync(join(dist, 'icons'), { recursive: true });
   for (const icon of ICONS) writeFileSync(join(dist, icon.file), renderPng(icon.size, icon.opts));
   writeFileSync(join(dist, 'manifest.webmanifest'), JSON.stringify(manifest(), null, 2) + '\n');

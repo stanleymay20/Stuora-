@@ -1045,7 +1045,9 @@ test('Audit R-03: reinstall accepts the retained trigger under Supabase column t
     await db.exec(UP('20261212130000_employer_review_hardening'));
     await db.exec(UP('20261213010000_employer_shutdown'));
   }
-  assert.equal((await db.query("select count(*)::int n from pg_trigger where tgrelid='auth.users'::regclass and not tgisinternal")).rows[0].n, 1);
+  // Exactly the known triggers remain after repeated reinstalls: no stray or duplicate one.
+  assert.deepEqual((await db.query("select tgname from pg_trigger where tgrelid='auth.users'::regclass and not tgisinternal order by tgname")).rows.map(r => r.tgname),
+    ['account_rate_windows_forgotten', 'employer_address_changed']);
 });
 
 test('Audit R-04: reinstall rejects a retained trigger that is disabled or not in origin mode', async t => {
@@ -1118,4 +1120,229 @@ test('Audit E-04: the shutdown rollback removes only its checks', async t => {
   assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,1,'pre-fix behaviour restored');
   await db.exec(UP('20261213010000_employer_shutdown'));
   assert.equal((await rows(Q,`select id from public.listings where id='${job}'`)).length,0,'reapplies cleanly');
+});
+
+test('R-15: listings closed by a suspension stay closed after reinstatement; only their owner can republish them, one by one', async t => {
+  const { db, as, deny, rows, listing } = await world();
+  t.after(() => db.close());
+  const desk = await listing(P, 'marketplace', 'Desk lamp');
+  const room = await listing(P, 'housing', 'Bright room');
+  const job = await activity(as, P, 'job');
+  await db.exec(`update public.listings set review_status = 'approved', reviewed_at = now() where id = '${job}'`);
+  const closedBefore = await listing(P, 'marketplace', 'Old chair');
+  await as(P, `update public.listings set status = 'closed' where id = '${closedBefore}'`);
+  const other = await listing(Q, 'marketplace', 'Quinn bike');
+  const r = (await as(Q, `select public.report_content('listing','${desk}','spam','QA suspension test') id`)).rows[0].id;
+  await as(M, `select public.moderate_report('${r}','suspend_user','Repeated spam listings.')`);
+  const state = async () => Object.fromEntries((await db.query(`select id, status::text s, review_status rs from public.listings where owner_id = '${P}'`)).rows.map(x => [x.id, `${x.s}/${x.rs}`]));
+  // Suspension closed every open listing; the record holds exactly those, not the one P had closed himself.
+  assert.deepEqual((await db.query(`select listing_id from private.suspension_closed_listings order by listing_id`)).rows.map(x => x.listing_id).sort(), [desk, room, job].sort());
+  // While suspended: nothing can be republished and nothing is offered.
+  assert.deepEqual(await rows(P, `select * from public.my_republishable_listings()`), []);
+  await deny(P, `select public.republish_listing_after_suspension('${desk}')`);
+  await as(M, `select public.lift_suspension('${P}', 'Appeal accepted after review.')`);
+  // Reinstated: still closed; the notice says so; the explanation exists in German.
+  assert.ok(Object.values(await state()).every(v => v.startsWith('closed')));
+  const notice = (await rows(P, `select message from public.moderation_notices where kind = 'suspension_lifted'`))[0].message;
+  assert.equal(notice, 'Your GISMATE account suspension was lifted. Appeal accepted after review. Listings closed during the suspension stay closed. You can republish each one from your account page.');
+  assert.deepEqual((await rows(P, `select * from public.my_republishable_listings() id`)).map(x => x.id).sort(), [desk, room, job].sort());
+  // Refusals: someone else's listing, a listing P closed himself, a direct status update, a stranger, signed out, the table itself.
+  await deny(Q, `select public.republish_listing_after_suspension('${desk}')`);
+  await deny(P, `select public.republish_listing_after_suspension('${closedBefore}')`);
+  await deny(P, `select public.republish_listing_after_suspension('${other}')`);
+  await deny(P, `update public.listings set status = 'active' where id = '${desk}'`);
+  await assert.rejects(as(null, `select public.republish_listing_after_suspension('${desk}')`), e => e.code === '42501');
+  await assert.rejects(as(P, `select * from private.suspension_closed_listings`), e => e.code === '42501');
+  // The marker alone does not help a member: his own session is never the table owner.
+  await db.exec(`select set_config('gismate.republish_listing', '${desk}', false)`);
+  await deny(P, `update public.listings set status = 'active' where id = '${desk}'`);
+  await db.exec(`select set_config('gismate.republish_listing', '', false)`);
+  // Republish one by one: marketplace and housing go back online; the job goes back to review.
+  await as(P, `select public.republish_listing_after_suspension('${desk}')`);
+  await as(P, `select public.republish_listing_after_suspension('${job}')`);
+  const s = await state();
+  assert.equal(s[desk], 'active/not_required');
+  assert.equal(s[job], 'active/pending');
+  assert.equal(s[room], 'closed/not_required');
+  assert.equal(s[closedBefore], 'closed/not_required');
+  // Others see the republished item, not the job awaiting review; a second republish is refused.
+  assert.equal((await rows(Q, `select id from public.listings where id in ('${desk}','${job}')`)).map(x => x.id).join(), desk);
+  await deny(P, `select public.republish_listing_after_suspension('${desk}')`);
+  assert.deepEqual((await rows(P, `select * from public.my_republishable_listings() id`)).map(x => x.id), [room]);
+  // A notice without suspension-closed listings carries no extra sentence.
+  const r2 = (await as(P, `select public.report_content('listing','${other}','spam','QA second test') id`)).rows[0].id;
+  await as(M, `select public.moderate_report('${r2}','suspend_user','Second suspension test.')`);
+  await db.exec(`delete from private.suspension_closed_listings where owner_id = '${Q}'`);
+  await as(M, `select public.lift_suspension('${Q}', 'Second appeal accepted.')`);
+  assert.equal((await rows(Q, `select message from public.moderation_notices where kind = 'suspension_lifted'`))[0].message,
+    'Your GISMATE account suspension was lifted. Second appeal accepted.');
+});
+
+test('R-15: an employer vacancy closed by a suspension is never republished through the member path; rollback restores the reviewed functions', async t => {
+  const { db, as, deny } = await world();
+  t.after(() => db.close());
+  const item = await activity(as, P, 'job');
+  // Model an approved employer's vacancy closed during a suspension (set up directly, as the service would).
+  await db.exec(`insert into private.employer_requests(applicant, company, domain, state) values ('${P}','QA Employer','example.test','approved');
+    insert into private.employer_jobs(listing_id, request_id) select '${item}', request_id from private.employer_requests where applicant = '${P}';
+    insert into public.account_suspensions(user_id, reason) values ('${P}', 'Suspended for this test.');
+    update public.listings set status = 'closed' where id = '${item}';`);
+  // Closed while suspended, yet not recorded: employer vacancies return through employer review only.
+  assert.equal((await db.query(`select count(*)::int n from private.suspension_closed_listings where listing_id = '${item}'`)).rows[0].n, 0);
+  // Even a record written by mistake is refused by the function's own check.
+  await db.exec(`delete from public.account_suspensions where user_id = '${P}';
+    insert into private.suspension_closed_listings(listing_id, owner_id) values ('${item}','${P}');`);
+  assert.equal((await db.query(`select count(*)::int n from private.employer_jobs where listing_id = '${item}'`)).rows[0].n, 1);
+  await deny(P, `select public.republish_listing_after_suspension('${item}')`);
+  assert.equal((await db.query(`select status::text s from public.listings where id = '${item}'`)).rows[0].s, 'closed');
+  const md5 = async f => (await db.query(`select md5(prosrc) m from pg_proc where oid = '${f}'::regprocedure`)).rows[0].m;
+  await db.exec(readFileSync(new URL('../supabase/rollback/20261221090000_republish_after_suspension.down.sql', import.meta.url), 'utf8'));
+  assert.equal(await md5('private.enforce_listing_integrity()'), 'cebb5e1181b149faab2149cb09111797');
+  assert.equal(await md5('public.lift_suspension(uuid,text)'), '4a1e447bd73ef185cb4b506426e6d5b9');
+  assert.equal(await md5('public.moderate_report(uuid,text,text)'), '3907d80573f7a3c69b637d14a4446422');
+  assert.equal((await db.query(`select to_regclass('private.suspension_closed_listings') t`)).rows[0].t, null);
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261221090000_republish_after_suspension.sql', import.meta.url), 'utf8'));
+});
+
+test('R-15: explicit takedowns cannot be republished, even if suspension closed the item first', async t => {
+  const { db, as, deny, rows, listing } = await world();
+  t.after(() => db.close());
+  const removed = await listing(P, 'marketplace', 'QA removed item');
+  const eligible = await listing(P, 'marketplace', 'QA eligible item');
+  const suspension = (await as(Q, `select public.report_content('listing','${removed}','spam','QA suspension test') id`)).rows[0].id;
+  const takedown = (await as(S2, `select public.report_content('listing','${removed}','spam','QA removal test') id`)).rows[0].id;
+  await as(M, `select public.moderate_report('${suspension}','suspend_user','Repeated spam listings.')`);
+  assert.equal((await db.query(`select count(*)::int n from private.suspension_closed_listings where listing_id = '${removed}'`)).rows[0].n, 1);
+  await as(M, `select public.moderate_report('${takedown}','remove_content','Independent content removal.')`);
+  await as(M, `select public.lift_suspension('${P}', 'Appeal accepted after review.')`);
+  assert.deepEqual((await rows(P, 'select * from public.my_republishable_listings() id')).map(x => x.id), [eligible]);
+  await deny(P, `select public.republish_listing_after_suspension('${removed}')`);
+  await as(P, `select public.republish_listing_after_suspension('${eligible}')`);
+  assert.equal((await db.query(`select status::text s from public.listings where id = '${removed}'`)).rows[0].s, 'closed');
+});
+
+test('R-15: a privileged close during suspension creates no eligibility; absent reopen marker fails closed', async t => {
+  const { db, as, deny, listing } = await world();
+  t.after(() => db.close());
+  const item = await listing(P, 'marketplace', 'QA independent closure');
+  await db.exec(`select set_config('request.jwt.claim.sub', '', false);
+    insert into public.account_suspensions(user_id,reason) values ('${P}','QA simulated suspension');
+    update public.listings set status = 'closed' where id = '${item}';`);
+  assert.equal((await db.query(`select count(*)::int n from private.suspension_closed_listings where listing_id = '${item}'`)).rows[0].n, 0);
+  await as(M, `select public.lift_suspension('${P}', 'Appeal accepted after review.')`);
+  await deny(P, `select public.republish_listing_after_suspension('${item}')`);
+  try {
+    await db.exec(`select set_config('request.jwt.claim.sub', '${P}', false)`);
+    // Privileged owner context, but no transaction-local marker has ever been set.
+    assert.equal((await db.query("select current_setting('gismate.republish_listing',true) s")).rows[0].s, null);
+    await assert.rejects(db.exec(`update public.listings set status = 'active' where id = '${item}'`), e => e.code === '42501');
+  } finally { await db.exec("select set_config('request.jwt.claim.sub', '', false)"); }
+});
+
+// 20261222090000_job_sources (reviews of #145 and #151): provenance is affirmative ('member' recorded at
+// creation, 'employer' when a vacancy row is created) and immutable; legacy jobs are 'unknown'; the
+// rollback keeps the ledger; a false verification, a deleted request or a lost ledger never yields
+// 'community'; only visible job listings are answered; bounded.
+const jobSourcesSql = () => readFileSync(new URL('../supabase/migrations/20261222090000_job_sources.sql', import.meta.url), 'utf8');
+const jobSourcesDown = () => readFileSync(new URL('../supabase/rollback/20261222090000_job_sources.down.sql', import.meta.url), 'utf8');
+test('U-15: job_sources tells employer vacancies, community jobs and unconfirmable ones apart', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='member@work.example' where id='${P}'`);
+  const rid = (await rows(P, "select public.request_employer_review('Test Employer','work.example') id"))[0].id;
+  await as(ADM, `select public.decide_employer('${rid}','approved')`);
+  const vacancy = (await rows(P, `select public.submit_employer_job('${rid}','members','Research assistant','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  const pendingVacancy = (await rows(P, `select public.submit_employer_job('${rid}','members','Second vacancy','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M, `select public.review_student_activity('${vacancy}','approve','Employer and pay checked.')`);
+  // The employer's own member-route job is a community post: it never went through employer review.
+  const studentRoute = (await rows(P, `select public.publish_student_activity('job','Tutor','Köln','x','{"company_name":"Test Employer","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}') id`))[0].id;
+  const community = (await rows(Q, `select public.publish_student_activity('job','Babysitting','Köln','x','{"company_name":"Family","compensation_text":"EUR 14/hour","workplace_mode":"onsite"}') id`))[0].id;
+  for (const j of [studentRoute, community]) await as(M, `select public.review_student_activity('${j}','approve','Checked by moderation.')`);
+  const origin = async id => (await db.query(`select origin from private.listing_origin where listing_id='${id}'`)).rows[0]?.origin ?? null;
+  assert.deepEqual([await origin(vacancy), await origin(pendingVacancy), await origin(studentRoute), await origin(community)], ['employer', 'employer', 'member', 'member']);
+  const unknown = '00000000-0000-4000-8000-0000000000ff';
+  const call = ids => `select listing_id::text id, source from public.job_sources(array[${ids.map(i => `'${i}'`).join(',')}]::uuid[]) order by 1`;
+  const map = async (who, ids) => Object.fromEntries((await rows(who, call(ids))).map(r => [r.id, r.source]));
+  assert.deepEqual(await map(Q, [vacancy, pendingVacancy, studentRoute, community, unknown, vacancy]),
+    { [vacancy]: 'employer', [studentRoute]: 'community', [community]: 'community' });
+  assert.equal((await rows(Q, `select public.is_employer_job('${vacancy}') ok`))[0].ok, true);
+
+  // Feature off: the vacancy is unconfirmable, not community; community stays community.
+  await db.exec('delete from private.employer_window');
+  assert.deepEqual(await map(Q, [vacancy, community]), { [vacancy]: 'unavailable', [community]: 'community' });
+  await db.exec(openEmployerTrial);
+
+  // Provenance is immutable: no downgrade, no member->unknown, no relabel by anyone (owner included).
+  await assert.rejects(db.query(`update private.listing_origin set origin='member' where listing_id='${vacancy}'`), e => e.code === '42501');
+  await assert.rejects(db.query(`update private.listing_origin set origin='unknown' where listing_id='${community}'`), e => e.code === '42501');
+  await deny(Q, 'select * from private.listing_origin');
+  await deny(P, `update private.listing_origin set origin='member' where listing_id='${vacancy}'`);
+  await deny(P, `insert into private.listing_origin(listing_id, origin) values ('${unknown}','member')`);
+
+  // Rollback keeps the ledger; while rolled back the RPC is gone, recording continues.
+  await db.exec(jobSourcesDown());
+  assert.equal((await db.query("select to_regprocedure('public.job_sources(uuid[])') f")).rows[0].f, null);
+  assert.equal(await origin(vacancy), 'employer');
+  const duringRollback = (await rows(Q, `select public.publish_student_activity('job','Nachhilfe','Köln','x','{"company_name":"Quinn Nachhilfe","compensation_text":"EUR 15/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${duringRollback}','approve','Checked by moderation.')`);
+  assert.equal(await origin(duringRollback), 'member');
+  // The worst case the review named: the vacancy's employer request is deleted while rolled back
+  // (its employer_jobs row cascades away), the vacancy stays active, then the migration is reapplied.
+  // (The integrity trigger refuses to reactivate a revoked employer's vacancy, so the request goes first.)
+  await db.exec(`delete from private.employer_requests where request_id='${rid}';
+    update public.listings set status='active', review_status='approved' where id='${vacancy}'`);
+  assert.equal((await db.query(`select count(*)::int n from private.employer_jobs where listing_id='${vacancy}'`)).rows[0].n, 0);
+  await db.exec(jobSourcesSql());
+  assert.equal(await origin(vacancy), 'employer');
+  assert.deepEqual(await map(Q, [vacancy, duringRollback, community]), { [vacancy]: 'unavailable', [duringRollback]: 'community', [community]: 'community' });
+
+  // Legacy job from before the migration (no ledger row): 'unknown', shown as unavailable, never community.
+  // Even after the separate destructive ledger removal, a reapply never yields community.
+  const legacy = (await rows(Q, `select public.publish_student_activity('job','Alt','Köln','x','{"company_name":"Altbau GmbH","compensation_text":"EUR 13/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${legacy}','approve','Checked by moderation.')`);
+  await db.exec(`drop trigger listing_origin_immutable on private.listing_origin; delete from private.listing_origin where listing_id='${legacy}'`);
+  await db.exec(jobSourcesSql());
+  assert.equal(await origin(legacy), 'unknown');
+  assert.deepEqual(await map(Q, [legacy]), { [legacy]: 'unavailable' });
+  await db.exec(`drop trigger listings_record_job_origin on public.listings; drop trigger employer_jobs_record_origin on private.employer_jobs;
+    drop table private.listing_origin;`);
+  await db.exec(jobSourcesSql());
+  assert.deepEqual(await map(Q, [vacancy, community, legacy]), { [vacancy]: 'unavailable', [community]: 'unavailable', [legacy]: 'unavailable' });
+
+  // A gap in the ledger (a job with no provenance row at all) is unavailable, never community.
+  const gap = (await rows(Q, `select public.publish_student_activity('job','Lücke','Köln','x','{"company_name":"Gap GmbH","compensation_text":"EUR 14/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${gap}','approve','Checked by moderation.')`);
+  await db.exec(`delete from private.listing_origin where listing_id='${gap}'`);
+  assert.deepEqual(await map(Q, [gap]), { [gap]: 'unavailable' });
+
+  // Closed, or not visible to the caller: no row at all.
+  const fresh = (await rows(Q, `select public.publish_student_activity('job','Kellner','Köln','x','{"company_name":"Bar Mitte","compensation_text":"EUR 14/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${fresh}','approve','Checked by moderation.')`);
+  assert.deepEqual(await map(S2, [fresh]), { [fresh]: 'community' });
+  await db.exec(`update public.listings set status='closed' where id='${fresh}'`);
+  assert.deepEqual(await map(S2, [fresh]), {});
+  const studentsOnly = (await rows(S1, `select public.publish_student_activity_for_audience('verified_students','job','Student assistant','Köln','x','{"company_name":"Lab","compensation_text":"EUR 15/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${studentsOnly}','approve','Checked by moderation.')`);
+  assert.deepEqual(await map(S2, [studentsOnly]), { [studentsOnly]: 'community' });
+  assert.deepEqual(await rows(Q, `select id from public.listings where id='${studentsOnly}'`), []);
+  assert.deepEqual(await map(Q, [studentsOnly]), {});
+
+  // Callers: visitors refused; unconfirmed and suspended get nothing; more than 24 ids refused.
+  await deny(null, call([community]));
+  assert.deepEqual(await map(U, [studentsOnly]), {});
+  await db.exec(`insert into public.account_suspensions(user_id,reason) values ('${S2}','Suspended for review.')`);
+  assert.deepEqual(await map(S2, [studentsOnly]), {});
+  await db.exec(`delete from public.account_suspensions where user_id='${S2}'`);
+  await deny(Q, call(Array.from({ length: 25 }, (_, n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`)), '22023');
+  assert.equal((await rows(Q, call(Array.from({ length: 24 }, () => community)))).length, 1);
+
+  // Deletion: removing a listing (as account deletion does) removes its provenance row too.
+  await db.exec(`delete from public.listings where id='${studentsOnly}'`);
+  assert.equal(await origin(studentsOnly), null);
+  // Account deletion (auth user removed): the member's jobs and their provenance rows go with it.
+  const qJobs = (await db.query(`select id from public.listings where owner_id='${Q}' and kind='job'`)).rows.map(r => r.id);
+  assert.ok(qJobs.length >= 3);
+  await db.exec(`delete from auth.users where id='${Q}'`);
+  assert.equal((await db.query(`select count(*)::int n from private.listing_origin where listing_id = any($1::uuid[])`, [qJobs])).rows[0].n, 0);
 });

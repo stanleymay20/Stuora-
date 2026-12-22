@@ -10,7 +10,9 @@
     ]
   },
   "exclude": [
-    "supabase/functions/**/*"
+    "scripts/ai/**/*",
+    "supabase/functions/**/*",
+    "deploy/**/*"
   ],
   "include": [
     "**/*.ts",

@@ -2,8 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { EditorialImage } from '../ui/EditorialImage';
-import { EmployerPanel, EmployerBadge } from './EmployerPanel';
+import { EmployerPanel, EmployerBadge, VerifiedEmployerLabel, useVerifiedEmployerJobs } from './EmployerPanel';
 import { ActivityComposer, ActivityResponse } from './ActivityActions';
+import { useAuth } from '../account/AuthProvider';
+import JourneyPlanner from '../transit/JourneyPlanner';
+import { localeTag, useLanguage } from '../i18n/LanguageProvider';
+import type { MessageKey } from '../i18n/messages';
 import ExternalFeed from './ExternalFeed';
 import { features } from '../backend/features';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
@@ -32,6 +36,8 @@ type Entry = {
   // Jobs, Trips and Events are published only after GISMATE moderators approve them.
   // Other students never receive pending or rejected posts; only their author does.
   review: 'pending' | 'approved' | 'rejected';
+  /** Who can see it; drives the "verified students only" badge. */
+  audience: string | null;
   details: Detail;
 };
 
@@ -43,19 +49,20 @@ const DETAIL: Record<CommunityCategory, 'trip_details' | 'job_details' | 'event_
 };
 const MAX_PAGE = 24;
 function safeLike(input: string) { return input.replace(/[\\%_]/g, '\\$&'); }
-function formatDate(value: string | null | undefined) {
-  if (!value) return 'Date not provided';
+type T = (key: MessageKey, vars?: Record<string, string | number>) => string;
+// Dates in the app language (German: "14.05.2027, 18:30"), always Berlin time.
+function formatDate(value: string | null | undefined, locale: string, t: T) {
+  if (!value) return t('community.dateMissing');
   const date = new Date(value);
   return Number.isFinite(date.getTime())
-    ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Berlin' }).format(date)
-    : 'Date unavailable';
+    ? new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Berlin' }).format(date)
+    : t('community.dateInvalid');
 }
 function ReviewNotice({ review }: { review: Entry['review'] }) {
+  const { t } = useLanguage();
   if (review === 'approved') return null;
   return <Text accessibilityRole="text" style={styles.reviewNotice}>
-    {review === 'pending'
-      ? 'Awaiting GISMATE review. Only you can see this until a moderator approves it.'
-      : 'Not approved. Only you can see this. Check your GISMATE notices for the reason.'}
+    {t(review === 'pending' ? 'community.pending' : 'community.rejected')}
   </Text>;
 }
 function normalize(row: Record<string, unknown>, table: 'trip_details' | 'job_details' | 'event_details'): Entry | null {
@@ -71,6 +78,7 @@ function normalize(row: Record<string, unknown>, table: 'trip_details' | 'job_de
     price_cents: typeof row.price_cents === 'number' ? row.price_cents : 0,
     created_at: typeof row.created_at === 'string' ? row.created_at : '',
     review: row.review_status === 'pending' || row.review_status === 'rejected' ? row.review_status : 'approved',
+    audience: typeof row.audience === 'string' ? row.audience : null,
     details: details || {},
   };
 }
@@ -82,6 +90,12 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   onHousing: () => void;
   onSignIn: () => void;
 }) {
+  const { session } = useAuth();
+  const [showTransit, setShowTransit] = useState(false);
+  const { t, language } = useLanguage();
+  const locale = localeTag(language);
+  const categoryName = t(`category.${category}` as MessageKey);
+  const mode = (m: string) => ['onsite', 'hybrid', 'remote'].includes(m) ? t(`community.mode.${m}` as MessageKey) : m;
   const [plannerError, setPlannerError] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(true);
@@ -89,6 +103,9 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   const [pages, setPages] = useState(1);
   const [more, setMore] = useState(false);
   const [revision, setRevision] = useState(0);
+  // U-15: server-checked, first page only, verified label only; re-query when one is lost.
+  const verifiedJobs = useVerifiedEmployerJobs(category === 'Jobs' ? entries.map(entry => entry.id) : [],
+    category === 'Jobs' && features.employerReview, () => setRevision(v => v + 1));
   const [selected, setSelected] = useState<string | null>(null);
   const [cityOverride, setCity] = useState<string | null>(null);
   const cityInput = cityOverride ?? preferredCity;
@@ -138,80 +155,91 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   const fields = (item: Entry) => (
     <View style={styles.meta}>
       {category === 'Jobs' ? <>
-        <Text style={styles.detailMeta}>{item.details.company_name || 'Company not specified'}</Text>
-        <Text style={styles.detailMeta}>{item.details.compensation_text || 'Compensation not specified'}</Text>
-        {item.details.workplace_mode ? <Text style={styles.detailMeta}>Workplace: {item.details.workplace_mode}</Text> : null}
+        <Text style={styles.detailMeta}>{item.details.company_name || t('community.noCompany')}</Text>
+        <Text style={styles.detailMeta}>{item.details.compensation_text || t('community.noPay')}</Text>
+        {item.details.workplace_mode ? <Text style={styles.detailMeta}>{t('community.workplace', { mode: mode(item.details.workplace_mode) })}</Text> : null}
       </> : <>
-        <Text style={styles.detailMeta}>{category === 'Trips' ? item.details.destination || 'Destination not specified' : item.details.venue_name || 'Venue not specified'}</Text>
-        <Text style={styles.detailMeta}>Start: {formatDate(item.details.starts_at)}</Text>
-        {item.details.ends_at ? <Text style={styles.detailMeta}>End: {formatDate(item.details.ends_at)}</Text> : null}
-        {typeof item.details.capacity === 'number' ? <Text style={styles.detailMeta}>Capacity: {item.details.capacity}</Text> : null}
+        <Text style={styles.detailMeta}>{category === 'Trips' ? item.details.destination || t('community.noDestination') : item.details.venue_name || t('community.noVenue')}</Text>
+        <Text style={styles.detailMeta}>{t('community.start', { date: formatDate(item.details.starts_at, locale, t) })}</Text>
+        {item.details.ends_at ? <Text style={styles.detailMeta}>{t('community.end', { date: formatDate(item.details.ends_at, locale, t) })}</Text> : null}
+        {typeof item.details.capacity === 'number' ? <Text style={styles.detailMeta}>{t('community.capacity', { n: item.details.capacity })}</Text> : null}
       </>}
     </View>
   );
 
   if (active) return <View style={styles.panel}>
-    {action(`Back to ${category}`, () => setSelected(null), 'quiet')}
+    {action(t('community.back', { category: categoryName }), () => setSelected(null), 'quiet')}
     <Text style={styles.title}>{active.title}</Text>
-    <StudentOnlyBadge audience={(styles as { audience?: string }).audience} />
+    <StudentOnlyBadge audience={active.audience} />
     <ReviewNotice review={active.review} />
     <Text style={styles.detailMeta}>{active.city}</Text>
     {category === 'Jobs' && features.employerReview ? <EmployerBadge key={active.id} listing={active.id} /> : null}
     {fields(active)}
-    <Text style={styles.description}>{active.description || 'No description provided.'}</Text>
+    <Text style={styles.description}>{active.description || t('community.noDescription')}</Text>
     <ActivityResponse key={active.id} id={active.id} owner={active.owner} category={category} onSignIn={onSignIn}
       onClosed={() => { setSelected(null); setRevision(v => v + 1); }} />
   </View>;
 
   return <View style={styles.list}>
     {category === 'Trips' ? <View style={styles.info}>
-      <Text style={styles.sectionTitle}>Train journeys</Text>
+      <Text style={styles.sectionTitle}>{t('community.trains')}</Text>
+      {features.transitPlanner && session && <>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: showTransit }}
+          onPress={() => setShowTransit(v => !v)} style={styles.action}>
+          <Text style={styles.actionText}>{language === 'de'
+            ? showTransit ? 'VBB-Suche schließen' : 'Mit dem VBB planen · Berlin und Brandenburg'
+            : showTransit ? 'Hide VBB planner' : 'Plan with VBB · Berlin and Brandenburg'}</Text>
+        </Pressable>
+        {showTransit && <JourneyPlanner key={session.user.id} destination="" editableDestination
+          plannerUrl="https://www.vbb.de/fahrinfo/" de={language === 'de'} />}
+      </>}
       <Pressable accessibilityRole="link" onPress={async () => {
         setPlannerError(false);
         try { await Linking.openURL('https://int.bahn.de/en'); }
         catch { setPlannerError(true); }
       }} style={styles.action}>
-        <Text style={styles.actionText}>Plan a journey with Deutsche Bahn ↗</Text>
+        <Text style={styles.actionText}>{t('community.db')}</Text>
       </Pressable>
-      {plannerError ? <Text accessibilityRole="alert">The journey planner could not open. Try again.</Text> : null}
+      {plannerError ? <Text accessibilityRole="alert">{t('community.plannerFailed')}</Text> : null}
     </View> : null}
     {/* One compact city row; it starts from the city chosen in the top bar. */}
     <View style={styles.filterRow}>
-      <TextInput value={cityInput} onChangeText={setCity} accessibilityLabel="Filter listings by city" placeholder="City (needed for partner results)" placeholderTextColor="#646B80" style={styles.cityInput} />
-      {cityInput.trim() ? action('Clear city filter', () => setCity(''), 'quiet') : null}
-      {action('Refresh listings', () => setRevision(v => v + 1), 'quiet')}
+      <TextInput value={cityInput} onChangeText={setCity} accessibilityLabel={t('community.cityLabel')} placeholder={t('community.cityPlaceholder')} placeholderTextColor="#646B80" style={styles.cityInput} />
+      {cityInput.trim() ? action(t('community.clearCity'), () => setCity(''), 'quiet') : null}
+      {action(t('community.refresh'), () => setRevision(v => v + 1), 'quiet')}
     </View>
     {category !== 'Trips' ? features.externalFeeds
       ? <ExternalFeed kind={category === 'Jobs' ? 'jobs' : 'events'} city={city.trim()} search={search} refreshKey={revision} />
-      : <View style={styles.info}><Text accessibilityRole="header" style={styles.sectionTitle}>External {category.toLowerCase()}</Text><Text style={styles.muted}>External sources are not enabled in this build. Community listings are separate.</Text></View> : null}
+      : <View style={styles.info}><Text accessibilityRole="header" style={styles.sectionTitle}>{t(`community.external.${category === 'Jobs' ? 'Jobs' : 'Events'}` as MessageKey)}</Text><Text style={styles.muted}>{t('community.externalOff')}</Text></View> : null}
     <View style={styles.info}>
-      <Text accessibilityRole="header" style={styles.sectionTitle}>Live community {category.toLowerCase()}</Text>
+      <Text accessibilityRole="header" style={styles.sectionTitle}>{t(`community.live.${category}` as MessageKey)}</Text>
       {category === 'Jobs' && features.employerReview ? <EmployerPanel city={cityInput} onPublished={() => setRevision(v => v + 1)} /> : null}
       <ActivityComposer category={category} city={cityInput} onSignIn={onSignIn} onPublished={() => setRevision(v => v + 1)} />
     </View>
-    {busy ? <ActivityIndicator accessibilityLabel={`Loading ${category.toLowerCase()}`} />
+    {busy ? <ActivityIndicator accessibilityLabel={t(`community.loading.${category}` as MessageKey)} />
       : error ? <View style={styles.panel}>
-        <Text accessibilityRole="alert">Could not load {category.toLowerCase()} from GISMATE. Check your connection and retry.</Text>
-        {action('Retry listings', () => setRevision(v => v + 1), 'secondary')}
+        <Text accessibilityRole="alert">{t(`community.failed.${category}` as MessageKey)}</Text>
+        {action(t('community.retry'), () => setRevision(v => v + 1), 'secondary')}
       </View>
       : !entries.length ? <View style={styles.empty}>
-      <EditorialImage kind={category} style={styles.emptyPhoto} label={`Illustration for student-posted ${category.toLowerCase()}`} />
-      <Text style={styles.sectionTitle}>No student-posted {category.toLowerCase()} found.</Text>
-      <Text style={styles.muted}>{search.trim() || city.trim() ? 'No community listings match these filters. External results are shown separately above.' : 'Approved community listings will appear here. External results are shown separately above when available.'}</Text>
-      {cityInput.trim() ? action('Show all community cities', () => setCity(''), 'secondary') : null}
-      {action('Browse Housing instead', onHousing, 'quiet')}
+      <EditorialImage kind={category} style={styles.emptyPhoto} label={t(`community.image.${category}` as MessageKey)} />
+      <Text style={styles.sectionTitle}>{t(`community.empty.${category}` as MessageKey)}</Text>
+      <Text style={styles.muted}>{t(search.trim() || city.trim() ? 'community.emptyFiltered' : 'community.emptyAll')}</Text>
+      {cityInput.trim() ? action(t('community.allCities'), () => setCity(''), 'secondary') : null}
+      {action(t('community.housing'), onHousing, 'quiet')}
     </View> : <View style={styles.grid}>{entries.map(item =>
-      <Pressable accessibilityRole="button" accessibilityLabel={`View ${item.title}`} key={item.id}
+      <Pressable accessibilityRole="button" accessibilityLabel={t('community.view', { title: item.title })} key={item.id}
         onPress={() => setSelected(item.id)} style={styles.card}>
         <Text style={styles.title}>{item.title}</Text>
-        <StudentOnlyBadge audience={(styles as { audience?: string }).audience} />
+        <StudentOnlyBadge audience={item.audience} />
+        {category === 'Jobs' ? <VerifiedEmployerLabel verified={verifiedJobs.has(item.id)} /> : null}
         <ReviewNotice review={item.review} />
         <Text style={styles.detailMeta}>{item.city}</Text>
         {fields(item)}
         <Text numberOfLines={2} style={styles.muted}>{item.description}</Text>
-        <Text style={styles.link}>View details →</Text>
+        <Text style={styles.link}>{t('community.viewDetails')}</Text>
       </Pressable>)}</View>}
-    {!busy && !error && more ? action('Load more listings', () => setPages(v => v + 1), 'secondary') : null}
+    {!busy && !error && more ? action(t('community.more'), () => setPages(v => v + 1), 'secondary') : null}
   </View>;
 }
 
