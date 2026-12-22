@@ -1,0 +1,45 @@
+:root {
+  --navy: #17152F; --ink: #11162F; --muted: #4A5166; --line: #E3E1F3; --soft: #F6F5FC;
+  --violet: #6645FA; --violet-dark: #4E2FD9; --sky: #19BAEF; --white: #FFFFFF;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  color: var(--ink); background: var(--white); line-height: 1.55;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--violet-dark); }
+a:focus-visible, .cta:focus-visible { outline: 3px solid var(--sky); outline-offset: 3px; border-radius: 6px; }
+.skip { position: absolute; left: -9999px; top: 0; background: var(--white); color: var(--ink); padding: .6rem 1rem; z-index: 10; }
+.skip:focus { left: 1rem; top: 1rem; }
+.preview { background: #FFE8A3; color: #3D2E00; text-align: center; padding: .5rem 1rem; font-weight: 600; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.1rem clamp(1rem, 5vw, 3.5rem); background: var(--navy); }
+.brand { display: inline-flex; align-items: center; gap: .6rem; color: var(--white); text-decoration: none; font-weight: 800; letter-spacing: .06em; font-size: 1.15rem; }
+.mark { width: 36px; height: 36px; }
+.lang { color: var(--white); text-decoration: none; border: 1px solid rgba(255,255,255,.45); border-radius: 999px; padding: .45rem .95rem; font-weight: 600; min-height: 44px; display: inline-flex; align-items: center; }
+.lang:hover { background: rgba(255,255,255,.12); }
+.hero { background: radial-gradient(1200px 500px at 85% -10%, rgba(25,186,239,.28), transparent 60%), radial-gradient(900px 500px at 0% 110%, rgba(167,68,248,.30), transparent 60%), var(--navy); color: var(--white); padding: clamp(3rem, 9vw, 7rem) clamp(1rem, 5vw, 3.5rem) clamp(3.5rem, 9vw, 7rem); }
+.hero h1 { font-size: clamp(2.1rem, 5.5vw, 4rem); line-height: 1.08; margin: .6rem 0 1.1rem; max-width: 16ch; letter-spacing: -.02em; }
+.lead { font-size: clamp(1.05rem, 2vw, 1.3rem); max-width: 58ch; color: #E6E4F7; margin: 0 0 2rem; }
+.status { display: inline-flex; align-items: center; gap: .55rem; margin: 0; padding: .4rem .9rem; border-radius: 999px; background: rgba(255,255,255,.1); color: #F1F0FB; font-weight: 600; font-size: .95rem; }
+.dot { width: .6rem; height: .6rem; border-radius: 50%; background: var(--sky); box-shadow: 0 0 0 4px rgba(25,186,239,.25); }
+.cta { display: inline-flex; flex-direction: column; gap: .1rem; background: linear-gradient(135deg, #7348FF, #6645FA); color: var(--white); text-decoration: none; padding: .85rem 1.4rem; border-radius: 14px; font-weight: 700; min-height: 44px; box-shadow: 0 10px 30px rgba(102,69,250,.35); }
+.cta:hover { background: linear-gradient(135deg, #6236F5, #4E2FD9); }
+.addr { font-weight: 500; font-size: .88rem; opacity: .9; }
+.band { padding: clamp(2.5rem, 7vw, 5rem) clamp(1rem, 5vw, 3.5rem); }
+.band.alt { background: var(--soft); }
+.band h2 { font-size: clamp(1.5rem, 3vw, 2.2rem); margin: 0 0 1.6rem; letter-spacing: -.01em; }
+.grid { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.grid li { background: var(--white); border: 1px solid var(--line); border-radius: 18px; padding: 1.3rem 1.3rem 1.1rem; }
+.grid h3 { margin: 0 0 .4rem; font-size: 1.1rem; }
+.grid p { margin: 0; color: var(--muted); }
+.beta { max-width: 70ch; }
+.beta p { color: var(--muted); font-size: 1.1rem; margin: 0 0 1.5rem; }
+.legal { max-width: 72ch; padding: clamp(2rem, 6vw, 4rem) clamp(1rem, 5vw, 3.5rem); }
+.legal h1 { font-size: clamp(1.8rem, 4vw, 2.6rem); margin: 0 0 .5rem; }
+.legal h2 { font-size: 1.15rem; margin: 1.8rem 0 .4rem; }
+.muted { color: var(--muted); }
+.foot { border-top: 1px solid var(--line); padding: 1.5rem clamp(1rem, 5vw, 3.5rem); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; color: var(--muted); font-size: .95rem; }
+.foot nav { display: flex; flex-wrap: wrap; gap: .5rem 1.4rem; }
+.foot a { min-height: 44px; display: inline-flex; align-items: center; }
+.foot p { margin: 0; display: flex; align-items: center; }
+@media (prefers-reduced-motion: no-preference) { .cta, .lang { transition: background .15s ease; } }
+@media (min-width: 900px) { .grid { grid-template-columns: repeat(3, 1fr); } .grid.four { grid-template-columns: repeat(4, 1fr); } }

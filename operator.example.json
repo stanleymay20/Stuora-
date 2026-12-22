@@ -1,0 +1,9 @@
+{
+  "name": "[[Full legal name of the operator]]",
+  "address": ["[[Street and number]]", "[[Postcode City]]", "Germany"],
+  "email": "hello@gismate.de",
+  "privacyEmail": "privacy@gismate.de",
+  "responsible": "[[Name, address of the person responsible under § 18 (2) MStV]]",
+  "supervisoryAuthority": "[[Competent data protection authority, e.g. for Berlin: Berliner Beauftragte für Datenschutz und Informationsfreiheit]]",
+  "confirmed": false
+}
