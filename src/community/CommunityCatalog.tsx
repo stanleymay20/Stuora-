@@ -13,6 +13,7 @@ import { features } from '../backend/features';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { StudentOnlyBadge } from '../account/AudienceChoice';
 import { useOnChanged, useRefreshOnReturn } from '../backend/dataEvents';
+import { CityFilter } from '../ui/CityFilter';
 
 export type CommunityCategory = 'Trips' | 'Jobs' | 'Events';
 type CommunityKind = 'trip' | 'job' | 'event';
@@ -213,8 +214,8 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
     </View> : null}
     {/* One compact city row; it starts from the city chosen in the top bar. */}
     <View style={styles.filterRow}>
-      <TextInput value={cityInput} onChangeText={setCity} accessibilityLabel={t('community.cityLabel')} placeholder={t('community.cityPlaceholder')} placeholderTextColor="#646B80" style={styles.cityInput} />
-      {cityInput.trim() ? action(t('community.clearCity'), () => setCity(''), 'quiet') : null}
+      <CityFilter value={cityInput} onChange={setCity} accessibilityLabel={t('community.cityLabel')}
+        hint={category !== 'Trips' && features.externalFeeds ? t('community.cityPartnerHint') : undefined} />
     </View>
     {category !== 'Trips' ? features.externalFeeds
       ? <ExternalFeed kind={category === 'Jobs' ? 'jobs' : 'events'} city={city.trim()} search={search} refreshKey={revision} />
@@ -257,7 +258,6 @@ const styles = StyleSheet.create({
   panel: { backgroundColor: '#FFFFFF', padding: 22, borderRadius: 18, borderWidth: 1, borderColor: '#E9EAF1', gap: 12 },
   info: { backgroundColor: '#FFFFFF', padding: 17, borderRadius: 18, borderWidth: 1, borderColor: '#E9EAF1', gap: 10, alignItems: 'flex-start' },
   filterRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
-  cityInput: { flexGrow: 1, flexBasis: 200, maxWidth: 360, minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: '#D5D7E2', paddingHorizontal: 13, backgroundColor: '#FFFFFF', color: '#11162F', fontSize: 15 },
   empty: { padding: 25, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E9EAF1', borderRadius: 18, alignItems: 'center', gap: 12 },
   emptyPhoto: { width: 222, height: 110, borderRadius: 16, backgroundColor: '#F4F1FF' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
