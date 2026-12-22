@@ -801,7 +801,8 @@ const styles = StyleSheet.create({
   cityAttribution: { fontSize: 11, color: BRAND.muted, textDecorationLine: 'underline', paddingVertical: 6 },
   cityAllOption: { minHeight: 44, justifyContent: 'center' },
   cityAllOptionText: { fontSize: 14, fontWeight: '800', color: BRAND.purpleText, textDecorationLine: 'underline' },
-  cityActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
+  // Wraps on narrow phones and in German, so no button is pushed outside the dialog.
+  cityActions: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'flex-end', gap: 8 },
   cityActionSecondary: { minHeight: 44, paddingHorizontal: 14, justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: BRAND.line, backgroundColor: BRAND.white },
   cityActionSecondaryText: { fontSize: 14, fontWeight: '800', color: BRAND.ink },
   cityActionPrimary: { minHeight: 44, paddingHorizontal: 16, justifyContent: 'center', borderRadius: 12, backgroundColor: BRAND.purple },
@@ -843,7 +844,8 @@ const styles = StyleSheet.create({
   exploreSearchPanel: { gap: 8 },
   exploreSearchLabel: { color: BRAND.inkSoft, fontSize: 13, fontWeight: '800' },
   searchIcon: { fontSize: 21, color: BRAND.muted },
-  searchInput: { flex: 1, alignSelf: 'stretch', minHeight: 48, color: BRAND.ink, fontSize: 15 },
+  // minWidth 0: a web input otherwise keeps its intrinsic width and pushes the Search button out of view.
+  searchInput: { flex: 1, minWidth: 0, alignSelf: 'stretch', minHeight: 48, color: BRAND.ink, fontSize: 15 },
   sectionHeader: { gap: 2 },
   sectionHeaderInline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   mobileLanguageRow: { flexDirection: 'row', justifyContent: 'flex-end', marginBottom: -8 },
