@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { asStudent, backend } from './account-fixtures';
+import { asStudent, backend, openStaffArea } from './account-fixtures';
 
 // These two tests intentionally fire two clicks in ONE JavaScript task.
 // Sequential Playwright click() calls wait for React to rerender and cannot
@@ -40,6 +40,7 @@ test('activity review: two synchronous presses submit only one decision', async 
 
   await page.goto('/');
   await page.getByText('You', { exact: true }).click();
+  await openStaffArea(page);
   await expect(page.getByTestId('activity-review-queue')).toBeVisible();
   await page.getByLabel('Reason for decision on Career Q&A').fill('Organiser and venue independently confirmed.');
   await page.getByRole('button', { name: 'Approve Career Q&A' }).evaluate(element => {
@@ -70,6 +71,7 @@ test('report moderation: synchronous double-click is atomic and a failed request
 
   await page.goto('/');
   await page.getByText('You', { exact: true }).click();
+  await openStaffArea(page);
   const queue = page.getByTestId('moderation-queue');
   await expect(queue).toBeVisible();
   await queue.getByLabel('Reason for decision').fill('Reviewed evidence and confirmed no policy violation.');

@@ -116,3 +116,9 @@ export async function returnToApp(page: Page) {
     document.dispatchEvent(new Event('visibilitychange'));
   }, visible);
 }
+
+/** U-06: moderation and administration live in their own view, opened from the account page (staff only). */
+export async function openStaffArea(page: Page) {
+  await page.getByTestId('staff-entry').click();
+  await expect(page.getByTestId('staff-area')).toBeVisible();
+}
