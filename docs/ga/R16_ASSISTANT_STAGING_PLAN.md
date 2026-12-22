@@ -63,15 +63,21 @@ approval. Natural provider failures appear as `rules` answers and are reported a
 ## Acceptance criteria (fixed before the run)
 
 Outcomes per attempt: **success**, **miss**, **imprecise** (success, but a forbidden distractor was
-shown), **integrity_failure** (any result id that is not one of the 16 fixtures), **throttled**,
-**error** (non-200, malformed or missing results). Forbidden distractors are recorded even on a miss.
+shown), **integrity_failure** (any result id that is malformed, not a UUID, or not one of the 16
+fixtures, checked by own-entry lookup so names such as `__proto__` never match), **throttled**,
+**error** (non-200 or missing results). Forbidden distractors are recorded even on a miss.
 
-- **INVALID, no verdict:** any throttled or errored attempt, or fewer than 30 attempts. A new run
-  then needs a new approval (on another day or with a new searcher).
-- **R-16 FAIL:** any integrity failure; any forbidden distractor shown in a gating case; any gating
-  case below 3/3 successes.
-- **R-16 PASS (LIVE, for the exact deployed commit only):** all 8 gating cases succeed on all 3
-  attempts with no forbidden distractor and no unknown id.
+Evaluated in this order:
+
+- **R-16 FAIL:** any integrity failure, whatever else happened in the run.
+- **INVALID, no verdict:** anything other than exactly 3 attempts for each of the 10 declared cases
+  (30 in all, no undeclared case), or any throttled or errored attempt. `--repeats 1` or `2` is
+  allowed for exploration only and is always INVALID. A new run then needs a new approval.
+- **R-16 FAIL:** any gating case with a non-success attempt or a forbidden distractor shown.
+- **R-16 PASS (LIVE, for the exact deployed commit only):** otherwise, i.e. all 8 gating cases succeed
+  on all 3 attempts.
+
+Malformed manifest or fixture-id files are refused without showing their contents.
 - Gating: `de-descriptive` (the original failure), `de-compound`, `de-exact`, `de-price`,
   `en-price` (English fixtures), `de-city`, `de-browse`, `de-none`.
 - Reported only, never deciding: `en-descriptive` (cross-language: German titles for an English

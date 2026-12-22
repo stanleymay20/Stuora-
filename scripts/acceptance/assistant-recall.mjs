@@ -23,6 +23,9 @@ import { STAGING_REF, assertAllowed } from './preflight.mjs';
 export const HOST = `${STAGING_REF}.supabase.co`;
 export const LIMITS = { perMinute: 5, perDay: 40 };
 export const PLAN = { maxRequests: 30, minPauseMs: 15_000, maxPauseMs: 120_000, maxRepeats: 3, timeoutMs: 20_000, dayHeadroom: 10 };
+// Only a complete run can qualify: exactly this many attempts for every declared case (10 x 3 = 30).
+// --repeats 1 or 2 is allowed for exploration, but its verdict is always INVALID.
+export const QUALIFYING_REPEATS = 3;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const RUN = /^[a-z0-9]{4,16}$/;
 
@@ -81,25 +84,26 @@ export function validateIds(ids, listings) {
   return ids;
 }
 
-/** One answer → outcome. Integrity problems outrank everything except throttling. */
+/** One answer → outcome. Integrity problems (unknown or malformed ids) outrank everything except throttling. */
 export function classify(status, body, kase, ids) {
   if (status === 429 || body?.code === 'RATE_LIMIT') return { outcome: 'throttled' };
   if (status !== 200 || !body || !Array.isArray(body.results)) return { outcome: 'error', status };
-  if (!body.results.every(r => r && typeof r.id === 'string')) return { outcome: 'error', status, malformed: true };
-  const byId = Object.fromEntries(Object.entries(ids).map(([k, v]) => [v, k]));
-  const got = body.results.map(r => r.id);
-  const unknown = got.filter(id => !(id in byId));
-  const keys = got.filter(id => id in byId).map(id => byId[id]);
+  // Own-entry lookup only (a Map): names such as "__proto__" or "constructor" are never fixture ids.
+  const byId = new Map(Object.entries(ids).map(([k, v]) => [v, k]));
+  const got = body.results.map(r => (r && typeof r === 'object' ? r.id : undefined));
+  const malformed = got.filter(id => typeof id !== 'string' || !UUID.test(id)).length;
+  const unknown = got.filter(id => typeof id === 'string' && UUID.test(id) && !byId.has(id)).length;
+  const keys = got.filter(id => byId.has(id)).map(id => byId.get(id));
   const forbidden = (kase.forbid ?? []).filter(k => keys.includes(k));
   const expected = kase.expect ?? [];
   const found = expected.filter(k => keys.includes(k));
   let outcome;
-  if (unknown.length) outcome = 'integrity_failure';
+  if (malformed || unknown) outcome = 'integrity_failure';
   else if (kase.browse) outcome = got.length > 0 ? 'success' : 'miss';
   else if (!expected.length) outcome = got.length === 0 ? 'success' : 'miss';
   else outcome = (kase.any ? found.length > 0 : found.length === expected.length) ? 'success' : 'miss';
   if (outcome === 'success' && forbidden.length) outcome = 'imprecise';
-  return { outcome, found, forbidden, unknown: unknown.length, source: body.source ?? null };
+  return { outcome, found, forbidden, unknown, malformed, source: body.source ?? null };
 }
 
 export function summarise(rows) {
@@ -114,22 +118,35 @@ export function summarise(rows) {
 }
 
 /**
- * Acceptance (written before the run, see R16_ASSISTANT_STAGING_PLAN.md):
- *  - run invalid (no verdict) if any throttled attempt, any error, or fewer attempts than planned;
- *  - R-16 FAIL if any integrity_failure, or any forbidden distractor shown in a gating case;
- *  - a gating case passes only if every attempt is success;
- *  - exploratory and known-limit cases are reported, never counted towards the verdict.
+ * Acceptance (written before the run, see R16_ASSISTANT_STAGING_PLAN.md), in this order:
+ *  1. R-16 FAIL if any attempt returned an unknown or malformed listing id, whatever else happened;
+ *  2. INVALID (no verdict) unless every declared case has exactly QUALIFYING_REPEATS attempts, no
+ *     undeclared case appears and the total is cases x QUALIFYING_REPEATS (30); or if any attempt was
+ *     throttled or errored. Reduced or exploratory runs are therefore never a PASS;
+ *  3. R-16 FAIL if a gating case had any non-success attempt or showed a forbidden distractor;
+ *  4. otherwise PASS. Exploratory and known-limit cases are reported, never counted.
  */
-export function verdict(summary, cases, planned) {
-  const attempts = Object.values(summary).reduce((n, s) => n + s.attempts, 0);
-  const all = Object.values(summary);
-  if (attempts < planned || all.some(s => s.throttled || s.error)) return { result: 'INVALID', reason: 'throttled, errored or incomplete run: no verdict' };
-  if (all.some(s => s.integrity_failure)) return { result: 'FAIL', reason: 'unknown listing id returned' };
+export function verdict(summary, cases) {
+  const entries = Object.entries(summary);
+  if (entries.some(([, s]) => s.integrity_failure > 0)) return { result: 'FAIL', reason: 'unknown or malformed listing id returned' };
+  const declared = new Set(cases.map(c => c.id));
+  const expectedTotal = cases.length * QUALIFYING_REPEATS;
+  const total = entries.reduce((n, [, s]) => n + s.attempts, 0);
+  const incomplete = entries.some(([id]) => !declared.has(id))
+    || cases.some(c => summary[c.id]?.attempts !== QUALIFYING_REPEATS)
+    || total !== expectedTotal;
+  if (incomplete) return { result: 'INVALID', reason: `incomplete run: ${total} of exactly ${expectedTotal} attempts (${QUALIFYING_REPEATS} per case); no verdict` };
+  if (entries.some(([, s]) => s.throttled || s.error)) return { result: 'INVALID', reason: 'throttled or errored attempt: no verdict' };
   const failing = cases.filter(c => c.gating).filter(c => {
     const s = summary[c.id];
-    return !s || s.success !== s.attempts || s.forbidden_shown > 0;
+    return s.success !== s.attempts || s.forbidden_shown > 0;
   }).map(c => c.id);
-  return failing.length ? { result: 'FAIL', reason: `gating cases not met: ${failing.join(', ')}` } : { result: 'PASS', reason: 'every gating case succeeded on every attempt' };
+  return failing.length ? { result: 'FAIL', reason: `gating cases not met: ${failing.join(', ')}` } : { result: 'PASS', reason: 'every gating case succeeded on all 3 attempts' };
+}
+
+/** Parse a local JSON file without ever echoing its contents (it may hold a password). */
+export function parseLocal(text, what) {
+  try { return JSON.parse(text); } catch { throw new Error(`refused: ${what} is not valid JSON (contents not shown)`); }
 }
 
 export async function run(argv, env, deps = {}) {
@@ -142,8 +159,10 @@ export async function run(argv, env, deps = {}) {
   assertAllowed(HOST);
   const opts = parseArgs(argv);
   const { listings, cases } = deps.cases ?? loadCases();
-  const searcher = validateManifest(JSON.parse(read(opts.manifest)), opts.run);
-  const ids = validateIds(JSON.parse(read(opts.ids)), listings);
+  let manifestText, idsText;
+  try { manifestText = read(opts.manifest); idsText = read(opts.ids); } catch { throw new Error('refused: manifest or fixture ids file cannot be read'); }
+  const searcher = validateManifest(parseLocal(manifestText, 'manifest'), opts.run);
+  const ids = validateIds(parseLocal(idsText, 'fixture ids'), listings);
   const plan = budget(opts.repeats, opts.pauseMs, cases.length);
   log(JSON.stringify({ host: HOST, run: opts.run, plan }));
 
@@ -171,7 +190,7 @@ export async function run(argv, env, deps = {}) {
     await sleep(opts.pauseMs);
   }
   const summary = summarise(rows);
-  const result = { summary, verdict: verdict(summary, cases, plan.total) };
+  const result = { summary, verdict: verdict(summary, cases) };
   log(JSON.stringify(result, null, 2));
   return result;
 }

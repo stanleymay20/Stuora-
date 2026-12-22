@@ -94,13 +94,13 @@ test('an unknown listing id is an integrity failure, even next to every expected
   const k = { expect: ['leselampe'], forbid: ['lampenschirm'] };
   const r = classify(200, { results: [{ id: IDS.leselampe }, { id: uuid(777) }] }, k, IDS);
   assert.equal(r.outcome, 'integrity_failure');
-  assert.equal(verdict(summarise([{ case: 'de-descriptive', ...r }]), [], 1).result, 'FAIL');
+  assert.equal(verdict(summarise([{ case: 'de-descriptive', ...r }]), cases).result, 'FAIL');
 });
 test('forbidden distractors are recorded even on a miss; malformed answers are errors', () => {
   const k = { expect: ['leselampe'], forbid: ['lampenschirm'] };
   assert.deepEqual(classify(200, { results: [{ id: IDS.lampenschirm }] }, k, IDS).forbidden, ['lampenschirm']);
   assert.equal(classify(200, { results: [{ id: IDS.leselampe }, { id: IDS.lampenschirm }] }, k, IDS).outcome, 'imprecise');
-  assert.equal(classify(200, { results: [{ title: 'no id' }] }, k, IDS).outcome, 'error');
+  assert.equal(classify(200, { results: [{ title: 'no id' }] }, k, IDS).outcome, 'integrity_failure');
   assert.equal(classify(200, { results: 'x' }, k, IDS).outcome, 'error');
   assert.equal(classify(503, null, k, IDS).outcome, 'error');
   assert.equal(classify(429, { code: 'RATE_LIMIT' }, k, IDS).outcome, 'throttled');
@@ -109,15 +109,66 @@ test('acceptance: gating cases need every attempt; exploratory cases never decid
   const gating = cases.filter(c => c.gating);
   assert.deepEqual(cases.filter(c => !c.gating).map(c => c.id).sort(), ['en-code', 'en-descriptive']);
   const rows = cases.flatMap(c => [1, 2, 3].map(a => ({ case: c.id, attempt: a, outcome: c.gating ? 'success' : 'miss' })));
-  assert.equal(verdict(summarise(rows), cases, 30).result, 'PASS');
+  assert.equal(verdict(summarise(rows), cases).result, 'PASS');
   rows[0] = { ...rows[0], outcome: 'miss' };
-  assert.match(verdict(summarise(rows), cases, 30).reason, new RegExp(gating[0].id));
+  assert.match(verdict(summarise(rows), cases).reason, new RegExp(gating[0].id));
   rows[0] = { ...rows[0], outcome: 'miss', forbidden: ['lampenschirm'] };
-  assert.equal(verdict(summarise(rows), cases, 30).result, 'FAIL');
-  assert.equal(verdict(summarise(rows.slice(1)), cases, 30).result, 'INVALID');
+  assert.equal(verdict(summarise(rows), cases).result, 'FAIL');
+  assert.equal(verdict(summarise(rows.slice(1)), cases).result, 'INVALID');
 });
 test('every case names only fixture keys, and English price uses English fixtures', () => {
   const keys = new Set(listings.map(l => l.key));
   for (const c of cases) for (const k of [...(c.expect ?? []), ...(c.forbid ?? [])]) assert.ok(keys.has(k), `${c.id}: ${k}`);
   assert.deepEqual(cases.find(c => c.id === 'en-price').expect, ['bike_en_cheap']);
+});
+
+// Review of #148 (11:19): reduced runs never qualify; prototype names are never fixture ids; secrets never logged.
+const allSuccess = (perCase, only) => cases.flatMap(c => Array.from({ length: only?.[c.id] ?? perCase }, (_, a) => ({ case: c.id, attempt: a + 1, outcome: 'success' })));
+test('reviewer reproduction: one successful attempt per case is INVALID, not PASS', () => {
+  assert.equal(verdict(summarise(cases.map(c => ({ case: c.id, outcome: 'success' }))), cases).result, 'INVALID');
+});
+test('only exactly three attempts for every declared case, 30 in all, can qualify', () => {
+  assert.equal(verdict(summarise(allSuccess(3)), cases).result, 'PASS');
+  assert.equal(verdict(summarise(allSuccess(2)), cases).result, 'INVALID');
+  assert.equal(verdict(summarise(allSuccess(4)), cases).result, 'INVALID');
+  // 30 in total but unevenly spread (4 + 2) is not three per case.
+  assert.equal(verdict(summarise(allSuccess(3, { [cases[0].id]: 4, [cases[1].id]: 2 })), cases).result, 'INVALID');
+  // A case missing entirely, or an undeclared case added, is incomplete.
+  assert.equal(verdict(summarise(allSuccess(3).filter(r => r.case !== cases[9].id)), cases).result, 'INVALID');
+  assert.equal(verdict(summarise([...allSuccess(3), { case: 'not-declared', outcome: 'success' }]), cases).result, 'INVALID');
+});
+test('a --repeats 2 run completes but can never pass', async () => {
+  const f = fakes();
+  const { verdict: v } = await run([...ARGS, '--repeats', '2'], KEY, f.deps);
+  assert.equal(f.calls.filter(c => c.url.includes('/functions/')).length, 20);
+  assert.equal(v.result, 'INVALID');
+});
+test('reviewer reproduction: prototype property names and malformed ids are integrity failures', () => {
+  const ids = { a: '00000000-0000-4000-8000-000000000001' };
+  for (const id of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf']) {
+    const r = classify(200, { results: [{ id }] }, { browse: true }, ids);
+    assert.equal(r.outcome, 'integrity_failure', id);
+  }
+  for (const bad of [null, 42, {}, [], { id: 7 }, { id: '' }, { id: 'not-a-uuid' }, { id: '00000000-0000-4000-8000-00000000000Z' }]) {
+    assert.equal(classify(200, { results: [bad] }, { browse: true }, ids).outcome, 'integrity_failure', JSON.stringify(bad));
+  }
+  // A well-formed UUID that is not a fixture is unknown, and also fails integrity.
+  assert.equal(classify(200, { results: [{ id: '00000000-0000-4000-8000-000000000099' }] }, { browse: true }, ids).outcome, 'integrity_failure');
+});
+test('an integrity failure fails the run even when a throttle or error would otherwise invalidate it', () => {
+  const rows = allSuccess(3);
+  rows[0] = { ...rows[0], outcome: 'integrity_failure' };
+  rows[1] = { ...rows[1], outcome: 'throttled' };
+  assert.equal(verdict(summarise(rows), cases).result, 'FAIL');
+  assert.equal(verdict(summarise(rows.slice(0, 5)), cases).result, 'FAIL');
+});
+test('malformed manifest or ids JSON is refused without echoing its contents, before any request', async () => {
+  const secret = 'Pa55word-that-must-not-leak-123';
+  for (const [manifest, ids] of [[`{"run":"${RUN}","searcher":{"password":"${secret}"`, JSON.stringify(IDS)], [JSON.stringify(MANIFEST), `{"broken": "${secret}`]]) {
+    const calls = [], lines = [];
+    const deps = { fetch: async () => { calls.push(1); return { status: 200, json: async () => ({}) }; }, read: p => p === 'm.json' ? manifest : ids, log: l => lines.push(l), sleep: async () => {} };
+    await assert.rejects(run(ARGS, KEY, deps), e => /not valid JSON \(contents not shown\)/.test(e.message) && !e.message.includes(secret));
+    assert.equal(calls.length, 0);
+    assert.ok(!lines.join('').includes(secret));
+  }
 });
