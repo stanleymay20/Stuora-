@@ -79,3 +79,12 @@ test('text that matches no template is still returned exactly as stored', () => 
     assert.equal(noticeText(s, 'en'), s); assert.equal(noticeText(s, 'de'), s);
   }
 });
+test('trailing whitespace: no second full stop, and the reason keeps its own characters', () => {
+  const tail = ' You can contact GISMATE through the Imprint page to dispute this decision.';
+  const head = 'Your GISMATE account has been suspended. Reason: ';
+  const cases = [['Spam.  ', 'Spam.  '], ['Spam  ', 'Spam.  '], ['Spam\n', 'Spam.\n'], ['Spam.\n', 'Spam.\n'], ['Wirklich?\t', 'Wirklich?\t'], ['   ', '   ']];
+  for (const [reason, shown] of cases) {
+    assert.equal(noticeText(head + reason + tail, 'en'), head + shown + tail, JSON.stringify(reason));
+    assert.ok(noticeText(head + reason + tail, 'de').includes(`Begründung: ${shown} Über`), JSON.stringify(reason));
+  }
+});
