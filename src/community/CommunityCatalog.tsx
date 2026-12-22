@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { EditorialImage } from '../ui/EditorialImage';
-import { EmployerPanel, EmployerBadge } from './EmployerPanel';
+import { EmployerPanel, EmployerBadge, JobSourceLabel, useJobSources } from './EmployerPanel';
 import { ActivityComposer, ActivityResponse } from './ActivityActions';
 import { useAuth } from '../account/AuthProvider';
 import JourneyPlanner from '../transit/JourneyPlanner';
@@ -98,6 +98,8 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   const mode = (m: string) => ['onsite', 'hybrid', 'remote'].includes(m) ? t(`community.mode.${m}` as MessageKey) : m;
   const [plannerError, setPlannerError] = useState(false);
   const [entries, setEntries] = useState<Entry[]>([]);
+  // Server-checked per card (U-15); only for Jobs, only with employer review enabled.
+  const jobSources = useJobSources(category === 'Jobs' ? entries.map(entry => entry.id) : [], category === 'Jobs' && features.employerReview);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState(false);
   const [pages, setPages] = useState(1);
@@ -229,6 +231,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
         onPress={() => setSelected(item.id)} style={styles.card}>
         <Text style={styles.title}>{item.title}</Text>
         <StudentOnlyBadge audience={item.audience} />
+        {category === 'Jobs' ? <JobSourceLabel source={jobSources[item.id]} /> : null}
         <ReviewNotice review={item.review} />
         <Text style={styles.detailMeta}>{item.city}</Text>
         {fields(item)}

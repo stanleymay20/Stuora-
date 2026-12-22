@@ -39,6 +39,52 @@ export function EmployerBadge({ listing }: { listing: string }) {
   return verified === key ? <Text style={s.title}>{t('employer.badge')}</Text> : null;
 }
 
+// U-15: list cards say whether a job is a verified employer vacancy or a community post. Each answer
+// comes from the server's is_employer_job (approved, unrevoked employer, active approved listing the
+// viewer may see); nothing on the card or listing row decides it. No answer (loading, error, signed
+// out, app in background) shows neither label, and every answer is dropped on refresh, so a revoked
+// employer's badge goes at the next check (at most 60 s, or when the app returns to the foreground).
+export type JobSource = 'employer' | 'community';
+const CHECK_BATCH = 6;
+export function useJobSources(ids: string[], enabled: boolean): Record<string, JobSource> {
+  const { session } = useAuth();
+  const [sources, setSources] = useState<{ key: string; map: Record<string, JobSource> }>({ key: '', map: {} });
+  const list = ids.join(',');
+  const key = `${session?.user.id ?? ''}|${list}`;
+  useEffect(() => {
+    let generation = 0;
+    async function refresh() {
+      const check = ++generation;
+      setSources({ key, map: {} });
+      if (!enabled || !session || !list || AppState.currentState === 'background') return;
+      const next: Record<string, JobSource> = {};
+      const all = list.split(',');
+      for (let i = 0; i < all.length; i += CHECK_BATCH) {
+        await Promise.all(all.slice(i, i + CHECK_BATCH).map(async id => {
+          try {
+            const { data, error } = await supabase.rpc('is_employer_job', { p_listing: id });
+            if (!error && typeof data === 'boolean') next[id] = data ? 'employer' : 'community';
+          } catch { /* No label without a successful response. */ }
+        }));
+        if (check !== generation) return;
+      }
+      setSources({ key, map: next });
+    }
+    void refresh();
+    const timer = setInterval(refresh, 60_000);
+    const listener = AppState.addEventListener('change', refresh);
+    return () => { generation++; clearInterval(timer); listener.remove(); };
+  }, [key, enabled, list, session]);
+  return sources.key === key ? sources.map : {};
+}
+
+export function JobSourceLabel({ source }: { source: JobSource | undefined }) {
+  const { t } = useLanguage();
+  if (!source) return null;
+  return <Text style={source === 'employer' ? s.sourceEmployer : s.sourceCommunity}>
+    {t(source === 'employer' ? 'employer.card.verified' : 'employer.card.community')}</Text>;
+}
+
 export function EmployerPanel(props: Props) {
   const { session } = useAuth();
   return session ? <AccountPanel key={session.user.id} {...props} /> : null;
@@ -121,6 +167,8 @@ function AccountPanel(props: Props) {
 
 
 const s = StyleSheet.create({
+  sourceEmployer: { alignSelf: 'flex-start', color: '#0B5D3B', backgroundColor: '#E3F4EA', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12, fontWeight: '700' },
+  sourceCommunity: { alignSelf: 'flex-start', color: '#3E4559', backgroundColor: '#EEF0F5', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12, fontWeight: '700' },
   panel: { padding: 14, gap: 10, backgroundColor: '#f1f6fc', borderRadius: 12 },
   title: { color: '#143352', fontWeight: '700', fontSize: 17 },
   button: { minHeight: 46, justifyContent: 'center', padding: 12, borderRadius: 10, backgroundColor: '#143b64' },
