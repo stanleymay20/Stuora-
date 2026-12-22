@@ -1,0 +1,31 @@
+{
+  "note": "Synthetic marketplace fixtures for the R-16 staging recall run. Titles carry the run id at the end so they are identifiable and removable. Prices in cents.",
+  "listings": [
+    { "key": "leselampe", "title": "Leselampe mit Klemme", "city": "Berlin", "price_cents": 1500 },
+    { "key": "lesebrille", "title": "Lesebrille +1,5", "city": "Berlin", "price_cents": 800 },
+    { "key": "lampenschirm", "title": "Lampenschirm, defekt", "city": "Berlin", "price_cents": 300 },
+    { "key": "schreibtischlampe", "title": "Schreibtischlampe LED", "city": "Berlin", "price_cents": 2000 },
+    { "key": "desklamp", "title": "Desk lamp, warm white", "city": "Berlin", "price_cents": 1800 },
+    { "key": "billy", "title": "IKEA Billy Regal weiß", "city": "Berlin", "price_cents": 2500 },
+    { "key": "billy_other", "title": "Bücherregal Billy-Stil (kein IKEA)", "city": "Berlin", "price_cents": 2000 },
+    { "key": "bike_cheap", "title": "Fahrrad 28 Zoll", "city": "Berlin", "price_cents": 8000 },
+    { "key": "bike_dear", "title": "Fahrrad Trekking 28 Zoll", "city": "Berlin", "price_cents": 15000 },
+    { "key": "sofa_potsdam", "title": "Sofa grau, 3-Sitzer", "city": "Potsdam", "price_cents": 6000 },
+    { "key": "sofa_berlin", "title": "Sofa grün, 2-Sitzer", "city": "Berlin", "price_cents": 5000 },
+    { "key": "ps5", "title": "PS5 Controller DualSense", "city": "Berlin", "price_cents": 4000 },
+    { "key": "ps4", "title": "PS4 Controller", "city": "Berlin", "price_cents": 2000 },
+    { "key": "kochtopf", "title": "Kochtopfset Edelstahl", "city": "Berlin", "price_cents": 2500 }
+  ],
+  "cases": [
+    { "id": "de-descriptive", "lang": "de", "query": "Marktplatz in Berlin: etwas Helles zum Lesen am Schreibtisch", "expect": ["leselampe", "schreibtischlampe"], "forbid": ["lampenschirm"] },
+    { "id": "de-compound", "lang": "de", "query": "Marktplatz Berlin: eine Lampe für den Schreibtisch", "expect": ["schreibtischlampe"] },
+    { "id": "en-descriptive", "lang": "en", "query": "Marketplace in Berlin: something bright for reading at my desk", "expect": ["desklamp", "leselampe", "schreibtischlampe"], "any": true },
+    { "id": "de-exact", "lang": "de", "query": "Marktplatz Berlin: \"IKEA Billy\"", "expect": ["billy"], "forbid": ["billy_other"] },
+    { "id": "de-price", "lang": "de", "query": "Marktplatz Berlin: Fahrrad unter 100 €", "expect": ["bike_cheap"], "forbid": ["bike_dear"] },
+    { "id": "en-price", "lang": "en", "query": "Marketplace Berlin: a bike under 100 euros", "expect": ["bike_cheap"], "forbid": ["bike_dear"] },
+    { "id": "de-city", "lang": "de", "query": "Marktplatz in Potsdam: Sofa", "city": "Potsdam", "expect": ["sofa_potsdam"], "forbid": ["sofa_berlin"] },
+    { "id": "en-code", "lang": "en", "query": "Marketplace Berlin: PS5 controller", "expect": ["ps5"], "forbid": ["ps4"], "known_limit": "item codes lose digits (review of #140)" },
+    { "id": "de-browse", "lang": "de", "query": "Marktplatz in Berlin", "browse": true },
+    { "id": "de-none", "lang": "de", "query": "Marktplatz Berlin: Snowboard", "expect": [] }
+  ]
+}
