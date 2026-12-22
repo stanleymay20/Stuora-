@@ -13,6 +13,7 @@ import { AudienceChoice, StudentOnlyBadge, type Audience } from '../account/Audi
 import { useStudentVerification } from '../account/verification';
 import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
 import type { MessageKey } from '../i18n/messages';
+import { useRefreshOnReturn } from '../backend/dataEvents';
 
 // A message key, or text a file module produced itself ({ text }), translated at render.
 type Msg = MessageKey | { text: string } | '';
@@ -88,6 +89,7 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
   const [more, setMore] = useState(false);
   const [moreMessages, setMoreMessages] = useState(false);
   const [revision, setRevision] = useState(0);
+  useRefreshOnReturn(() => setRevision(v => v + 1));
   const [messagesRevision, setMessagesRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingMessages, setLoadingMessages] = useState(false);
@@ -587,7 +589,6 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
               style={[styles.topic, topic === value && styles.topicActive]}><Text style={topic === value ? styles.topicSelectedText : styles.topicText}>{topicLabel(value)}</Text></Pressable>)}
           </View>
         </View>
-        <Action name={t('group.refresh')} secondary onPress={() => setRevision(v => v + 1)} />
       </View>
       {loading ? <ActivityIndicator accessibilityLabel={t('group.loading')} /> : issue
         ? <View style={styles.panel}><Text accessibilityRole="alert" style={styles.issue}>{msg(issue)}</Text><Action name={t('group.retry')} onPress={() => setRevision(v => v + 1)} /></View>

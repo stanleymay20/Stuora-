@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { useLanguage } from '../i18n/LanguageProvider';
 import type { MessageKey } from '../i18n/messages';
+import { notifyChanged } from '../backend/dataEvents';
 
 // Listings closed while the account was suspended stay closed after reinstatement (R-15).
 // The owner republishes each one deliberately; the server checks ownership, the record of the
@@ -46,6 +47,7 @@ export function SuspensionClosedListings({ userId }: { userId: string }) {
       const { error } = await supabase.rpc('republish_listing_after_suspension', { p_listing: row.id });
       if (error) { setNote({ key: republishErrorKey(error.message), error: true }); return; }
       setRows(list => list.filter(r => r.id !== row.id));
+      notifyChanged('listings');
       setNote({ key: REVIEWED.has(row.kind) ? 'republish.doneReview' : 'republish.doneVisible', title: row.title });
     } catch {
       setNote({ key: 'republish.failed', error: true });

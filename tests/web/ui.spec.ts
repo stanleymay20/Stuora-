@@ -23,7 +23,7 @@ test('responsive branding and real empty Housing without invented offers', async
   await expect(page.getByRole('button', { name: /^Preview / })).toHaveCount(0);
   await expect(page.getByText(/Prague weekend|TechStart|42,80/)).toHaveCount(0);
   await page.getByRole('button', { name: 'See all housing', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeVisible();
+  await expect(page.getByText('Available listings', { exact: true })).toBeVisible();
 });
 test('styled email login and secure messaging gate expose no fake conversations', async ({ page }) => {
   await backend(page); await page.goto('/');
@@ -47,7 +47,7 @@ test('desktop reference navigation preserves real browse, messaging and account 
   await page.getByRole('button', { name: 'Open Explore' }).click();
   // Signed out: student listings are replaced by the student-only gate.
   await expect(page.getByTestId('student-catalogue-gate')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Refresh listings' })).toHaveCount(0);
+  await expect(page.getByText('Available listings', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Open Messages' }).click();
   await expect(page.getByText('Sign in to use secure messaging', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Open your profile' }).click();
@@ -141,7 +141,7 @@ test('community catalogs do not imply fake posts and offer a safe path', async (
   await expect(page.getByText('No student-posted trips found.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Browse Housing instead' })).toBeVisible();
   await page.getByRole('button', { name: 'Browse Housing instead' }).click();
-  await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeVisible();
+  await expect(page.getByText('Available listings', { exact: true })).toBeVisible();
 });
 
 test('Student Savings is accessible from navigation without blocking the homepage', async ({ page }) => {
@@ -188,7 +188,7 @@ test('community categories open browsing and Trips offers the train planner', as
   await page.getByRole('button', { name: 'Browse Jobs', exact: true }).click();
   await expect(page.getByText('No student-posted jobs found.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Browse Housing instead' }).click();
-  await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeVisible();
+  await expect(page.getByText('Available listings', { exact: true })).toBeVisible();
 });
 
 test('real Trips/Jobs/Events catalog queries active persisted rows and offers students participation', async ({ page }) => {
@@ -270,7 +270,8 @@ test('Housing and Marketplace use one clear discovery toolbar and avoid duplicat
   await expect(page.getByRole('button', { name: 'My listings' })).toBeVisible();
   if (test.info().project.name === 'mobile-web') await page.getByRole('button', { name: 'Show filters' }).click();
   await expect(page.getByText('Available listings', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeVisible();
+  // No manual refresh: the list reconciles itself (U-07).
+  await expect(page.getByRole('button', { name: 'Refresh listings' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Post housing listing' })).toHaveCount(1);
   await expect(page.getByRole('button', { name: 'Create in this category' })).toHaveCount(0);
   const city = page.getByRole('textbox', { name: 'Filter listings by city' });

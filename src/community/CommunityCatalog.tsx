@@ -12,6 +12,7 @@ import ExternalFeed from './ExternalFeed';
 import { features } from '../backend/features';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { StudentOnlyBadge } from '../account/AudienceChoice';
+import { useOnChanged, useRefreshOnReturn } from '../backend/dataEvents';
 
 export type CommunityCategory = 'Trips' | 'Jobs' | 'Events';
 type CommunityKind = 'trip' | 'job' | 'event';
@@ -103,6 +104,8 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   const [pages, setPages] = useState(1);
   const [more, setMore] = useState(false);
   const [revision, setRevision] = useState(0);
+  useOnChanged('listings', () => setRevision(v => v + 1));
+  useRefreshOnReturn(() => setRevision(v => v + 1));
   const [selected, setSelected] = useState<string | null>(null);
   const [cityOverride, setCity] = useState<string | null>(null);
   const cityInput = cityOverride ?? preferredCity;
@@ -203,7 +206,6 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
     <View style={styles.filterRow}>
       <TextInput value={cityInput} onChangeText={setCity} accessibilityLabel={t('community.cityLabel')} placeholder={t('community.cityPlaceholder')} placeholderTextColor="#646B80" style={styles.cityInput} />
       {cityInput.trim() ? action(t('community.clearCity'), () => setCity(''), 'quiet') : null}
-      {action(t('community.refresh'), () => setRevision(v => v + 1), 'quiet')}
     </View>
     {category !== 'Trips' ? features.externalFeeds
       ? <ExternalFeed kind={category === 'Jobs' ? 'jobs' : 'events'} city={city.trim()} search={search} refreshKey={revision} />
