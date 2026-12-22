@@ -44,8 +44,10 @@ export function EmployerBadge({ listing }: { listing: string }) {
 // provenance: false can mean revoked, feature off, pending, inactive, invisible or signed out, so a
 // false answer, an error or no answer shows no label at all. Nothing on the listing row is read.
 // Bounds: only the first CHECK_LIMIT cards are checked (later pages show no label), at most
-// CHECK_BATCH requests at a time, each aborted after CHECK_TIMEOUT_MS, never two refreshes at once,
-// the next one CHECK_INTERVAL_MS after the previous finished, none while the app is not active.
+// CHECK_BATCH requests at a time, each aborted after CHECK_TIMEOUT_MS, never two refreshes at once
+// (a new one cancels the old), the next one CHECK_INTERVAL_MS after the previous finished, and no
+// request is started while the app is not active. Labels are hidden while not active and on
+// account change, and re-checked on return. No freshness guarantee on slow networks.
 // When a card that was verified stops being verified, onVerificationLost lets the list re-query.
 export const CHECK_LIMIT = 24;
 export const CHECK_BATCH = 6;
@@ -60,47 +62,66 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
   const lost = useRef(onVerificationLost);
   lost.current = onVerificationLost;
   useEffect(() => {
-    if (!enabled || !session || !list) { setState({ key, verified: new Set() }); return; }
+    setState({ key, verified: new Set() });
+    if (!enabled || !session || !list) return;
+    // Review of #145 (08:27): every lifecycle change starts a new generation. A refresh belongs to
+    // one generation; it starts no further batch and publishes nothing once that generation is over.
+    let generation = 0;
     let alive = true;
-    let running = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controllers = new Set<AbortController>();
-    let previous = new Set<string>();
-    setState({ key, verified: new Set() });
-    const schedule = () => { if (alive) { clearTimeout(timer); timer = setTimeout(refresh, CHECK_INTERVAL_MS); } };
-    async function check(id: string): Promise<boolean> {
+    // The last COMPLETE answer, kept apart from what is shown, so a loss is still noticed after the
+    // labels were hidden while the app was in the background.
+    let confirmed = new Set<string>();
+    const active = () => AppState.currentState === 'active';
+    const current = (g: number) => alive && g === generation && active();
+    const stop = () => {
+      generation++;
+      clearTimeout(timer);
+      controllers.forEach(c => c.abort());
+      controllers.clear();
+    };
+    async function check(id: string, g: number): Promise<boolean> {
       const ac = new AbortController();
       controllers.add(ac);
-      const stop = setTimeout(() => ac.abort(), CHECK_TIMEOUT_MS);
+      const limit = setTimeout(() => ac.abort(), CHECK_TIMEOUT_MS);
       try {
         const { data, error } = await supabase.rpc('is_employer_job', { p_listing: id }).abortSignal(ac.signal);
-        return !error && data === true;
-      } catch { return false; } finally { clearTimeout(stop); controllers.delete(ac); }
+        return current(g) && !error && data === true;
+      } catch { return false; } finally { clearTimeout(limit); controllers.delete(ac); }
     }
     async function refresh() {
-      if (!alive || running || AppState.currentState !== 'active') return;
-      running = true;
-      try {
-        const all = list.split(',');
-        const verified = new Set<string>();
-        for (let i = 0; i < all.length && alive; i += CHECK_BATCH) {
-          const part = all.slice(i, i + CHECK_BATCH);
-          const answers = await Promise.all(part.map(check));
-          part.forEach((id, n) => { if (answers[n]) verified.add(id); });
-        }
-        if (!alive) return;
-        const dropped = [...previous].some(id => !verified.has(id));
-        previous = verified;
-        setState({ key, verified });
-        if (dropped) lost.current?.();
-      } finally { running = false; schedule(); }
+      stop();
+      const g = generation;
+      if (!current(g)) return;
+      const all = list.split(',');
+      const verified = new Set<string>();
+      for (let i = 0; i < all.length; i += CHECK_BATCH) {
+        if (!current(g)) return;          // never start another batch for an old or inactive generation
+        const part = all.slice(i, i + CHECK_BATCH);
+        const answers = await Promise.all(part.map(id => check(id, g)));
+        part.forEach((id, n) => { if (answers[n]) verified.add(id); });
+      }
+      if (!current(g)) return;            // a background, account change or newer refresh won
+      const dropped = [...confirmed].some(id => !verified.has(id));
+      confirmed = verified;
+      setState({ key, verified });
+      if (dropped) lost.current?.();
+      timer = setTimeout(() => { void refresh(); }, CHECK_INTERVAL_MS);
     }
     void refresh();
+    let wasActive = active();
     const listener = AppState.addEventListener('change', next => {
-      if (next === 'active') { clearTimeout(timer); void refresh(); }
-      else { clearTimeout(timer); controllers.forEach(c => c.abort()); }
+      // Only a real transition counts: a repeated 'active' must not restart a refresh in flight.
+      const isActive = next === 'active';
+      if (isActive === wasActive) return;
+      wasActive = isActive;
+      // Not active: stop, and hide the labels (they would be stale on return). Active: check again.
+      stop();
+      setState({ key, verified: new Set() });
+      if (next === 'active') void refresh();
     });
-    return () => { alive = false; clearTimeout(timer); listener.remove(); controllers.forEach(c => c.abort()); };
+    return () => { alive = false; stop(); listener.remove(); };
   }, [key, enabled, list, session]);
   return state.key === key ? state.verified : EMPTY;
 }

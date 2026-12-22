@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { asStudent, backend } from './account-fixtures';
+import { asStudent, backend, session } from './account-fixtures';
 
 // Local CI UI contracts only. Authorization and moderation run against the
 // actual SQL migrations in database-gismate.test.mjs.
@@ -127,7 +127,7 @@ test('job cards: requests are bounded across pages, batches and slow answers', a
   await expect(card(page, 'Job 30').getByText('Verified employer', { exact: true })).toHaveCount(0);
 });
 
-test('job cards: no checks while hidden or signed out; account switch drops old answers', async ({ page }) => {
+test('job cards: no checks while hidden; an expired session removes the label', async ({ page }) => {
   await page.clock.install();
   await asStudent(page); await backend(page);
   const stats = await jobsBackend(page, () => [jobRow('j-emp', 'Employer vacancy')]);
@@ -140,11 +140,112 @@ test('job cards: no checks while hidden or signed out; account switch drops old 
   expect(stats.checks).toBe(before);
   await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
   await expect.poll(() => stats.checks).toBeGreaterThan(before);
-  // Expired or signed-out session: the next answers fail, so the label goes.
+  // Let the refresh on return finish (label back) before the answers change, so its 60 s timer exists.
+  await expect(page.getByText('Verified employer', { exact: true })).toBeVisible();
+  // Expired session: the next answers fail, so the label goes. (Real sign-out and A→B: separate test.)
   await page.unroute('**/rest/v1/rpc/is_employer_job');
   await answer(page, stats, () => 'error');
   await page.clock.fastForward(61_000);
   await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+});
+
+// Review of #145 (08:27): lifecycle. Hidden DURING a slow first batch of more than six ids.
+const setVisible = (page: Page, visible: boolean) => page.evaluate(v => {
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v ? 'visible' : 'hidden' });
+  document.dispatchEvent(new Event('visibilitychange'));
+}, visible);
+test('job cards: going to the background during a slow first batch starts nothing more and shows nothing stale', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const rows = Array.from({ length: 14 }, (_, n) => jobRow(`j-${n}`, `Job ${n}`));
+  const stats = await jobsBackend(page, () => rows);
+  let slow = true;
+  await page.route('**/rest/v1/rpc/is_employer_job', async route => {
+    const id = (route.request().postDataJSON() as { p_listing: string }).p_listing;
+    stats.bodies.push({ p_listing: id }); stats.checks++;
+    if (slow) await new Promise(r => setTimeout(r, 2_500));
+    await route.fulfill({ json: id === 'j-1' || id === 'j-9' }).catch(() => {});
+  });
+  await page.goto('/?stuora=jobs');
+  await expect.poll(() => stats.checks).toBe(6);             // the first batch is in flight
+  const reads = stats.listingReads;
+  await setVisible(page, false);
+  await page.waitForTimeout(6_000);                         // the slow batch settles while hidden
+  expect(stats.checks, 'no further batch while hidden').toBe(6);
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+  expect(stats.listingReads, 'no re-query while hidden').toBe(reads);
+  slow = false;
+  await setVisible(page, true);
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
+  await expect(card(page, 'Job 9').getByText('Verified employer', { exact: true })).toBeVisible();
+  expect(stats.checks - 6, 'one fresh, bounded check on return').toBeLessThanOrEqual(14);
+});
+test('job cards: a refresh cut short by the background publishes nothing and re-queries nothing', async ({ page }) => {
+  await page.clock.install();
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-emp', 'Employer vacancy'), jobRow('j-2', 'Other job')]);
+  let slow = false;
+  await page.route('**/rest/v1/rpc/is_employer_job', async route => {
+    const id = (route.request().postDataJSON() as { p_listing: string }).p_listing; stats.checks++;
+    if (slow) await new Promise(r => setTimeout(r, 2_500));
+    await route.fulfill({ json: id === 'j-emp' }).catch(() => {});
+  });
+  await page.goto('/?stuora=jobs');
+  await expect(page.getByText('Verified employer', { exact: true })).toBeVisible();
+  slow = true;
+  const checks = stats.checks;
+  await page.clock.fastForward(61_000);                      // the 60 s refresh starts its only batch
+  await expect.poll(() => stats.checks).toBeGreaterThan(checks);
+  const reads = stats.listingReads;
+  await setVisible(page, false);
+  await page.waitForTimeout(4_000);                          // that batch settles while hidden
+  expect(stats.listingReads, 'an interrupted refresh must not look like a lost verification').toBe(reads);
+});
+test('job cards: a label is hidden in the background and only comes back after a fresh check', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-emp', 'Employer vacancy')]);
+  let verified = true;
+  await answer(page, stats, () => verified);
+  await page.goto('/?stuora=jobs');
+  await expect(page.getByText('Verified employer', { exact: true })).toBeVisible();
+  await setVisible(page, false);
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+  verified = false;                                          // revoked while away
+  const before = stats.checks;
+  await setVisible(page, true);
+  await expect.poll(() => stats.checks).toBeGreaterThan(before);
+  await page.waitForTimeout(500);
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+});
+test('job cards: real sign-out and sign-in as another account never show the first account\'s labels', async ({ page }) => {
+  const B = { id: '00000000-0000-0000-0000-00000000000b', email: 'bob@gisma-student.com' };
+  const subOf = (auth = '') => { try { return JSON.parse(Buffer.from(auth.replace(/^Bearer /, '').split('.')[1], 'base64url').toString()).sub; } catch { return ''; } };
+  await asStudent(page); await backend(page);
+  await page.route('https://stuora-test.invalid/auth/v1/token*', route => route.fulfill({ json: route.request().postDataJSON()?.email === B.email ? session(B.email, B.id) : session() }));
+  await page.route('https://stuora-test.invalid/auth/v1/user*', route => route.fulfill({ json: subOf(route.request().headers()['authorization']) === B.id ? session(B.email, B.id).user : session().user }));
+  const stats = await jobsBackend(page, () => [jobRow('j-emp', 'Employer vacancy')]);
+  const askedBy: string[] = [];
+  await page.route('**/rest/v1/rpc/is_employer_job', route => {
+    const who = subOf(route.request().headers()['authorization']); askedBy.push(who); stats.checks++;
+    return route.fulfill({ json: who !== B.id });              // verified for A only
+  });
+  await page.goto('/?stuora=jobs');
+  await expect(page.getByText('Verified employer', { exact: true })).toBeVisible();
+  await page.getByText('You', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  await expect(page.getByLabel('Email', { exact: true })).toBeVisible();
+  const afterSignOut = stats.checks;
+  await page.getByLabel('Email', { exact: true }).fill(B.email);
+  await page.getByLabel('Password', { exact: true }).fill('correct-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+  await page.getByText('Explore', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Open Careers & Marketplace section' }).click();
+  await page.getByRole('button', { name: 'Browse Jobs', exact: true }).click();
+  await expect(card(page, 'Employer vacancy')).toBeVisible();
+  await expect.poll(() => askedBy.slice(afterSignOut).includes(B.id)).toBe(true);
+  await page.waitForTimeout(500);
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+  expect(askedBy.slice(afterSignOut).every(w => w === B.id), 'after sign-out only B asks').toBe(true);
 });
 
 test('job cards are labelled in German', async ({ page }) => {
