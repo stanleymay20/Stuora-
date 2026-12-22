@@ -216,6 +216,15 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const { width, height } = useWindowDimensions();
   // 768 px: portrait iPads get the wide layout instead of a stretched phone layout.
   const isDesktop = width >= 768;
+  // U-04: on desktop the assistant launcher gets its own gutter on Home and Explore, so it never
+  // covers content. Below 1280 px it uses the compact 56 px button to keep the gutter small.
+  const compactBot = isDesktop && width < 1280;
+  const botGutter = (() => {
+    if (!isDesktop) return 0;
+    // The page is centred at up to 1440 px (pageDesktop); the free margin on each side counts.
+    const margin = Math.max(0, (width - 1440) / 2);
+    return Math.max(36, (compactBot ? 56 : 106) + 20 + 12 - margin);
+  })();
   const isTablet = isDesktop && width < 1100;
   const [initialWebDestination] = useState(readWebDestination);
   const [tab, setTab] = useState<Tab>(initialWebDestination.tab);
@@ -458,7 +467,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
   const content = (
     <KeyboardAvoidingView role="main" style={styles.contentFrame} behavior={Platform.OS === 'ios' ? 'padding' : undefined} enabled={Platform.OS === 'ios'}>
       {tab === 'home' && (
-        <ScrollView testID="home-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
+        <ScrollView testID="home-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop, isDesktop && { paddingRight: botGutter }]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
           {/* Phones: the top bar has no room, so the language switch leads each page (Home, Explore, You). */}
           {!isDesktop && <View style={styles.mobileLanguageRow}><LanguageSwitch /></View>}
           <View style={[styles.hero, isDesktop ? styles.heroDesktop : styles.heroMobile, width < 360 && styles.heroNarrow]}>
@@ -511,7 +520,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
       )}
 
       {tab === 'explore' && (
-        <ScrollView ref={exploreScrollRef} testID="explore-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
+        <ScrollView ref={exploreScrollRef} testID="explore-scroll" style={styles.pageScroll} contentContainerStyle={[styles.page, isDesktop && styles.pageDesktop, isDesktop && { paddingRight: botGutter }]} showsVerticalScrollIndicator={true} onScroll={onContentScroll} scrollEventThrottle={64} keyboardShouldPersistTaps="handled">
           {!isDesktop && <View style={styles.mobileLanguageRow}><LanguageSwitch /></View>}
           <View style={[styles.categorySpotlight, !isDesktop && styles.categorySpotlightMobile]}>
             <View style={styles.categorySpotlightText}>
@@ -670,6 +679,7 @@ export default function App({ onOpenSavings }: { onOpenSavings: () => void }) {
         {/* Keep the launcher above mobile bottom navigation, away from forms and private messages. */}
         <FloatingStuoraBot
           desktop={isDesktop}
+          compact={compactBot}
           visible={!botOpen && !botTucked && (tab === 'home' || tab === 'explore')}
           onPress={() => setBotOpen(true)}
         />
