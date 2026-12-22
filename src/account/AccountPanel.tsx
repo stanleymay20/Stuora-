@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { StuoraMark } from '../ui/Brand';
 import { supabase } from '../backend/supabase';
 import { useAuth } from './AuthProvider';
@@ -46,13 +46,21 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
   const [discoverable, setDiscoverable] = useState(false);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const [isModerator, setIsModerator] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  // Review of #154: everything account-specific is stored WITH the account it belongs to and only used
+  // when that account is the one rendering. A direct switch A -> B (another tab, no sign-out between)
+  // therefore never renders A's roles, staff view or attention counts, not even for one commit,
+  // before any effect runs. The subtrees below are also keyed by user, so they remount on a switch.
+  const userId = session?.user.id ?? '';
+  const [roles, setRoles] = useState({ user: '', moderator: false, admin: false });
+  const isModerator = roles.user === userId && userId !== '' && roles.moderator;
+  const isAdmin = roles.user === userId && userId !== '' && roles.admin;
   // U-06: what needs the member now, and the separate staff view (never shown to ordinary members).
-  const [attention, setAttention] = useState({ notices: 0, republish: 0 });
-  const [staffView, setStaffView] = useState(false);
-  const onNoticeCount = useCallback((n: number) => setAttention(a => a.notices === n ? a : { ...a, notices: n }), []);
-  const onRepublishCount = useCallback((n: number) => setAttention(a => a.republish === n ? a : { ...a, republish: n }), []);
+  const [attention, setAttention] = useState({ user: '', notices: 0, republish: 0 });
+  const attentionFor = attention.user === userId ? attention : { notices: 0, republish: 0 };
+  const [staffFor, setStaffFor] = useState('');
+  const staffView = staffFor !== '' && staffFor === userId;
+  const onNoticeCount = useCallback((n: number) => setAttention(a => ({ ...(a.user === userId ? a : { republish: 0 }), user: userId, notices: n })), [userId]);
+  const onRepublishCount = useCallback((n: number) => setAttention(a => ({ ...(a.user === userId ? a : { notices: 0 }), user: userId, republish: n })), [userId]);
   const consentedDiscovery = !!(profile?.is_discoverable && profile.discoverable_consented_at);
   const legacyDiscovery = !!(profile?.is_discoverable && !profile.discoverable_consented_at);
   const [busy, setBusy] = useState(false);
@@ -75,19 +83,44 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     if (!preserveRecoveryNotice.current) setNotice('');
     setIssue('');
     if (session) { setForgot(false); preserveRecoveryNotice.current = false; }
-    setIsModerator(false);
-    setIsAdmin(false);
-    setStaffView(false);
-    setAttention({ notices: 0, republish: 0 });
+    setStaffFor('');
     let current = true;
-    if (session) {
-      // Display hints only; every moderation and administration call is checked on the server.
-      // A late answer for a previous account is ignored.
-      void supabase.rpc('am_i_moderator').then(({ data }) => { if (current) setIsModerator(data === true); }, () => { if (current) setIsModerator(false); });
-      void supabase.rpc('am_i_platform_admin').then(({ data }) => { if (current) setIsAdmin(data === true); }, () => { if (current) setIsAdmin(false); });
+    const id = session?.user.id ?? '';
+    setRoles({ user: id, moderator: false, admin: false });
+    if (id) {
+      void Promise.all([supabase.rpc('am_i_moderator'), supabase.rpc('am_i_platform_admin')]).then(([m, a]) => {
+        // A late answer for a previous account is ignored (and could not be used anyway: roles.user).
+        if (current) setRoles({ user: id, moderator: m.data === true, admin: a.data === true });
+      }, () => { if (current) setRoles({ user: id, moderator: false, admin: false }); });
     }
     return () => { current = false; };
   }, [session?.user.id]);
+  // Revalidate the roles whenever the staff view is opened or the app returns while it is open.
+  const [checkingStaff, setCheckingStaff] = useState(false);
+  async function openStaff() {
+    const id = userId;
+    if (!id) return;
+    setCheckingStaff(true);
+    try {
+      const [m, a] = await Promise.all([supabase.rpc('am_i_moderator'), supabase.rpc('am_i_platform_admin')]);
+      const next = { user: id, moderator: m.data === true, admin: a.data === true };
+      setRoles(current => current.user === id ? next : current);
+      if (next.moderator || next.admin) setStaffFor(id);
+    } catch { /* keep the ordinary account view */ } finally { setCheckingStaff(false); }
+  }
+  useEffect(() => {
+    if (!staffView) return;
+    const id = userId;
+    const sub = AppState.addEventListener('change', next => {
+      if (next !== 'active') return;
+      void Promise.all([supabase.rpc('am_i_moderator'), supabase.rpc('am_i_platform_admin')]).then(([m, a]) => {
+        const roleNow = { user: id, moderator: m.data === true, admin: a.data === true };
+        setRoles(current => current.user === id ? roleNow : current);
+        if (!roleNow.moderator && !roleNow.admin) setStaffFor('');
+      }, () => { /* keep the last known roles; every action is still checked by the server */ });
+    });
+    return () => sub.remove();
+  }, [staffView, userId]);
 
   async function authenticate() {
     const validation = credentialsError(email, password, signup);
@@ -290,17 +323,17 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       <Text style={styles.description}>{session.user.email}</Text>
       {/* The access line already sits in the profile header once a profile exists. */}
       {!profile ? <Text style={styles.trust}>{t(studentAccessLabel(session, null, verification.verifiedStudent))}</Text> : null}
-      {staffView && (isModerator || isAdmin) ? <View style={styles.staffArea} testID="staff-area">
-        <Pressable accessibilityRole="button" onPress={() => setStaffView(false)} style={styles.staffBack}><Text style={styles.staffBackText}>{t('staff.back')}</Text></Pressable>
+      {staffView && (isModerator || isAdmin) ? <View key={`staff-${userId}`} style={styles.staffArea} testID="staff-area">
+        <Pressable accessibilityRole="button" onPress={() => setStaffFor('')} style={styles.staffBack}><Text style={styles.staffBackText}>{t('staff.back')}</Text></Pressable>
         <Text accessibilityRole="header" aria-level={2} style={styles.sectionLabel}>{t('staff.title')}</Text>
         <Text style={styles.description}>{t('staff.hint')}</Text>
-        {isModerator ? <ModerationQueue /> : null}
-        {isModerator ? <ActivityReviewQueue /> : null}
-        {isAdmin ? <AdminPanel /> : null}
+        {isModerator ? <ModerationQueue key={`mq-${userId}`} /> : null}
+        {isModerator ? <ActivityReviewQueue key={`ar-${userId}`} /> : null}
+        {isAdmin ? <AdminPanel key={`ad-${userId}`} /> : null}
       </View> : <>
       {/* U-06: one place for what needs the member now. Hidden when there is nothing to do. */}
-      <View testID="needs-attention" style={(legacyDiscovery || attention.notices || attention.republish) ? styles.attention : undefined}>
-        {(legacyDiscovery || attention.notices || attention.republish) ? <Text accessibilityRole="header" aria-level={2} style={styles.attentionTitle}>{t('attention.title')}</Text> : null}
+      <View key={`attention-${userId}`} testID="needs-attention" style={(legacyDiscovery || attentionFor.notices || attentionFor.republish) ? styles.attention : undefined}>
+        {(legacyDiscovery || attentionFor.notices || attentionFor.republish) ? <Text accessibilityRole="header" aria-level={2} style={styles.attentionTitle}>{t('attention.title')}</Text> : null}
         {legacyDiscovery ? (
           <View style={styles.banner} testID="legacy-discovery-banner">
             <Text style={styles.bannerText}>{t('account.legacyDiscovery')}</Text>
@@ -310,10 +343,10 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
             </View>
           </View>
         ) : null}
-        <ModerationNotices userId={session.user.id} onCount={onNoticeCount} />
+        <ModerationNotices key={`notices-${userId}`} userId={session.user.id} onCount={onNoticeCount} />
         <SuspensionClosedListings key={session.user.id} userId={session.user.id} onCount={onRepublishCount} />
       </View>
-      {isModerator || isAdmin ? <Pressable accessibilityRole="button" onPress={() => setStaffView(true)} style={styles.staffEntry} testID="staff-entry">
+      {isModerator || isAdmin ? <Pressable accessibilityRole="button" disabled={checkingStaff} onPress={() => void openStaff()} style={styles.staffEntry} testID="staff-entry">
         <Text style={styles.staffEntryTitle}>{t('staff.open')}</Text>
         <Text style={styles.description}>{t('staff.entryHint')}</Text>
       </Pressable> : null}

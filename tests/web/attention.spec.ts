@@ -130,3 +130,56 @@ test('a late moderator answer for the previous account never gives the next acco
   await page.waitForTimeout(3_500);                                          // A's late "true" has arrived by now
   await expect(page.getByTestId('staff-entry')).toHaveCount(0);
 });
+
+// Review of #154: a DIRECT account switch. The stored session is replaced by B's (as another tab or a
+// session restore does) and the tab becomes visible again: the auth client re-reads storage and
+// announces B with no sign-out or null session in between. No DOM commit of this tab may show B's
+// identity together with A's notices, A's staff entry or A's staff view; nothing staff-related is
+// requested with B's token.
+for (const staffOpen of [true, false]) test(`direct switch A -> B without sign-out (${staffOpen ? 'staff view open' : 'account view'}): no transient A data under B`, async ({ page }) => {
+  const SECRET = 'A-ONLY NOTICE: account suspended for review';
+  const asked: string[] = [];
+  await world(page, { moderator: [A.id], notices: [{ id: 'nA', message: SECRET, read_at: null }] });
+  for (const rpc of ['moderation_queue', 'list_pending_student_activities', 'am_i_moderator'])
+    await page.route(`**/rest/v1/rpc/${rpc}`, route => { asked.push(`${rpc}:${subOf(route.request().headers()['authorization'])}`); return route.fallback(); });
+  await page.goto('/?stuora=profile'); await signIn(page, A.email);
+  await expect(page.getByText(SECRET)).toBeVisible();
+  if (staffOpen) { await page.getByTestId('staff-entry').click(); await expect(page.getByTestId('staff-area')).toBeVisible(); }
+  else await expect(page.getByTestId('staff-entry')).toBeVisible();
+  await page.evaluate(([bEmail, secret]) => {
+    const w = window as unknown as { leaks: string[] }; w.leaks = [];
+    const check = () => {
+      const text = document.body.innerText;
+      if (!text.includes(bEmail)) return;
+      if (text.includes(secret)) w.leaks.push('A notice shown with B');
+      for (const id of ['staff-area', 'staff-entry', 'moderation-queue', 'activity-review-queue', 'admin-panel'])
+        if (document.querySelector(`[data-testid="${id}"]`)) w.leaks.push(`${id} shown with B`);
+    };
+    new MutationObserver(check).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+  }, [B.email, SECRET]);
+  const from = asked.length;
+  // Replace the stored session with B's, then hidden -> visible: the client switches to B directly.
+  await page.evaluate(value => localStorage.setItem('sb-stuora-test-auth-token', value), JSON.stringify(session(B.email, B.id)));
+  for (const visible of [false, true]) await page.evaluate(v => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v ? 'visible' : 'hidden' });
+    document.dispatchEvent(new Event('visibilitychange', { bubbles: true }));  // reaches window, where auth-js listens
+  }, visible);
+  await expect(page.getByText(B.email).first()).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(1_000);
+  expect(await page.evaluate(() => (window as unknown as { leaks: string[] }).leaks)).toEqual([]);
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  for (const id of ['staff-area', 'staff-entry', 'moderation-queue']) await expect(page.getByTestId(id)).toHaveCount(0);
+  const asB = asked.slice(from).filter(x => x.endsWith(`:${B.id}`));
+  expect(asB.filter(x => !x.startsWith('am_i_moderator')), 'no staff queue requested with B').toEqual([]);
+});
+
+test('roles are checked again when the staff view is opened: a removed role does not open it', async ({ page }) => {
+  await world(page, { moderator: [A.id] });
+  await page.goto('/?stuora=profile'); await signIn(page, A.email);
+  await expect(page.getByTestId('staff-entry')).toBeVisible();
+  await page.route('**/rest/v1/rpc/am_i_moderator', route => route.fulfill({ json: false }));   // role removed meanwhile
+  await page.getByTestId('staff-entry').click();
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('staff-area')).toHaveCount(0);
+  await expect(page.getByTestId('staff-entry')).toHaveCount(0);
+});
