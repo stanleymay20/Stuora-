@@ -90,7 +90,7 @@ test('R106-04: incomplete, empty, null, stale or foreign evidence is refused bef
 });
 
 test('R106-04: before and after the migration need different, exact lists', async () => {
-  assert.deepEqual([inventory('before').length, inventory('after').length], [13, 16]);
+  assert.deepEqual([inventory('before').length, inventory('after').length], [13, 17]);   // after: incl. R-18's confirmed_member_ids
   assert.equal((await run({}, { phase: 'before', evidence: BEFORE })).result, 'PASS');
   for (const [phase, evidence] of [['before', EVIDENCE], ['after', BEFORE], ['before', { ...BEFORE, fast_rules_active: true }], ['after', { ...EVIDENCE, fast_rules_active: false }],
     ['before', { ...BEFORE, private_callable: BEFORE.private_callable.slice(1) }], ['after', { ...EVIDENCE, private_callable: EVIDENCE.private_callable.slice(1) }],

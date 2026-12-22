@@ -27,9 +27,11 @@ export const PRIVATE_FUNCTIONS = {
   is_conversation_creator: { target_conversation: NIL }, is_eligible_listing_owner: { p_owner: NIL }, is_suspended: { p_user: NIL },
   owner_remove_student_group_member: { p_group_id: NIL, p_user_id: NIL }, owner_restore_student_group_member: { p_group_id: NIL, p_user_id: NIL },
   start_listing_conversation_impl: { p_listing_id: NIL }, suspended_user_ids: {}, unconfirmed_listing_owner_ids: {},
+  // R-18 (20261222160000). Until that migration is applied on stuora-staging, a live 'after' probe reports it missing.
+  confirmed_member_ids: {},
 };
 /** Functions that exist only after the visibility migration. */
-export const AFTER_ONLY = ['current_user_audiences', 'suspended_user_ids', 'unconfirmed_listing_owner_ids'];
+export const AFTER_ONLY = ['current_user_audiences', 'suspended_user_ids', 'unconfirmed_listing_owner_ids', 'confirmed_member_ids'];
 /** pg_control_system() of stuora-staging, read on 20 December 2026. A new or restored project has another one: then check and change it here. */
 export const STAGING_SYSTEM_IDENTIFIER = '7692131729119822239';
 export const inventory = phase => Object.entries(PRIVATE_FUNCTIONS).filter(([name]) => phase === 'after' || !AFTER_ONLY.includes(name))
