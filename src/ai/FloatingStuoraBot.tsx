@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -39,6 +40,24 @@ export default function FloatingStuoraBot({
     });
     return () => { mounted = false; subscription.remove(); };
   }, []);
+
+  // U-04 (WCAG 2.4.11): on the web, when keyboard focus moves to a control the launcher covers,
+  // scroll that control's scroll container until it sits clear above the launcher.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !visible || typeof document === 'undefined') return;
+    const onFocus = (event: FocusEvent) => {
+      const target = event.target as HTMLElement | null;
+      const bot = document.querySelector('[data-testid="floating-stuora-bot"]');
+      if (!target || !bot || bot.contains(target) || typeof target.getBoundingClientRect !== 'function') return;
+      const r = target.getBoundingClientRect(), b = bot.getBoundingClientRect();
+      if (r.right <= b.left || r.left >= b.right || r.bottom <= b.top || r.top >= b.bottom) return;
+      let box: HTMLElement | null = target.parentElement;
+      while (box && !(box.scrollHeight > box.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+      (box ?? document.scrollingElement as HTMLElement | null)?.scrollBy({ top: r.bottom - b.top + 12 });
+    };
+    document.addEventListener('focusin', onFocus);
+    return () => document.removeEventListener('focusin', onFocus);
+  }, [visible]);
 
   if (!visible) return null;
 

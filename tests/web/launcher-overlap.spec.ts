@@ -84,3 +84,37 @@ for (const viewport of [{ width: 320, height: 700 }, { width: 1280, height: 800 
     expect(hidden).toEqual([]);
   });
 }
+
+// Deterministic version of the case CI found at 320 px ("Refresh listings" focused under the button):
+// place a control under the launcher, focus it as Tab would, and it must end up clear of the launcher.
+for (const viewport of [{ width: 320, height: 700 }, { width: 390, height: 844 }]) {
+  test(`a control focused under the launcher is scrolled clear at ${viewport.width} px`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await asStudent(page); await backend(page);
+    await page.route('**/rest/v1/listings?*', route => route.request().url().includes('kind=eq.marketplace') ? route.fulfill({ json: Array.from({ length: 12 }, (_, n) => listing(n)) }) : route.fallback());
+    await page.goto('/?stuora=marketplace');
+    await expect(page.getByTestId('floating-stuora-bot')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'View Desk lamp 0' })).toBeVisible();
+    const result = await page.evaluate(async () => {
+      const bot = document.querySelector('[data-testid="floating-stuora-bot"]')!;
+      const b = bot.getBoundingClientRect();
+      const scroller = [...document.querySelectorAll('div')].find(d => d.scrollHeight > d.clientHeight + 4 && /(auto|scroll)/.test(getComputedStyle(d).overflowY))!;
+      const controls = [...document.querySelectorAll<HTMLElement>('[role=button]')].filter(e => !bot.contains(e) && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right > b.left);
+      const target = controls[Math.floor(controls.length / 2)];
+      // Move the page so the target's centre sits on the launcher's centre.
+      const r0 = target.getBoundingClientRect();
+      scroller.scrollTop += (r0.top + r0.bottom) / 2 - (b.top + b.bottom) / 2;
+      const r1 = target.getBoundingClientRect();
+      const before = r1.bottom > b.top && r1.top < b.bottom && r1.right > b.left && r1.left < b.right;
+      target.focus();
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const r2 = target.getBoundingClientRect();
+      const after = r2.bottom > b.top && r2.top < b.bottom && r2.right > b.left && r2.left < b.right;
+      return { name: target.getAttribute('aria-label'), focused: document.activeElement === target, before, after, inView: r2.top >= 0 };
+    });
+    expect(result.before, `setup: ${result.name} under the launcher`).toBe(true);
+    expect(result.focused).toBe(true);
+    expect(result.after, `${result.name} still under the launcher after focus`).toBe(false);
+    expect(result.inView).toBe(true);
+  });
+}
