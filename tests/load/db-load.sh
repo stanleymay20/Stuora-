@@ -52,6 +52,14 @@ q search_nothing "$sel $C and l.title ilike '%zzzz%' order by l.created_at desc,
 # R-16 assistant search: any of up to five title fragments, 24 rows read, ranked in the function.
 q search_fragments "$sel $C and (l.title ilike '%hell%' or l.title ilike '%lese%' or l.title ilike '%schreibtis%') order by l.created_at desc,l.id limit 24;"
 # My listings (every status) for the signed-in member.
+# R-18: the same catalogue reads filtering on kind_key (text, leakproof) instead of the kind enum.
+if [ "${RULES:-new}" = new ] && sql_as supabase_admin -At -c "select 1 from pg_attribute where attrelid='public.listings'::regclass and attname='kind_key'" | grep -q 1; then
+  K="l.kind_key='marketplace' and l.status='active'"
+  q browse_key "$sel $K order by l.created_at desc,l.id limit 25;"
+  q page_5_key "$sel $K order by l.created_at desc,l.id limit 121;"
+  q search_common_key "$sel $K and l.title ilike '%fahrrad%' order by l.created_at desc,l.id limit 25;"
+  q search_nothing_key "$sel $K and l.title ilike '%zzzz%' order by l.created_at desc,l.id limit 25;"
+fi
 q own "$sel l.kind='marketplace' and l.owner_id = (select auth.uid()) order by l.created_at desc,l.id limit 25;"
 q groups "select id,owner_id,name,description,city,topic,created_at,updated_at,audience from public.student_groups order by created_at desc,id limit 25;"
 q directory "select id,display_name,city,bio from public.profiles where is_discoverable and display_name ilike '%zzzz%' order by display_name,id limit 25;"
