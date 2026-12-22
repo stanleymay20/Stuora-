@@ -39,50 +39,76 @@ export function EmployerBadge({ listing }: { listing: string }) {
   return verified === key ? <Text style={s.title}>{t('employer.badge')}</Text> : null;
 }
 
-// U-15: list cards say whether a job is a verified employer vacancy or a community post. Each answer
-// comes from the server's is_employer_job (approved, unrevoked employer, active approved listing the
-// viewer may see); nothing on the card or listing row decides it. No answer (loading, error, signed
-// out, app in background) shows neither label, and every answer is dropped on refresh, so a revoked
-// employer's badge goes at the next check (at most 60 s, or when the app returns to the foreground).
-export type JobSource = 'employer' | 'community';
-const CHECK_BATCH = 6;
-export function useJobSources(ids: string[], enabled: boolean): Record<string, JobSource> {
+// U-15 (corrected after review): a list card shows "Verified employer" only when the server's
+// is_employer_job answers true for the viewer. is_employer_job is a verification predicate, not
+// provenance: false can mean revoked, feature off, pending, inactive, invisible or signed out, so a
+// false answer, an error or no answer shows no label at all. Nothing on the listing row is read.
+// Bounds: only the first CHECK_LIMIT cards are checked (later pages show no label), at most
+// CHECK_BATCH requests at a time, each aborted after CHECK_TIMEOUT_MS, never two refreshes at once,
+// the next one CHECK_INTERVAL_MS after the previous finished, none while the app is not active.
+// When a card that was verified stops being verified, onVerificationLost lets the list re-query.
+export const CHECK_LIMIT = 24;
+export const CHECK_BATCH = 6;
+export const CHECK_TIMEOUT_MS = 8_000;
+export const CHECK_INTERVAL_MS = 60_000;
+export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerificationLost?: () => void): Set<string> {
   const { session } = useAuth();
-  const [sources, setSources] = useState<{ key: string; map: Record<string, JobSource> }>({ key: '', map: {} });
-  const list = ids.join(',');
-  const key = `${session?.user.id ?? ''}|${list}`;
+  const [state, setState] = useState<{ key: string; verified: Set<string> }>({ key: '', verified: new Set() });
+  const list = ids.slice(0, CHECK_LIMIT).join(',');
+  const user = session?.user.id ?? '';
+  const key = `${user}|${list}`;
+  const lost = useRef(onVerificationLost);
+  lost.current = onVerificationLost;
   useEffect(() => {
-    let generation = 0;
+    if (!enabled || !session || !list) { setState({ key, verified: new Set() }); return; }
+    let alive = true;
+    let running = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controllers = new Set<AbortController>();
+    let previous = new Set<string>();
+    setState({ key, verified: new Set() });
+    const schedule = () => { if (alive) { clearTimeout(timer); timer = setTimeout(refresh, CHECK_INTERVAL_MS); } };
+    async function check(id: string): Promise<boolean> {
+      const ac = new AbortController();
+      controllers.add(ac);
+      const stop = setTimeout(() => ac.abort(), CHECK_TIMEOUT_MS);
+      try {
+        const { data, error } = await supabase.rpc('is_employer_job', { p_listing: id }).abortSignal(ac.signal);
+        return !error && data === true;
+      } catch { return false; } finally { clearTimeout(stop); controllers.delete(ac); }
+    }
     async function refresh() {
-      const check = ++generation;
-      setSources({ key, map: {} });
-      if (!enabled || !session || !list || AppState.currentState === 'background') return;
-      const next: Record<string, JobSource> = {};
-      const all = list.split(',');
-      for (let i = 0; i < all.length; i += CHECK_BATCH) {
-        await Promise.all(all.slice(i, i + CHECK_BATCH).map(async id => {
-          try {
-            const { data, error } = await supabase.rpc('is_employer_job', { p_listing: id });
-            if (!error && typeof data === 'boolean') next[id] = data ? 'employer' : 'community';
-          } catch { /* No label without a successful response. */ }
-        }));
-        if (check !== generation) return;
-      }
-      setSources({ key, map: next });
+      if (!alive || running || AppState.currentState !== 'active') return;
+      running = true;
+      try {
+        const all = list.split(',');
+        const verified = new Set<string>();
+        for (let i = 0; i < all.length && alive; i += CHECK_BATCH) {
+          const part = all.slice(i, i + CHECK_BATCH);
+          const answers = await Promise.all(part.map(check));
+          part.forEach((id, n) => { if (answers[n]) verified.add(id); });
+        }
+        if (!alive) return;
+        const dropped = [...previous].some(id => !verified.has(id));
+        previous = verified;
+        setState({ key, verified });
+        if (dropped) lost.current?.();
+      } finally { running = false; schedule(); }
     }
     void refresh();
-    const timer = setInterval(refresh, 60_000);
-    const listener = AppState.addEventListener('change', refresh);
-    return () => { generation++; clearInterval(timer); listener.remove(); };
+    const listener = AppState.addEventListener('change', next => {
+      if (next === 'active') { clearTimeout(timer); void refresh(); }
+      else { clearTimeout(timer); controllers.forEach(c => c.abort()); }
+    });
+    return () => { alive = false; clearTimeout(timer); listener.remove(); controllers.forEach(c => c.abort()); };
   }, [key, enabled, list, session]);
-  return sources.key === key ? sources.map : {};
+  return state.key === key ? state.verified : EMPTY;
 }
+const EMPTY = new Set<string>();
 
-export function JobSourceLabel({ source }: { source: JobSource | undefined }) {
+export function VerifiedEmployerLabel({ verified }: { verified: boolean }) {
   const { t } = useLanguage();
-  if (!source) return null;
-  return <Text style={source === 'employer' ? s.sourceEmployer : s.sourceCommunity}>
-    {t(source === 'employer' ? 'employer.card.verified' : 'employer.card.community')}</Text>;
+  return verified ? <Text style={s.sourceEmployer}>{t('employer.card.verified')}</Text> : null;
 }
 
 export function EmployerPanel(props: Props) {
@@ -168,7 +194,6 @@ function AccountPanel(props: Props) {
 
 const s = StyleSheet.create({
   sourceEmployer: { alignSelf: 'flex-start', color: '#0B5D3B', backgroundColor: '#E3F4EA', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12, fontWeight: '700' },
-  sourceCommunity: { alignSelf: 'flex-start', color: '#3E4559', backgroundColor: '#EEF0F5', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12, fontWeight: '700' },
   panel: { padding: 14, gap: 10, backgroundColor: '#f1f6fc', borderRadius: 12 },
   title: { color: '#143352', fontWeight: '700', fontSize: 17 },
   button: { minHeight: 46, justifyContent: 'center', padding: 12, borderRadius: 10, backgroundColor: '#143b64' },

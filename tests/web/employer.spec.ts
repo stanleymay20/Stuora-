@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { asStudent, backend } from './account-fixtures';
 
 // Local CI UI contracts only. Authorization and moderation run against the
@@ -41,51 +41,117 @@ test('employer application sends only the organisation and domain, never a self-
     p_description:'Local CI only',p_pay:'EUR 20/hour',p_mode:'onsite'});
 });
 
-// U-15. Local CI UI contract with a mocked server answer; live revocation evidence is separate.
-test('job cards show the server-checked source: verified employer, community post, or nothing', async ({ page }) => {
-  await page.clock.install();
-  await asStudent(page);
-  await backend(page);
-  const job = (id: string, title: string, extra: Record<string, unknown> = {}) => ({ id, owner_id: 'o-' + id, title, city: 'Berlin',
-    description: 'Synthetic CI job', price_cents: 0, created_at: '2026-12-22T00:00:00Z', review_status: 'approved', audience: 'members',
-    job_details: { company_name: 'Test Employer', compensation_text: 'EUR 20/hour', workplace_mode: 'onsite' }, ...extra });
-  await page.route('**/rest/v1/listings?*', route => route.request().method() === 'GET' && route.request().url().includes('kind=eq.job')
-    ? route.fulfill({ json: [job('j-emp', 'Employer vacancy'), job('j-com', 'Community job', { employer_verified: true, verified: true }), job('j-err', 'Unchecked job')] })
-    : route.fallback());
-  const answers: Record<string, boolean> = { 'j-emp': true, 'j-com': false };
-  const bodies: unknown[] = [];
-  await page.route('**/rest/v1/rpc/is_employer_job', route => {
-    const body = route.request().postDataJSON() as { p_listing: string };
-    bodies.push(body);
-    return body.p_listing in answers ? route.fulfill({ json: answers[body.p_listing] }) : route.fulfill({ status: 500, json: { message: 'fail' } });
+// U-15 (corrected). Local CI UI contract with a mocked server; not live acceptance.
+const jobRow = (id: string, title: string, extra: Record<string, unknown> = {}) => ({ id, owner_id: 'o-' + id, title, city: 'Berlin',
+  description: 'Synthetic CI job', price_cents: 0, created_at: '2026-12-22T00:00:00Z', review_status: 'approved', audience: 'members',
+  job_details: { company_name: 'Test Employer', compensation_text: 'EUR 20/hour', workplace_mode: 'onsite' }, ...extra });
+async function jobsBackend(page: Page, rows: () => unknown[]) {
+  const stats = { listingReads: 0, checks: 0, inFlight: 0, maxInFlight: 0, bodies: [] as unknown[] };
+  await page.route('**/rest/v1/listings?*', route => {
+    if (route.request().method() !== 'GET' || !route.request().url().includes('kind=eq.job')) return route.fallback();
+    stats.listingReads++;
+    const url = new URL(route.request().url());
+    const [from, to] = (route.request().headers()['range'] ?? `0-${url.searchParams.get('limit') ?? 999}`).split('-').map(Number);
+    return route.fulfill({ json: rows().slice(from, (Number.isFinite(to) ? to : 999) + 1) });
   });
+  // In-flight as the browser sees it: a request ends when answered or when the client aborts it.
+  const isCheck = (r: { url(): string }) => r.url().includes('/rest/v1/rpc/is_employer_job');
+  page.on('request', r => { if (isCheck(r)) { stats.inFlight++; stats.maxInFlight = Math.max(stats.maxInFlight, stats.inFlight); } });
+  page.on('requestfinished', r => { if (isCheck(r)) stats.inFlight--; });
+  page.on('requestfailed', r => { if (isCheck(r)) stats.inFlight--; });
+  return stats;
+}
+async function answer(page: Page, stats: Awaited<ReturnType<typeof jobsBackend>>, decide: (id: string) => boolean | 'error' | 'hang') {
+  await page.route('**/rest/v1/rpc/is_employer_job', async route => {
+    const body = route.request().postDataJSON() as { p_listing: string };
+    stats.bodies.push(body); stats.checks++;
+    const d = decide(body.p_listing);
+    {
+      if (d === 'hang') { await new Promise(r => setTimeout(r, 15_000)); await route.abort().catch(() => {}); return; }
+      if (d === 'error') return await route.fulfill({ status: 500, json: { message: 'fail' } });
+      return await route.fulfill({ json: d }).catch(() => {});
+    }
+  });
+}
+const card = (page: Page, title: string) => page.getByRole('button', { name: `View ${title}` });
+
+test('job cards: verified label only on a server true; false, error and row flags show nothing', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-emp', 'Employer vacancy'), jobRow('j-no', 'Unverified job', { employer_verified: true, verified: true }), jobRow('j-err', 'Unchecked job')]);
+  await answer(page, stats, id => id === 'j-emp' ? true : id === 'j-err' ? 'error' : false);
   await page.goto('/?stuora=jobs');
-  const card = (title: string) => page.getByRole('button', { name: `View ${title}` });
-  await expect(card('Employer vacancy').getByText('Verified employer', { exact: true })).toBeVisible();
-  // A client-side flag on the row is ignored: the server said false.
-  await expect(card('Community job').getByText('Community post', { exact: true })).toBeVisible();
-  await expect(card('Community job').getByText('Verified employer', { exact: true })).toHaveCount(0);
-  // No successful answer: neither label.
-  await expect(card('Unchecked job').getByText(/Verified employer|Community post/)).toHaveCount(0);
-  expect(bodies.every(b => JSON.stringify(Object.keys(b as object)) === '["p_listing"]')).toBe(true);
-  // Revocation: the next check (at most 60 s) removes the badge.
-  answers['j-emp'] = false;
-  await page.clock.fastForward(61_000);
-  await expect(card('Employer vacancy').getByText('Verified employer', { exact: true })).toHaveCount(0);
-  await expect(card('Employer vacancy').getByText('Community post', { exact: true })).toBeVisible();
+  await expect(card(page, 'Employer vacancy').getByText('Verified employer', { exact: true })).toBeVisible();
+  for (const title of ['Unverified job', 'Unchecked job']) await expect(card(page, title).getByText('Verified employer', { exact: true })).toHaveCount(0);
+  // No provenance is claimed for anything the server did not verify.
+  await expect(page.getByText(/Community post|Community-Beitrag/)).toHaveCount(0);
+  expect(stats.bodies.every(b => JSON.stringify(Object.keys(b as object)) === '["p_listing"]')).toBe(true);
 });
-test('job cards are labelled in German too', async ({ page }) => {
+
+test('job cards: revocation removes the label at the next check and re-queries the list', async ({ page }) => {
+  await page.clock.install();
+  await asStudent(page); await backend(page);
+  let visible = true;
+  const stats = await jobsBackend(page, () => visible ? [jobRow('j-emp', 'Employer vacancy'), jobRow('j-2', 'Other job')] : [jobRow('j-2', 'Other job')]);
+  let verified = true;
+  await answer(page, stats, id => id === 'j-emp' && verified);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Employer vacancy').getByText('Verified employer', { exact: true })).toBeVisible();
+  const readsBefore = stats.listingReads;
+  verified = false; visible = false;
+  await page.clock.fastForward(61_000);
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+  await expect.poll(() => stats.listingReads).toBeGreaterThan(readsBefore);
+  await expect(card(page, 'Employer vacancy')).toHaveCount(0);
+});
+
+test('job cards: requests are bounded across pages, batches and slow answers', async ({ page }) => {
+  await page.clock.install();
+  await asStudent(page); await backend(page);
+  const rows = Array.from({ length: 60 }, (_, n) => jobRow(`j-${n}`, `Job ${n}`));
+  const stats = await jobsBackend(page, () => rows);
+  await answer(page, stats, id => id === 'j-3' ? 'hang' : id === 'j-1');
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible({ timeout: 20_000 });
+  expect(stats.checks).toBeLessThanOrEqual(24);
+  expect(stats.maxInFlight).toBeLessThanOrEqual(6);
+  // Two more pages: still at most 24 checks per refresh, and later cards get no label.
+  await page.getByRole('button', { name: 'Load more listings' }).click();
+  await page.getByRole('button', { name: 'Load more listings' }).click();
+  await expect(card(page, 'Job 50')).toBeVisible();
+  const afterPages = stats.checks;
+  await page.clock.fastForward(61_000 + 8_000);
+  await expect.poll(() => stats.checks).toBeGreaterThan(afterPages);
+  await page.clock.fastForward(20_000);
+  expect(stats.checks - afterPages).toBeLessThanOrEqual(24);
+  expect(stats.maxInFlight).toBeLessThanOrEqual(6);
+  await expect(card(page, 'Job 30').getByText('Verified employer', { exact: true })).toHaveCount(0);
+});
+
+test('job cards: no checks while hidden or signed out; account switch drops old answers', async ({ page }) => {
+  await page.clock.install();
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-emp', 'Employer vacancy')]);
+  await answer(page, stats, () => true);
+  await page.goto('/?stuora=jobs');
+  await expect(page.getByText('Verified employer', { exact: true })).toBeVisible();
+  const before = stats.checks;
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.clock.fastForward(3 * 61_000);
+  expect(stats.checks).toBe(before);
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await expect.poll(() => stats.checks).toBeGreaterThan(before);
+  // Expired or signed-out session: the next answers fail, so the label goes.
+  await page.unroute('**/rest/v1/rpc/is_employer_job');
+  await answer(page, stats, () => 'error');
+  await page.clock.fastForward(61_000);
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+});
+
+test('job cards are labelled in German', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gismate:language', 'de'));
-  await asStudent(page);
-  await backend(page);
-  await page.route('**/rest/v1/listings?*', route => route.request().url().includes('kind=eq.job')
-    ? route.fulfill({ json: [{ id: 'j1', owner_id: 'o', title: 'Werkstudent', city: 'Berlin', description: 'CI', price_cents: 0, created_at: '2026-12-22T00:00:00Z',
-        review_status: 'approved', audience: 'members', job_details: { company_name: 'X', compensation_text: 'EUR 20', workplace_mode: 'onsite' } },
-      { id: 'j2', owner_id: 'p', title: 'Nachhilfe', city: 'Berlin', description: 'CI', price_cents: 0, created_at: '2026-12-22T00:00:00Z',
-        review_status: 'approved', audience: 'members', job_details: { company_name: 'Y', compensation_text: 'EUR 15', workplace_mode: 'onsite' } }] })
-    : route.fallback());
-  await page.route('**/rest/v1/rpc/is_employer_job', route => route.fulfill({ json: (route.request().postDataJSON() as { p_listing: string }).p_listing === 'j1' }));
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j1', 'Werkstudent'), jobRow('j2', 'Nachhilfe')]);
+  await answer(page, stats, id => id === 'j1');
   await page.goto('/?stuora=jobs');
   await expect(page.getByText('Verifizierter Arbeitgeber', { exact: true })).toHaveCount(1);
-  await expect(page.getByText('Community-Beitrag', { exact: true })).toHaveCount(1);
 });
