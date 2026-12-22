@@ -1,8 +1,8 @@
 # GISMATE GA readiness register
 
-**The only register.** It replaces `GA_REGISTER_20261219.md` and all earlier ones. Last change: 21 December 2026, evening (staging deployment and first live acceptance run recorded).
+**The only register.** It replaces `GA_REGISTER_20261219.md` and all earlier ones. Last change: 22 December 2026 (second staging deployment, R-15/R-12/employer live acceptance, cleanup, monitoring, UI/UX audit and fix PRs).
 
-**Decision: NO-GO for public launch, on every platform.** The first staging deployment and acceptance run passed in part. Email, employer, privacy, accessibility, monitoring and device acceptance remain open. No readiness percentage is inferred.
+**Decision: NO-GO for public launch, on every platform.** Staging acceptance has advanced (see 22 December). Email, legal, privacy approval, alert delivery to the owner's phone, real-device and screen-reader accessibility, signed mobile builds and recovery on a second machine remain open. No readiness percentage is inferred.
 
 **Evidence classes:** CI = GitHub Actions on the exact commit, test backend. LOCAL = this workspace, synthetic data. LIVE = the real staging system. DEVICE = a physical phone. Only LIVE and DEVICE count as acceptance.
 
@@ -10,10 +10,10 @@
 
 | | |
 |---|---|
-| QA branch | `qa/employer-e04` = `8d3c4cf4c64d8a9389aaceba257ffe8d2f62d43a`, tree `a56130842dac8c5e0a81a6ee2be7e2c52e2e19b7` (identical to the independently reviewed #130 head `8aa04a3a`). Merged on 21 December, each at its exact reviewed commit with 12/12 checks: #125 (`3c0a846`), #126 (`4173af8`), #127 (`7af6010`), #128 (`557d2e8`), #129 (`7240250`), #130 (`8aa04a3`) |
-| Rollback | `cee2ecdd` (before #130), `5daa17f7` (before #129), `f79af700` (before #126–#128), `c4913215` (before #125), `126f3945`, `5b4e4c12`, `9b2259bd` |
+| QA branch | **22 Dec:** `qa/employer-e04` = `b535e61f73d2b41b48997ca941d7ce756f8ae80b` (merge of #142 at its reviewed head `8c4b4311`, 12/12; tree `818ac2e4` identical to the PR tree). Before that `845ba939` (#137 combined candidate, merged by the reviewer). 21 Dec state: `8d3c4cf4c64d8a9389aaceba257ffe8d2f62d43a`, tree `a56130842dac8c5e0a81a6ee2be7e2c52e2e19b7` (identical to the independently reviewed #130 head `8aa04a3a`). Merged on 21 December, each at its exact reviewed commit with 12/12 checks: #125 (`3c0a846`), #126 (`4173af8`), #127 (`7af6010`), #128 (`557d2e8`), #129 (`7240250`), #130 (`8aa04a3`) |
+| Rollback | `845ba939` (before #142), `8d3c4cf4` (before #137), `cee2ecdd` (before #130), `5daa17f7` (before #129), `f79af700` (before #126–#128), `c4913215` (before #125), `126f3945`, `5b4e4c12`, `9b2259bd` |
 | Staging web app | `https://qa-employer-e04.gismate-staging.pages.dev`, serves the QA branch |
-| Staging backend | **Deployed 21 December (see below):** 72 migrations; `external-data` v34, `delete-account` v20, `stuora-assistant` v26, each read back and byte-identical to QA |
+| Staging backend | **22 December:** 73 migrations (+ `20261221090000_republish_after_suspension`); `stuora-assistant` v27 from `845ba939` (read back identical; v26 kept as rollback package); `external-data` v34, `delete-account` v20 unchanged |
 | `main`, production | Untouched |
 
 ## Staging changes and approvals
@@ -54,7 +54,7 @@ First LIVE run 21 December (run `g4d1221`, six labelled synthetic accounts, crea
 |---|---|---|---|---|
 | 1 | Registration, sign-in, recovery | Form and link tests | AUTH-3: six accounts sign in through the form | Registration and recovery need real email delivery (domain/email) |
 | 2 | Member and university verification | Domain rules, code limits | — | Email delivery; a verified synthetic identity (R-12) |
-| 3 | Employers | 42 database tests | — | Run with the owner as administrator |
+| 3 | Employers | 42 database tests | **22 Dec:** full approve/reject, vacancy, moderation, badge, revocation (see 22 December) | List-card badge in UI (#145); employer email domain verification by real email |
 | 4 | Housing, marketplace, messaging, moderation | Isolation, race, block tests | ISO-1, MSG-1/2/3, GROUP-1 pass with positive controls; R-09 passed (suspended owner 403 on edit and post, unchanged after; works again after lift); search correct | R-12 live; listing photos |
 | 5 | AI assistant | Grounding, quota, failure | AI-1 (no leak of pending job); English and German; injection ignored; budget reserve/settle; Cloudflare off | R-16 recall; quota limit and provider failure not forced live |
 | 6 | VBB | B1–B18 | Off at runtime (journey 503) | VBB limits; reactivation decision |
@@ -143,8 +143,8 @@ One synthetic member, created for this and deleted through the app. This is evid
 | 1 | Web | NO-GO | Areas 1, 8 live; R-17; legal approval; CSP enforcement | Volume test, signed-in language walk | Claude, owner, lawyer |
 | 2 | Backend | NO-GO (staging deployed and accepted in part) | Production untouched by design; R-17 | Volume test | Claude |
 | 3 | Community and marketplace | NO-GO | R-12 live; R-15 flow; photos | Synthetic verified fixture (needs authorization) | Claude, owner |
-| 4 | Employer platform | NO-GO | Area 3 live | Run with the owner as administrator | Owner, Claude |
-| 5 | AI assistant | NO-GO | R-16; forced quota and failure cases | Recall fix with tests | Claude |
+| 4 | Employer platform | NO-GO | Live flow passed 22 Dec; #145 UI badge; legal terms for employers | Review #145 | Reviewer, owner |
+| 5 | AI assistant | NO-GO | R-16 live retest after #140; forced quota and failure cases | Review #140, then approval to deploy | Reviewer, owner |
 | 6 | VBB and other services | NO-GO | Our ID's limits unknown; VBB off | Draft to VBB, send only on owner approval | Owner |
 | 7 | Privacy and security | NO-GO | Legal approval; CSP enforcing; external test decision | | Owner, lawyer |
 | 8 | Email and domain | NO-GO | DNS decision; sender; delivery tests | Owner decides DNS proposal | Owner |
@@ -152,6 +152,26 @@ One synthetic member, created for this and deleted through the app. This is evid
 | 10 | Android | NO-GO | Account status, signed build, real phones | | Owner |
 | 11 | Monitoring and recovery | NO-GO | Alert delivery; restore rehearsal from the real backup on a second machine | Opt-in and drill | Owner |
 | 12 | **Public GA** | **NO-GO** | All of the above | | |
+
+## 22 December 2026
+
+**Gates before the second deployment (LIVE):** G2 backup passed (recovery point `20261222T003030Z`, encrypted file 6,176,424 bytes, restored and compared: 64 tables, 3 accounts, 87 triggers, 152 functions; cross-checked live); probe 96/96 before; function baselines matched. Migration applied and five function bodies matched the reviewed build; `stuora-assistant` v27 deployed and read back.
+
+| Item | Class | Result |
+|---|---|---|
+| R-15 republish after suspension | LIVE | 24/24 checks: closed listings stay closed after lift, bilingual notice, owner republishes one at a time, others cannot |
+| R-16 German AI recall | LIVE | 1/4 found (model dropped "Lesen"; two answers were provider 429). Fix in PR #140 (`194ca9f6`, CI 12/12, local Deno 110/110, mutations fail). **Live retest needs a new assistant deployment, which needs approval** |
+| R-12 verified group history | LIVE | 15/15 with a synthetic verified fixture; one race sample allowed (group-creation limit) |
+| Employer platform (area 3) | LIVE | Owner approved/rejected synthetic applications in the app; vacancy via employer route, moderation approval, badge true; non-employer refusals 403. After revocation: state revoked, members see no vacancy, badge false, posting refused 403, re-request 403 |
+| Cleanup | LIVE | Six `g5d1221` accounts deleted through the app (sign-in refused); fixture removed; residue 0 in 428 columns (0 unchecked, 0 references); manifest shredded |
+| Final probe (owner-approved, one account) | LIVE | One synthetic account, probe **96/96**, deleted (200), sign-in refused (`invalid_credentials`), residue 0 in 428 columns; credentials shredded |
+| Detached test reports (owner-approved) | LIVE | Only `a5a8f960…` and `211a75eb…`: reports 2 → 0; other reports 0 → 0; notices 0 → 0 |
+| Monitoring (R-05) | LIVE | Scheduled task every 6 h pinned to `845ba939`, publishable key only; manual run and failure drill both ran. **Open:** owner has not confirmed the drill notification reached the phone; the task still has connectors attached that its prompt forbids using (owner to remove in task settings) |
+| UI/UX audit | LOCAL (staging-equivalent build) + LIVE screens | 32 screens, axe 0 violations, 0 console errors; findings U-01…U-15; IA audit with before/after inventory and navigation map. Not real-device, not screen-reader |
+
+**Open PRs (all into QA, drafts, none merged without review):** #131 this register · #139 interim monitoring doc · #140 R-16 recall · #141 narrow-screen overflow (search Search/Clear and city dialog; regression spec fails 11/13 on the old styles; preview `ce0b3f84` bundle contains the fix; 320/390 px geometry on the preview itself not measured: tools here cannot go below 500 px) · #143 U-03 notice punctuation (render only; stored text unchanged) · #144 navigation University / Student Life / Careers & Marketplace, Housing → Student Life (owner-approved structure; German names proposed) · #145 U-15 job cards "Verified employer" / "Community post" from `is_employer_job`, re-checked every 60 s. Merged: #142 `@expo/plist` override for GHSA-rwwr-mcmf-whxp (reviewed, 12/12; no audit waiver).
+
+**Still open from the UI/UX audit:** U-04 assistant launcher covering controls; U-06 "Needs your attention" and a separate staff dashboard; U-07…U-14; unified create flow; Home/Explore differentiation; manual keyboard, NVDA/VoiceOver and real-device checks.
 
 ## Browser tests skipped in the main run
 
