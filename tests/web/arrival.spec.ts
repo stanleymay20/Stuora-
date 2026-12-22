@@ -1,6 +1,30 @@
 import { expect, test } from '@playwright/test';
 import { asStudent, backend } from './account-fixtures';
 
+// Diagnostics only (no assertion changed, no retry). QA 81405f64's post-merge CI once timed out in
+// 'save arrival choices … after reload' with the button found, visible and stable but the click itself
+// never completing: the page's main thread did not answer. Not reproduced locally (180/180 under CPU
+// load). If it happens again, this records page errors, console errors and whether the page still runs
+// script, so the cause can be identified instead of guessed.
+const diagnostics = new WeakMap<object, string[]>();
+test.beforeEach(async ({ page }) => {
+  const notes: string[] = [];
+  diagnostics.set(page, notes);
+  page.on('pageerror', e => notes.push(`pageerror: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error') notes.push(`console.error: ${m.text().slice(0, 300)}`); });
+  page.on('dialog', d => notes.push(`dialog: ${d.type()}`));
+  page.on('framenavigated', f => { if (f === page.mainFrame()) notes.push(`navigated: ${f.url()}`); });
+});
+test.afterEach(async ({ page }, info) => {
+  if (info.status === info.expectedStatus) return;
+  const notes = diagnostics.get(page) ?? [];
+  const probe = await Promise.race([
+    page.evaluate(() => ({ ready: document.readyState, buttons: document.querySelectorAll('[role=button]').length })).then(v => `responsive ${JSON.stringify(v)}`),
+    new Promise<string>(r => setTimeout(() => r('main thread did not answer within 3 s'), 3_000)),
+  ]).catch(e => `probe failed: ${String(e).slice(0, 200)}`);
+  console.log(`[arrival diagnostics] ${info.title}\n  probe: ${probe}\n  ${notes.slice(-30).join('\n  ')}`);
+});
+
 test('new arrival can live in Brandenburg, study in Berlin and find ticket help before signing in', async ({ page }) => {
   await backend(page);
   await page.goto('/');
