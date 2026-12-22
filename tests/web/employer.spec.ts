@@ -358,3 +358,68 @@ test('batched provenance: a token refresh in between does not lose the loss dete
   await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
   await expect.poll(() => stats.listingReads, 'loss after a token refresh still re-queries').toBeGreaterThan(reads);
 });
+// Review of #157 (15:09): only the exact PGRST202 code means "migration absent"; anything else, even with
+// a matching message, shows nothing and never fans out.
+test('batched provenance: a non-PGRST202 error whose message mentions a missing function does not fan out', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1'), jobRow('j-2', 'Job 2')], () => { throw new Error('unused'); });
+  await page.unroute('**/rest/v1/rpc/job_sources');
+  await page.route('**/rest/v1/rpc/job_sources', route => { stats.batches.push([]); return route.fulfill({ status: 500, json: { code: 'XX000', message: 'Could not find the function public.job_sources(p_listings) in the schema cache' } }); });
+  await answer(page, stats, () => true);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1')).toBeVisible();
+  await expect.poll(() => stats.batches.length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/Verified employer|Community post/)).toHaveCount(0);
+  expect(stats.checks, 'no per-card fan-out on a non-PGRST202 error').toBe(0);
+});
+test('batched provenance: malformed rows are never shown as verified or community', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1'), jobRow('j-2', 'Job 2'), jobRow('j-3', 'Job 3')],
+    () => [{ listing_id: 'j-1', source: 'EMPLOYER' }, { listing_id: 'j-2', source: 'unavailable' }, { listing_id: 3 as unknown as string, source: 'employer' }, null as unknown as { listing_id: string; source: string }]);
+  await answer(page, stats, () => true);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 3')).toBeVisible();
+  await expect.poll(() => stats.batches.length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/Verified employer|Community post/)).toHaveCount(0);
+  expect(stats.checks).toBe(0);
+});
+// The fallback is a bounded negative cache, not a permanent switch: an open client adopts job_sources
+// by itself once the migration is applied, without a reload, and then stops the per-card checks.
+test('batched provenance: an open client adopts job_sources after the migration appears, without a reload', async ({ page }) => {
+  await page.clock.install();
+  await asStudent(page); await backend(page);
+  const rows = Array.from({ length: 8 }, (_, n) => jobRow(`j-${n}`, `Job ${n}`));
+  const stats = await jobsBackend(page, () => rows);                 // job_sources absent (PGRST202)
+  await answer(page, stats, id => id === 'j-1');
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
+  expect(stats.batches.length).toBe(1);                                   // one probe, then per-card fallback
+  const fallbackChecks = stats.checks;
+  expect(fallbackChecks).toBeGreaterThan(0);
+  await page.clock.fastForward(61_000);                                   // within the cache: no re-probe
+  await expect.poll(() => stats.checks).toBeGreaterThan(fallbackChecks);
+  expect(stats.batches.length).toBe(1);
+  // The migration is applied on the server while the page stays open.
+  await page.unroute('**/rest/v1/rpc/job_sources');
+  await page.route('**/rest/v1/rpc/job_sources', route => {
+    const ids = (route.request().postDataJSON()?.p_listings ?? []) as string[]; stats.batches.push(ids);
+    return route.fulfill({ json: ids.map(id => ({ listing_id: id, source: id === 'j-1' ? 'employer' : id === 'j-2' ? 'community' : 'unavailable' })) });
+  });
+  // Refresh minute by minute (each refresh must finish before the next is scheduled) until the
+  // bounded cache (5 min from the first probe) has expired and the client probes job_sources again.
+  for (let minute = 2; minute <= 6 && stats.batches.length === 1; minute++) {
+    const before = stats.checks + stats.batches.length;
+    await page.clock.fastForward(61_000);
+    await expect.poll(() => stats.checks + stats.batches.length).toBeGreaterThan(before);
+    await page.waitForTimeout(300);
+  }
+  await expect(card(page, 'Job 2').getByText('Community post', { exact: true })).toBeVisible();
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
+  const adopted = stats.checks, batches = stats.batches.length;
+  expect(batches).toBeGreaterThan(1);
+  await page.clock.fastForward(61_000);                                   // next refresh: batched only
+  await expect.poll(() => stats.batches.length).toBe(batches + 1);
+  expect(stats.checks, 'no per-card checks once job_sources answers').toBe(adopted);
+});

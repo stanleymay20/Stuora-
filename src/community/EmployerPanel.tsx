@@ -102,7 +102,9 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
       const limit = setTimeout(() => ac.abort(), CHECK_TIMEOUT_MS);
       try {
         const { data, error } = await supabase.rpc('job_sources', { p_listings: all }).abortSignal(ac.signal);
-        if (error) return error.code === 'PGRST202' || /Could not find the function/i.test(error.message ?? '') ? 'missing' : null;
+        // Review of #157 (15:09): ONLY PostgREST's exact "function not found" code means the migration
+        // is absent. Any other error, whatever its message says, shows no labels and starts no fan-out.
+        if (error) return error.code === 'PGRST202' ? 'missing' : null;
         if (!current(g) || !Array.isArray(data)) return null;
         const verified = new Set<string>(), community = new Set<string>();
         const asked = new Set(all);
@@ -121,9 +123,13 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
       const all = list.split(',');
       let verified = new Set<string>();
       let community = new Set<string>();
-      const answer = batchUnavailable ? 'missing' : await batched(all, g);
+      // Only a server answer starts (or clears) the window; a refresh that merely used the cached
+      // answer must not extend it, or the client would never ask job_sources again.
+      const cached = batchKnownMissing();
+      const answer = cached ? 'missing' : await batched(all, g);
       if (!current(g)) return;
-      if (answer === 'missing') batchUnavailable = true;
+      if (!cached && answer === 'missing') rememberBatchMissing();
+      else if (answer && answer !== 'missing') batchMissingUntil = 0;
       if (answer && answer !== 'missing') { verified = answer.verified; community = answer.community; }
       else if (answer === 'missing') for (let i = 0; i < all.length; i += CHECK_BATCH) {
         if (!current(g)) return;          // never start another batch for an old or inactive generation
@@ -155,8 +161,16 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
   return state.key === key ? state : EMPTY;
 }
 const EMPTY = { key: '', verified: new Set<string>(), community: new Set<string>() };
-/** Set once the server has answered that job_sources does not exist (migration not applied). */
-let batchUnavailable = false;
+/**
+ * Bounded negative cache (review of #157, 15:09). After the server answers PGRST202 for job_sources
+ * (migration not applied), the per-card fallback is used for BATCH_REPROBE_MS only; the next refresh
+ * after that asks job_sources again, so a client that is already open adopts the batched RPC on its
+ * own once the migration is applied, without a reload. A successful batched answer clears the cache.
+ */
+export const BATCH_REPROBE_MS = 5 * 60_000;
+let batchMissingUntil = 0;
+function batchKnownMissing() { return Date.now() < batchMissingUntil; }
+function rememberBatchMissing() { batchMissingUntil = Date.now() + BATCH_REPROBE_MS; }
 
 export function VerifiedEmployerLabel({ verified, community = false }: { verified: boolean; community?: boolean }) {
   const { t } = useLanguage();
