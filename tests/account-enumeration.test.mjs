@@ -14,7 +14,7 @@ const ACCOUNTS = { caller: 1, normal: 2, suspended: 3, unconfirmed: 4 }, MISSING
 const KINDS = { user: 1, listing: 2, group: 3, conversation: 4, report: 5, affiliation: 6, message: 7 };
 let db, fns;
 const DEFAULTS = { text: "'x'", uuid: 'null', boolean: 'true', integer: '10', jsonb: "'{}'", listing_kind: "'housing'", content_audience: "'members'", report_reason: "'spam'",
-  marketplace_condition: "'good'", institution_domain_policy: "'students'", 'timestamp with time zone': 'now()' };
+  marketplace_condition: "'good'", institution_domain_policy: "'students'", 'timestamp with time zone': 'now()', 'uuid[]': "'{}'" };
 
 before(async () => {
   db = new PGlite();
@@ -60,13 +60,14 @@ async function answer(fn, args, raw = false) {
 }
 
 /** Calls fn with `id` in argument i; other ids are null, except that the caller owns the group. */
-const callWith = (fn, i, id, target) => answer(fn, fn.types.map((t, j) => j === i ? `'${id}'` : fn.args[j] === 'p_target_kind' ? `'${target}'`
+const callWith = (fn, i, id, target) => answer(fn, fn.types.map((t, j) => j === i ? (t === 'uuid[]' ? `array['${id}']::uuid[]` : `'${id}'`) : fn.args[j] === 'p_target_kind' ? `'${target}'`
   : fn.args[j] === 'p_group_id' ? `'${uuid(KINDS.group, ACCOUNTS.caller)}'` : DEFAULTS[t.replace('public.', '')]));
 
 test('no function tells a member that an account is suspended or unconfirmed', async () => {
   const unknown = fns.flatMap(f => f.types).filter(t => !(t.replace('public.', '') in DEFAULTS)); assert.deepEqual(unknown, [], 'add a default for new argument types');
   const existence = new Set(); let calls = 0;
-  for (const fn of fns) for (const [i, type] of fn.types.entries()) if (type === 'uuid') for (const [kind, k] of Object.entries(KINDS))
+  // uuid[] arguments (job_sources) are probed the same way, one id per call.
+  for (const fn of fns) for (const [i, type] of fn.types.entries()) if (type === 'uuid' || type === 'uuid[]') for (const [kind, k] of Object.entries(KINDS))
     for (const target of fn.name === 'report_content' ? ['listing', 'group_message', 'message', 'user'] : [null]) {
       const answers = [];
       for (const n of [MISSING, ACCOUNTS.normal, ACCOUNTS.suspended, ACCOUNTS.unconfirmed]) { calls++; answers.push(await callWith(fn, i, uuid(k, n), target)); }
