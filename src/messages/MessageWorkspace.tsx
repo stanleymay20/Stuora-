@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useAuth } from '../account/AuthProvider';
 import { supabase } from '../backend/supabase';
 import { Icon } from '../ui/Brand';
@@ -11,6 +11,10 @@ import { useRefreshOnReturn } from '../backend/dataEvents';
 
 type SafetyState = { closed: boolean; blocked_by_me: boolean; other_member_left: boolean };
 const POLL_MS = 20000;
+// Review of #153: the open chat is live, but a NEW conversation only shows up in the list. While the
+// inbox is open and the app is in the foreground, the list is checked silently at this interval.
+// One small read (at most 50 ids) per member per interval; nothing while in the background.
+export const LIST_CHECK_MS = 30000;
 
 type Conversation = { id: string; title: string; created_at: string };
 type Message = { id: string; conversation_id: string; sender_id: string; body: string; created_at: string };
@@ -41,8 +45,11 @@ export default function MessageWorkspace({ onAccount, preferredConversationId }:
   const [messageIssue, setMessageIssue] = useState<MessageKey | ''>('');
   const [sendIssue, setSendIssue] = useState<MessageKey | ''>('');
   const [revision, setRevision] = useState(0);
-  // No manual refresh: the open conversation is live (Realtime, polling fallback); the list reloads on return.
+  // No manual refresh: the open conversation is live (Realtime, polling fallback); the list reloads on
+  // return and is checked silently every LIST_CHECK_MS while the inbox is open in the foreground.
   useRefreshOnReturn(() => setRevision(value => value + 1));
+  const [listTick, setListTick] = useState(0);
+  const silentList = useRef(false);
   const [liveTick, setLiveTick] = useState(0);
   const silentReload = useRef(false);
   const [safety, setSafety] = useState<SafetyState | null>(null);
@@ -62,14 +69,28 @@ export default function MessageWorkspace({ onAccount, preferredConversationId }:
   activeChat.current = { selectedId, userId };
 
   useEffect(() => {
+    if (!userId || !profile) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      silentList.current = true;
+      setListTick(value => value + 1);
+    }, LIST_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [userId, profile]);
+
+  useEffect(() => {
     if (!userId || !profile) { setConversations([]); setSelectedId(null); return; }
     const ac = new AbortController();
-    setLoadingThreads(true); setThreadIssue('');
-    const timeout = setTimeout(() => { setThreadIssue('msg.threadsFailed'); setLoadingThreads(false); ac.abort(); }, 15000);
+    // A silent check shows no spinner, and a failed one keeps the current list (no error banner).
+    const quiet = silentList.current;
+    silentList.current = false;
+    if (!quiet) { setLoadingThreads(true); setThreadIssue(''); }
+    // Completion always clears the spinner: a silent check may have replaced a visible load in flight.
+    const timeout = setTimeout(() => { if (!quiet) setThreadIssue('msg.threadsFailed'); setLoadingThreads(false); ac.abort(); }, 15000);
     const query = supabase.from('conversations').select('id,title,created_at').order('created_at', { ascending: false }).order('id').limit(50).abortSignal(ac.signal);
     void Promise.resolve(query).then(({ data, error }) => {
       if (ac.signal.aborted) return;
-      if (error) setThreadIssue('msg.threadsFailed');
+      if (error) { if (!quiet) setThreadIssue('msg.threadsFailed'); }
       else {
         const rows = (data ?? []) as Conversation[];
         setConversations(rows);
@@ -79,9 +100,9 @@ export default function MessageWorkspace({ onAccount, preferredConversationId }:
         setSelectedId(current => applyHandoff ? (rows.some(row => row.id === preferredConversationId) ? preferredConversationId! : null) : current && rows.some(row => row.id === current) ? current : rows[0]?.id ?? null);
       }
       setLoadingThreads(false);
-    }).catch(() => { if (!ac.signal.aborted) { setThreadIssue('msg.threadsFailed'); setLoadingThreads(false); } }).finally(() => clearTimeout(timeout));
+    }).catch(() => { if (!ac.signal.aborted) { if (!quiet) setThreadIssue('msg.threadsFailed'); setLoadingThreads(false); } }).finally(() => clearTimeout(timeout));
     return () => { clearTimeout(timeout); ac.abort(); };
-  }, [userId, profile, revision, preferredConversationId]);
+  }, [userId, profile, revision, listTick, preferredConversationId]);
 
   // Never reuse unsent text from another conversation or show the previous member's messages.
   useEffect(() => { setDraft(''); setMessages([]); setMessagePages(1); setHasOlderMessages(false); setMessageIssue(''); setSendIssue(''); }, [selectedId, userId]);

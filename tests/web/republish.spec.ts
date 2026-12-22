@@ -38,6 +38,9 @@ async function backend(page: Page, { listFails = false } = {}) {
         expect(url.searchParams.get('status')).toBe('eq.closed');
         return route.fulfill({ json: rows.filter(r => open.includes(r.id)) });
       }
+      // Housing list: a republished room is active again.
+      if (url.searchParams.get('kind') === 'eq.housing' && !open.includes(room))
+        return route.fulfill({ json: [{ id: room, owner_id: me, kind: 'housing', status: 'active', title: 'Room near campus', description: '', city: 'Berlin', price_cents: 50000, created_at: '2026-12-22T00:00:00Z', housing_details: { housing_type: 'room', rent_cents: 50000, furnished: true, bills_included: true }, marketplace_details: null, listing_media: [] }] });
       return route.fulfill({ json: [] });
     }
     if (end === 'republish_listing_after_suspension') {
@@ -114,4 +117,22 @@ test.describe('German', () => {
     await card.getByRole('button', { name: 'Erneut versuchen' }).click();
     await expect(card.getByRole('heading', { name: 'Während deiner Sperre geschlossen' })).toBeVisible();
   });
+});
+
+// Review of #153: republishing inside the app reaches the listing screens. On the current layout the
+// account page and Housing are never mounted together, so Housing loads afresh when opened; the
+// "listings changed" signal covers layouts where both stay mounted.
+test('a listing republished on the account page is in Housing when the member opens it, without a refresh', async ({ page }) => {
+  await asStudent(page);
+  await backend(page);
+  await you(page, 'You');
+  const card = page.getByTestId('suspension-closed-listings');
+  await card.getByRole('button', { name: 'Republish Room near campus' }).click();
+  await card.getByRole('button', { name: /^Republish$|^Yes, republish/ }).first().click();
+  await expect(card.getByRole('button', { name: 'Republish Room near campus' })).toHaveCount(0);
+  await page.getByText('Explore', { exact: true }).first().click();
+  await page.getByRole('button', { name: 'Open Student Life section' }).click();
+  await page.getByRole('button', { name: 'Browse Housing', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'View Room near campus' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Refresh listings' })).toHaveCount(0);
 });
