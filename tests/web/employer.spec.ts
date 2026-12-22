@@ -45,8 +45,17 @@ test('employer application sends only the organisation and domain, never a self-
 const jobRow = (id: string, title: string, extra: Record<string, unknown> = {}) => ({ id, owner_id: 'o-' + id, title, city: 'Berlin',
   description: 'Synthetic CI job', price_cents: 0, created_at: '2026-12-22T00:00:00Z', review_status: 'approved', audience: 'members',
   job_details: { company_name: 'Test Employer', compensation_text: 'EUR 20/hour', workplace_mode: 'onsite' }, ...extra });
-async function jobsBackend(page: Page, rows: () => unknown[]) {
-  const stats = { listingReads: 0, checks: 0, inFlight: 0, maxInFlight: 0, bodies: [] as unknown[] };
+async function jobsBackend(page: Page, rows: () => unknown[], sources?: (ids: string[], who: string) => { listing_id: string; source: string }[]) {
+  const stats = { listingReads: 0, checks: 0, inFlight: 0, maxInFlight: 0, bodies: [] as unknown[], batches: [] as string[][] };
+  // Without `sources` the server behaves like stuora-staging today: job_sources does not exist yet
+  // (migration #151 not applied), so the client falls back to per-card is_employer_job checks.
+  await page.route('**/rest/v1/rpc/job_sources', route => {
+    const ids = (route.request().postDataJSON() as { p_listings: string[] }).p_listings;
+    stats.batches.push(ids);
+    if (!sources) return route.fulfill({ status: 404, json: { code: 'PGRST202', message: 'Could not find the function public.job_sources(p_listings) in the schema cache' } });
+    let who = ''; try { who = JSON.parse(Buffer.from((route.request().headers()['authorization'] ?? '').replace(/^Bearer /, '').split('.')[1], 'base64url').toString()).sub; } catch { /* none */ }
+    return route.fulfill({ json: sources(ids, who) });
+  });
   await page.route('**/rest/v1/listings?*', route => {
     if (route.request().method() !== 'GET' || !route.request().url().includes('kind=eq.job')) return route.fallback();
     stats.listingReads++;
@@ -255,4 +264,56 @@ test('job cards are labelled in German', async ({ page }) => {
   await answer(page, stats, id => id === 'j1');
   await page.goto('/?stuora=jobs');
   await expect(page.getByText('Verifizierter Arbeitgeber', { exact: true })).toHaveCount(1);
+});
+
+// #151 batched client: ONE job_sources call per refresh replaces up to 24 per-card checks; 'Community
+// post' only from an affirmative server answer; any other failure shows nothing and never fans out.
+test('batched provenance: one request per refresh, employer and community labels, unavailable shows nothing', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const rows = Array.from({ length: 30 }, (_, n) => jobRow(`j-${n}`, `Job ${n}`));
+  const stats = await jobsBackend(page, () => rows, ids => ids.map(id => ({ listing_id: id, source: id === 'j-1' ? 'employer' : id === 'j-2' ? 'community' : 'unavailable' })));
+  await answer(page, stats, () => true);   // per-card path must NOT be used when job_sources exists
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
+  await expect(card(page, 'Job 2').getByText('Community post', { exact: true })).toBeVisible();
+  await expect(card(page, 'Job 3').getByText(/Verified employer|Community post/)).toHaveCount(0);
+  expect(stats.batches.length).toBe(1);
+  expect(stats.batches[0].length).toBeLessThanOrEqual(24);
+  expect(stats.checks, 'no per-card fan-out').toBe(0);
+});
+test('batched provenance: a server error shows no labels and does not fall back to per-card checks', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1')], () => { throw new Error('unused'); });
+  await page.unroute('**/rest/v1/rpc/job_sources');
+  await page.route('**/rest/v1/rpc/job_sources', route => { stats.batches.push([]); return route.fulfill({ status: 500, json: { code: 'XX000', message: 'boom' } }); });
+  await answer(page, stats, () => true);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1')).toBeVisible();
+  await expect.poll(() => stats.batches.length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/Verified employer|Community post/)).toHaveCount(0);
+  expect(stats.checks).toBe(0);
+});
+test('batched provenance: answers for ids that were not asked are ignored', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1')], () => [{ listing_id: 'j-1', source: 'community' }, { listing_id: 'j-other', source: 'employer' }]);
+  await answer(page, stats, () => false);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1').getByText('Community post', { exact: true })).toBeVisible();
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+});
+test('batched provenance: losing employer status re-queries the list; German labels', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem('gismate:language', 'de'));
+  await asStudent(page); await backend(page);
+  let source = 'employer';
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Werkstudent'), jobRow('j-2', 'Nachhilfe')], ids => ids.map(id => ({ listing_id: id, source: id === 'j-1' ? source : 'community' })));
+  await page.goto('/?stuora=jobs');
+  await expect(page.getByText('Verifizierter Arbeitgeber', { exact: true })).toBeVisible();
+  await expect(page.getByText('Community-Beitrag', { exact: true })).toBeVisible();
+  const reads = stats.listingReads;
+  source = 'unavailable';
+  await page.clock.fastForward(61_000);
+  await expect(page.getByText('Verifizierter Arbeitgeber', { exact: true })).toHaveCount(0);
+  await expect.poll(() => stats.listingReads).toBeGreaterThan(reads);
 });
