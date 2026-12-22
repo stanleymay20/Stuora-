@@ -1238,3 +1238,111 @@ test('R-15: a privileged close during suspension creates no eligibility; absent 
     await assert.rejects(db.exec(`update public.listings set status = 'active' where id = '${item}'`), e => e.code === '42501');
   } finally { await db.exec("select set_config('request.jwt.claim.sub', '', false)"); }
 });
+
+// 20261222090000_job_sources (reviews of #145 and #151): provenance is affirmative ('member' recorded at
+// creation, 'employer' when a vacancy row is created) and immutable; legacy jobs are 'unknown'; the
+// rollback keeps the ledger; a false verification, a deleted request or a lost ledger never yields
+// 'community'; only visible job listings are answered; bounded.
+const jobSourcesSql = () => readFileSync(new URL('../supabase/migrations/20261222090000_job_sources.sql', import.meta.url), 'utf8');
+const jobSourcesDown = () => readFileSync(new URL('../supabase/rollback/20261222090000_job_sources.down.sql', import.meta.url), 'utf8');
+test('U-15: job_sources tells employer vacancies, community jobs and unconfirmable ones apart', async t => {
+  const { db, rows, deny, as } = await world();
+  t.after(() => db.close());
+  await db.exec(openEmployerTrial);
+  await db.exec(`update auth.users set email='member@work.example' where id='${P}'`);
+  const rid = (await rows(P, "select public.request_employer_review('Test Employer','work.example') id"))[0].id;
+  await as(ADM, `select public.decide_employer('${rid}','approved')`);
+  const vacancy = (await rows(P, `select public.submit_employer_job('${rid}','members','Research assistant','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  const pendingVacancy = (await rows(P, `select public.submit_employer_job('${rid}','members','Second vacancy','Berlin','Lab','EUR 20/hour','onsite') id`))[0].id;
+  await as(M, `select public.review_student_activity('${vacancy}','approve','Employer and pay checked.')`);
+  // The employer's own member-route job is a community post: it never went through employer review.
+  const studentRoute = (await rows(P, `select public.publish_student_activity('job','Tutor','Köln','x','{"company_name":"Test Employer","compensation_text":"EUR 15/hour","workplace_mode":"hybrid"}') id`))[0].id;
+  const community = (await rows(Q, `select public.publish_student_activity('job','Babysitting','Köln','x','{"company_name":"Family","compensation_text":"EUR 14/hour","workplace_mode":"onsite"}') id`))[0].id;
+  for (const j of [studentRoute, community]) await as(M, `select public.review_student_activity('${j}','approve','Checked by moderation.')`);
+  const origin = async id => (await db.query(`select origin from private.listing_origin where listing_id='${id}'`)).rows[0]?.origin ?? null;
+  assert.deepEqual([await origin(vacancy), await origin(pendingVacancy), await origin(studentRoute), await origin(community)], ['employer', 'employer', 'member', 'member']);
+  const unknown = '00000000-0000-4000-8000-0000000000ff';
+  const call = ids => `select listing_id::text id, source from public.job_sources(array[${ids.map(i => `'${i}'`).join(',')}]::uuid[]) order by 1`;
+  const map = async (who, ids) => Object.fromEntries((await rows(who, call(ids))).map(r => [r.id, r.source]));
+  assert.deepEqual(await map(Q, [vacancy, pendingVacancy, studentRoute, community, unknown, vacancy]),
+    { [vacancy]: 'employer', [studentRoute]: 'community', [community]: 'community' });
+  assert.equal((await rows(Q, `select public.is_employer_job('${vacancy}') ok`))[0].ok, true);
+
+  // Feature off: the vacancy is unconfirmable, not community; community stays community.
+  await db.exec('delete from private.employer_window');
+  assert.deepEqual(await map(Q, [vacancy, community]), { [vacancy]: 'unavailable', [community]: 'community' });
+  await db.exec(openEmployerTrial);
+
+  // Provenance is immutable: no downgrade, no member->unknown, no relabel by anyone (owner included).
+  await assert.rejects(db.query(`update private.listing_origin set origin='member' where listing_id='${vacancy}'`), e => e.code === '42501');
+  await assert.rejects(db.query(`update private.listing_origin set origin='unknown' where listing_id='${community}'`), e => e.code === '42501');
+  await deny(Q, 'select * from private.listing_origin');
+  await deny(P, `update private.listing_origin set origin='member' where listing_id='${vacancy}'`);
+  await deny(P, `insert into private.listing_origin(listing_id, origin) values ('${unknown}','member')`);
+
+  // Rollback keeps the ledger; while rolled back the RPC is gone, recording continues.
+  await db.exec(jobSourcesDown());
+  assert.equal((await db.query("select to_regprocedure('public.job_sources(uuid[])') f")).rows[0].f, null);
+  assert.equal(await origin(vacancy), 'employer');
+  const duringRollback = (await rows(Q, `select public.publish_student_activity('job','Nachhilfe','Köln','x','{"company_name":"Quinn Nachhilfe","compensation_text":"EUR 15/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${duringRollback}','approve','Checked by moderation.')`);
+  assert.equal(await origin(duringRollback), 'member');
+  // The worst case the review named: the vacancy's employer request is deleted while rolled back
+  // (its employer_jobs row cascades away), the vacancy stays active, then the migration is reapplied.
+  // (The integrity trigger refuses to reactivate a revoked employer's vacancy, so the request goes first.)
+  await db.exec(`delete from private.employer_requests where request_id='${rid}';
+    update public.listings set status='active', review_status='approved' where id='${vacancy}'`);
+  assert.equal((await db.query(`select count(*)::int n from private.employer_jobs where listing_id='${vacancy}'`)).rows[0].n, 0);
+  await db.exec(jobSourcesSql());
+  assert.equal(await origin(vacancy), 'employer');
+  assert.deepEqual(await map(Q, [vacancy, duringRollback, community]), { [vacancy]: 'unavailable', [duringRollback]: 'community', [community]: 'community' });
+
+  // Legacy job from before the migration (no ledger row): 'unknown', shown as unavailable, never community.
+  // Even after the separate destructive ledger removal, a reapply never yields community.
+  const legacy = (await rows(Q, `select public.publish_student_activity('job','Alt','Köln','x','{"company_name":"Altbau GmbH","compensation_text":"EUR 13/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${legacy}','approve','Checked by moderation.')`);
+  await db.exec(`drop trigger listing_origin_immutable on private.listing_origin; delete from private.listing_origin where listing_id='${legacy}'`);
+  await db.exec(jobSourcesSql());
+  assert.equal(await origin(legacy), 'unknown');
+  assert.deepEqual(await map(Q, [legacy]), { [legacy]: 'unavailable' });
+  await db.exec(`drop trigger listings_record_job_origin on public.listings; drop trigger employer_jobs_record_origin on private.employer_jobs;
+    drop table private.listing_origin;`);
+  await db.exec(jobSourcesSql());
+  assert.deepEqual(await map(Q, [vacancy, community, legacy]), { [vacancy]: 'unavailable', [community]: 'unavailable', [legacy]: 'unavailable' });
+
+  // A gap in the ledger (a job with no provenance row at all) is unavailable, never community.
+  const gap = (await rows(Q, `select public.publish_student_activity('job','Lücke','Köln','x','{"company_name":"Gap GmbH","compensation_text":"EUR 14/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${gap}','approve','Checked by moderation.')`);
+  await db.exec(`delete from private.listing_origin where listing_id='${gap}'`);
+  assert.deepEqual(await map(Q, [gap]), { [gap]: 'unavailable' });
+
+  // Closed, or not visible to the caller: no row at all.
+  const fresh = (await rows(Q, `select public.publish_student_activity('job','Kellner','Köln','x','{"company_name":"Bar Mitte","compensation_text":"EUR 14/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${fresh}','approve','Checked by moderation.')`);
+  assert.deepEqual(await map(S2, [fresh]), { [fresh]: 'community' });
+  await db.exec(`update public.listings set status='closed' where id='${fresh}'`);
+  assert.deepEqual(await map(S2, [fresh]), {});
+  const studentsOnly = (await rows(S1, `select public.publish_student_activity_for_audience('verified_students','job','Student assistant','Köln','x','{"company_name":"Lab","compensation_text":"EUR 15/hour","workplace_mode":"onsite"}') id`))[0].id;
+  await as(M, `select public.review_student_activity('${studentsOnly}','approve','Checked by moderation.')`);
+  assert.deepEqual(await map(S2, [studentsOnly]), { [studentsOnly]: 'community' });
+  assert.deepEqual(await rows(Q, `select id from public.listings where id='${studentsOnly}'`), []);
+  assert.deepEqual(await map(Q, [studentsOnly]), {});
+
+  // Callers: visitors refused; unconfirmed and suspended get nothing; more than 24 ids refused.
+  await deny(null, call([community]));
+  assert.deepEqual(await map(U, [studentsOnly]), {});
+  await db.exec(`insert into public.account_suspensions(user_id,reason) values ('${S2}','Suspended for review.')`);
+  assert.deepEqual(await map(S2, [studentsOnly]), {});
+  await db.exec(`delete from public.account_suspensions where user_id='${S2}'`);
+  await deny(Q, call(Array.from({ length: 25 }, (_, n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`)), '22023');
+  assert.equal((await rows(Q, call(Array.from({ length: 24 }, () => community)))).length, 1);
+
+  // Deletion: removing a listing (as account deletion does) removes its provenance row too.
+  await db.exec(`delete from public.listings where id='${studentsOnly}'`);
+  assert.equal(await origin(studentsOnly), null);
+  // Account deletion (auth user removed): the member's jobs and their provenance rows go with it.
+  const qJobs = (await db.query(`select id from public.listings where owner_id='${Q}' and kind='job'`)).rows.map(r => r.id);
+  assert.ok(qJobs.length >= 3);
+  await db.exec(`delete from auth.users where id='${Q}'`);
+  assert.equal((await db.query(`select count(*)::int n from private.listing_origin where listing_id = any($1::uuid[])`, [qJobs])).rows[0].n, 0);
+});
