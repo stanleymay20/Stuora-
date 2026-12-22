@@ -211,9 +211,33 @@ No readiness percentage is given. "Pass criterion" is what turns a row to GO; LI
 - Two `verify` runs on #154 were **cancelled** by the 15-minute job limit (15:15 and 15:12) under shared runners; fresh runs were triggered with empty commits. #158 proposes a 25-minute limit (no test removed or weakened).
 - New: #157 batched provenance client (one `job_sources` call per refresh; per-card fallback only while the RPC does not exist).
 
+**Update 22 Dec, evening (after the 15:09 reviews).** Verdicts: #148 PASS for QA (`7716ac00`); #153 PASS
+for QA (`79a6838f`) with one follow-up (a silent successful inbox check must clear the error); #154 PASS for
+QA (`273f433c`) for the staff-isolation finding; #155 accepted with documentation amendments (this update
+and CAPACITY_PROGRAMME.md); #157 CHANGES REQUIRED, corrected at `e14a20de` (exact PGRST202 only; bounded
+5-minute negative cache; open client adopts `job_sources` without reload), awaiting re-review; #158 PASS
+for QA (`e2ae6178`).
+
+| Item | Head | State | Evidence class |
+|---|---|---|---|
+| Candidate #159 (#158, #148, #153, #154, #155) | `760908c6` → `e3b82b71` | 11/12 on `760908c6`; `verify` FAILED on `employer.spec:157` (interaction of #153's reload on return with the employer label checks: list emptied, checks restarted twice). Fix at `e3b82b71` awaiting review and CI; **not integrated** | CI + LOCAL |
+| #161 account data isolation | `4474d700` | **Release blocker for any real-user beta**, fixed, awaiting review: on QA, A's slow export downloaded under B after a direct switch; A's password/phrase and unresolved deletion stayed. 3/4 new tests fail on QA, 4/4 pass | LOCAL (mocked) |
+| #162 arrival diagnostics | `68179573` | QA post-merge failure **unexplained, not reproduced** (180/180 under CPU load); the click itself hung (page main thread did not answer). Diagnostics only; no assertion changed. Open, not waived | CI + LOCAL |
+| #163 R-18 | `e1dce9ea` | Migration written, **not applied**; LOCAL browse p95 380 → 191 ms, CPU 29.0 → 16.3 ms per request at 20,000 listings, once the client filters on `kind_key` (separate PR, after the apply) | LOCAL |
+
+Two corrections to earlier statements: the 20 concurrent staging readers (p95 352 ms) were search
+**readers**, not 20 full user sessions, and say nothing about writes, messaging or Realtime. The
+capacity workload previously summed to 98 %, assumed a 12 s mean think time for a uniform 5-30 s
+range (the mean is 17.5 s), overstated 1,000-user load about twofold (≈ 120 req/s, not 200-260), and
+needed 2,200 unique accounts for the 2× spike, not 1,200 (CAPACITY_PROGRAMME.md, corrected).
+
 **Still open from the UI/UX audit:** unified creation entry point; Home/Explore differentiation; search and city-selection consolidation; U-08…U-14 remainder; the kept refresh controls (group members/files/discussion, staff queues); manual keyboard (Tab/Shift-Tab, visible focus), NVDA/VoiceOver and real-device checks at 320–1920 px in EN and DE. U-04 (#150, in QA), U-06 (#154), U-07 (#153) addressed; automated evidence only.
 
-**Domain (gismate.de):** last DNS read 21 Dec 08:28 CET registration and netcup nameservers (`netcup.firstns.cc` …); no MX/SPF/DMARC then. Not re-verified on 22 Dec: this session's tools returned only a cached copy. No DNS change made.
+**Domain (gismate.de):** registration **confirmed by the owner on 22 Dec**: netcup registered `gismate.de` on
+21 December 2026 at 08:28 CET. Last DNS read (21 Dec): netcup nameservers (`netcup.firstns.cc` …), no
+MX/SPF/DKIM/DMARC, no www. **Not validated:** DNS records, mailboxes (hello@, support@, privacy@), the
+sender `no-reply@notify.gismate.de`, SPF/DKIM/DMARC, Supabase Auth SMTP delivery. No DNS change made;
+changes and any purchase need the owner's approval of the exact records (DNS_EMAIL_PLAN_20261222.md).
 
 ## Browser tests skipped in the main run
 
