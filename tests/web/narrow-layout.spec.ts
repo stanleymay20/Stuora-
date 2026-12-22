@@ -66,6 +66,9 @@ for (const width of [320, 390]) for (const locale of ['en-GB', 'de-DE'] as const
       await asStudent(page); await backend(page);
       await page.goto('/');
       const field = page.getByRole('textbox').first();
+      // Wait for the field before reading its row (the evaluate below has no auto-wait).
+      await expect(field).toBeVisible();
+      await expect(page.locator('input').first().locator('xpath=..').getByRole('button').last()).toBeVisible();
       const label = await page.evaluate(() => { const i = document.querySelector('input')!; const b = [...i.parentElement!.querySelectorAll('[role=button]')].pop()!; return b.getAttribute('aria-label')!; });
       expectInside((await geometry(page, label, 'row'))!, 'Search (blank)');
       await field.fill('Schreibtischlampe mit sehr langem Namen');
