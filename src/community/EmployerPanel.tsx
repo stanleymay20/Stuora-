@@ -39,6 +39,99 @@ export function EmployerBadge({ listing }: { listing: string }) {
   return verified === key ? <Text style={s.title}>{t('employer.badge')}</Text> : null;
 }
 
+// U-15 (corrected after review): a list card shows "Verified employer" only when the server's
+// is_employer_job answers true for the viewer. is_employer_job is a verification predicate, not
+// provenance: false can mean revoked, feature off, pending, inactive, invisible or signed out, so a
+// false answer, an error or no answer shows no label at all. Nothing on the listing row is read.
+// Bounds: only the first CHECK_LIMIT cards are checked (later pages show no label), at most
+// CHECK_BATCH requests at a time, each aborted after CHECK_TIMEOUT_MS, never two refreshes at once
+// (a new one cancels the old), the next one CHECK_INTERVAL_MS after the previous finished, and no
+// request is started while the app is not active. Labels are hidden while not active and on
+// account change, and re-checked on return. No freshness guarantee on slow networks.
+// When a card that was verified stops being verified, onVerificationLost lets the list re-query.
+export const CHECK_LIMIT = 24;
+export const CHECK_BATCH = 6;
+export const CHECK_TIMEOUT_MS = 8_000;
+export const CHECK_INTERVAL_MS = 60_000;
+export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerificationLost?: () => void): Set<string> {
+  const { session } = useAuth();
+  const [state, setState] = useState<{ key: string; verified: Set<string> }>({ key: '', verified: new Set() });
+  const list = ids.slice(0, CHECK_LIMIT).join(',');
+  const user = session?.user.id ?? '';
+  const key = `${user}|${list}`;
+  const lost = useRef(onVerificationLost);
+  lost.current = onVerificationLost;
+  useEffect(() => {
+    setState({ key, verified: new Set() });
+    if (!enabled || !session || !list) return;
+    // Review of #145 (08:27): every lifecycle change starts a new generation. A refresh belongs to
+    // one generation; it starts no further batch and publishes nothing once that generation is over.
+    let generation = 0;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const controllers = new Set<AbortController>();
+    // The last COMPLETE answer, kept apart from what is shown, so a loss is still noticed after the
+    // labels were hidden while the app was in the background.
+    let confirmed = new Set<string>();
+    const active = () => AppState.currentState === 'active';
+    const current = (g: number) => alive && g === generation && active();
+    const stop = () => {
+      generation++;
+      clearTimeout(timer);
+      controllers.forEach(c => c.abort());
+      controllers.clear();
+    };
+    async function check(id: string, g: number): Promise<boolean> {
+      const ac = new AbortController();
+      controllers.add(ac);
+      const limit = setTimeout(() => ac.abort(), CHECK_TIMEOUT_MS);
+      try {
+        const { data, error } = await supabase.rpc('is_employer_job', { p_listing: id }).abortSignal(ac.signal);
+        return current(g) && !error && data === true;
+      } catch { return false; } finally { clearTimeout(limit); controllers.delete(ac); }
+    }
+    async function refresh() {
+      stop();
+      const g = generation;
+      if (!current(g)) return;
+      const all = list.split(',');
+      const verified = new Set<string>();
+      for (let i = 0; i < all.length; i += CHECK_BATCH) {
+        if (!current(g)) return;          // never start another batch for an old or inactive generation
+        const part = all.slice(i, i + CHECK_BATCH);
+        const answers = await Promise.all(part.map(id => check(id, g)));
+        part.forEach((id, n) => { if (answers[n]) verified.add(id); });
+      }
+      if (!current(g)) return;            // a background, account change or newer refresh won
+      const dropped = [...confirmed].some(id => !verified.has(id));
+      confirmed = verified;
+      setState({ key, verified });
+      if (dropped) lost.current?.();
+      timer = setTimeout(() => { void refresh(); }, CHECK_INTERVAL_MS);
+    }
+    void refresh();
+    let wasActive = active();
+    const listener = AppState.addEventListener('change', next => {
+      // Only a real transition counts: a repeated 'active' must not restart a refresh in flight.
+      const isActive = next === 'active';
+      if (isActive === wasActive) return;
+      wasActive = isActive;
+      // Not active: stop, and hide the labels (they would be stale on return). Active: check again.
+      stop();
+      setState({ key, verified: new Set() });
+      if (next === 'active') void refresh();
+    });
+    return () => { alive = false; stop(); listener.remove(); };
+  }, [key, enabled, list, session]);
+  return state.key === key ? state.verified : EMPTY;
+}
+const EMPTY = new Set<string>();
+
+export function VerifiedEmployerLabel({ verified }: { verified: boolean }) {
+  const { t } = useLanguage();
+  return verified ? <Text style={s.sourceEmployer}>{t('employer.card.verified')}</Text> : null;
+}
+
 export function EmployerPanel(props: Props) {
   const { session } = useAuth();
   return session ? <AccountPanel key={session.user.id} {...props} /> : null;
@@ -121,6 +214,7 @@ function AccountPanel(props: Props) {
 
 
 const s = StyleSheet.create({
+  sourceEmployer: { alignSelf: 'flex-start', color: '#0B5D3B', backgroundColor: '#E3F4EA', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12, fontWeight: '700' },
   panel: { padding: 14, gap: 10, backgroundColor: '#f1f6fc', borderRadius: 12 },
   title: { color: '#143352', fontWeight: '700', fontSize: 17 },
   button: { minHeight: 46, justifyContent: 'center', padding: 12, borderRadius: 10, backgroundColor: '#143b64' },

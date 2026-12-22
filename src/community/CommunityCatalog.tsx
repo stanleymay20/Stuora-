@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { EditorialImage } from '../ui/EditorialImage';
-import { EmployerPanel, EmployerBadge } from './EmployerPanel';
+import { EmployerPanel, EmployerBadge, VerifiedEmployerLabel, useVerifiedEmployerJobs } from './EmployerPanel';
 import { ActivityComposer, ActivityResponse } from './ActivityActions';
 import { useAuth } from '../account/AuthProvider';
 import JourneyPlanner from '../transit/JourneyPlanner';
@@ -103,6 +103,9 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   const [pages, setPages] = useState(1);
   const [more, setMore] = useState(false);
   const [revision, setRevision] = useState(0);
+  // U-15: server-checked, first page only, verified label only; re-query when one is lost.
+  const verifiedJobs = useVerifiedEmployerJobs(category === 'Jobs' ? entries.map(entry => entry.id) : [],
+    category === 'Jobs' && features.employerReview, () => setRevision(v => v + 1));
   const [selected, setSelected] = useState<string | null>(null);
   const [cityOverride, setCity] = useState<string | null>(null);
   const cityInput = cityOverride ?? preferredCity;
@@ -229,6 +232,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
         onPress={() => setSelected(item.id)} style={styles.card}>
         <Text style={styles.title}>{item.title}</Text>
         <StudentOnlyBadge audience={item.audience} />
+        {category === 'Jobs' ? <VerifiedEmployerLabel verified={verifiedJobs.has(item.id)} /> : null}
         <ReviewNotice review={item.review} />
         <Text style={styles.detailMeta}>{item.city}</Text>
         {fields(item)}
