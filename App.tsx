@@ -114,9 +114,9 @@ type HomeState = {
 const freshHome = (account: string): HomeState => ({ account, previewCity: {}, tilesShown: false, homeCity: '', slowPreview: {} });
 type DiscoverySection = { id: 'uni' | 'life' | 'business'; title: string; summary: string; categories: Category[] };
 const discoverySections: DiscoverySection[] = [
-  { id: 'uni', title: 'Uni', summary: 'University groups, classmates and study circles', categories: ['Groups'] },
-  { id: 'life', title: 'Life', summary: 'People, events and trips beyond the classroom', categories: ['People', 'Events', 'Trips'] },
-  { id: 'business', title: 'Business', summary: 'Marketplace, housing and student jobs', categories: ['Marketplace', 'Housing', 'Jobs'] },
+  { id: 'uni', title: 'University', summary: 'University groups, classmates and study circles', categories: ['Groups'] },
+  { id: 'life', title: 'Student Life', summary: 'People, events, trips and housing beyond the classroom', categories: ['People', 'Events', 'Trips', 'Housing'] },
+  { id: 'business', title: 'Careers & Marketplace', summary: 'Student jobs, employer vacancies and the marketplace', categories: ['Marketplace', 'Jobs'] },
 ];
 function discoverySectionFor(category: Category): DiscoverySection {
   return discoverySections.find(section => section.categories.includes(category)) ?? discoverySections[0];
@@ -139,7 +139,7 @@ function Pill({ children, active = false }: { children: React.ReactNode; active?
   );
 }
 
-function CategoryTile({ item, onPress, grouped = false }: { item: (typeof categories)[number]; onPress: () => void; grouped?: boolean }) {
+function CategoryTile({ item, onPress, grouped = false, pair = false }: { item: (typeof categories)[number]; onPress: () => void; grouped?: boolean; pair?: boolean }) {
   const { width } = useWindowDimensions();
   const { t } = useLanguage();
   const name = t(`category.${item.name}`);
@@ -148,7 +148,7 @@ function CategoryTile({ item, onPress, grouped = false }: { item: (typeof catego
       accessibilityRole="button"
       accessibilityLabel={t('category.browse', { name })}
       onPress={onPress}
-      style={({ pressed }) => [styles.categoryTile, width < 360 && styles.categoryTileNarrow, width >= 960 && styles.categoryTileDesktop, grouped && styles.categoryTileGrouped, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.categoryTile, width < 360 && styles.categoryTileNarrow, width >= 960 && styles.categoryTileDesktop, grouped && styles.categoryTileGrouped, pair && styles.categoryTileGroupedPair, pressed && styles.pressed]}
     >
       <View style={styles.categoryArtWrap}>
         <EditorialImage kind={item.name === 'Groups' ? 'Community' : item.name} style={styles.categoryPhoto} label={t('category.image', { name })} />
@@ -172,7 +172,7 @@ function DiscoverySectionPanel({ section, onOpen, desktop }: { section: Discover
       <View style={styles.discoverySectionCategories}>
         {section.categories.map(categoryName => {
           const item = categories.find(candidate => candidate.name === categoryName);
-          return item ? <CategoryTile key={categoryName} item={item} grouped onPress={() => onOpen(categoryName)} /> : null;
+          return item ? <CategoryTile key={categoryName} item={item} grouped pair={section.categories.length === 4} onPress={() => onOpen(categoryName)} /> : null;
         })}
       </View>
     </View>
@@ -867,6 +867,8 @@ const styles = StyleSheet.create({
   discoverySectionSwitchLabel: { color: BRAND.muted, fontSize: 14, fontWeight: '800', textAlign: 'center' },
   discoverySectionSwitchLabelActive: { color: BRAND.purpleText },
   categoryTileGrouped: { flexBasis: '30%', flexGrow: 1 },
+  // Four categories (Student Life) sit in a 2 x 2 grid instead of three plus one full-width tile.
+  categoryTileGroupedPair: { flexBasis: '45%' },
   categoryTile: { flexGrow: 0, flexBasis: '22%', backgroundColor: BRAND.white, borderWidth: 1, borderColor: BRAND.line, borderRadius: 17, paddingBottom: 12, alignItems: 'center', gap: 8, overflow: 'hidden', shadowColor: '#10162F', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.04, shadowRadius: 8, elevation: 1 },
   categoryTileNarrow: { flexBasis: '30%', flexGrow: 1 },
   categoryTileDesktop: { flexBasis: '13%', minHeight: 121, justifyContent: 'flex-start' },

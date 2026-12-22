@@ -15,7 +15,7 @@ test.describe('German device, no stored choice', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
     await expect(page.getByRole('radio', { name: 'Deutsch', exact: true })).toBeChecked();
     await expect(page.getByText('Nach Kategorie stöbern')).toBeVisible();
-    for (const name of ['Uni', 'Leben', 'Karriere & Business']) await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+    for (const name of ['Hochschule', 'Campusleben', 'Karriere & Marktplatz']) await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
     for (const name of ['Wohnen', 'Stellenangebote', 'Veranstaltungen', 'Marktplatz', 'Gruppen', 'Ausflüge'])
       await expect(page.getByRole('button', { name: `${name} durchsuchen`, exact: true }).first()).toBeVisible();
     await page.waitForLoadState('networkidle');
@@ -31,7 +31,7 @@ test.describe('English device, no stored choice', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByRole('radio', { name: 'English', exact: true })).toBeChecked();
     await expect(page.getByText('Browse by category')).toBeVisible();
-    await expect(page.getByText('Business', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Careers & Marketplace', { exact: true }).first()).toBeVisible();
   });
 });
 
