@@ -1,6 +1,6 @@
 # GISMATE GA readiness register
 
-**The only register.** It replaces `GA_REGISTER_20261219.md` and all earlier ones. Last change: 22 December 2026, 10:00 CET (#147 merged into QA; status of #145, #148–#151 after the 08:27 reviews; metadata corrections from the #146 re-review).
+**The only register.** It replaces `GA_REGISTER_20261219.md` and all earlier ones. Last change: 22 December 2026, afternoon (QA `3b48d19`: #147, #149, #150, #146 integrated; owner decisions of 09:34; eight separate verdicts).
 
 **Decision: NO-GO for public launch, on every platform.** Staging acceptance has advanced (see 22 December). Email, legal, privacy approval, alert delivery to the owner's phone, real-device and screen-reader accessibility, signed mobile builds and recovery on a second machine remain open. No readiness percentage is inferred.
 
@@ -10,9 +10,9 @@
 
 | | |
 |---|---|
-| QA branch | **22 Dec, 09:40:** `qa/employer-e04` = `54806ce34e19a8c986899d4e46519e60efe81dbc` = #147 merged at its reviewed head `92a3a5fc` (12/12 on that exact SHA incl. GitGuardian and Cloudflare; tree `d63c36ff` identical to the PR tree). Before that `b535e61f73d2b41b48997ca941d7ce756f8ae80b` (merge of #142 at its reviewed head `8c4b4311`, 12/12; tree `818ac2e4` identical to the PR tree). Before that `845ba939` (#137 combined candidate, merged by the reviewer). 21 Dec state: `8d3c4cf4c64d8a9389aaceba257ffe8d2f62d43a`, tree `a56130842dac8c5e0a81a6ee2be7e2c52e2e19b7` (identical to the independently reviewed #130 head `8aa04a3a`). Merged on 21 December, each at its exact reviewed commit with 12/12 checks: #125 (`3c0a846`), #126 (`4173af8`), #127 (`7af6010`), #128 (`557d2e8`), #129 (`7240250`), #130 (`8aa04a3`) |
-| Rollback | `b535e61f` (before #147), `845ba939` (before #142), `8d3c4cf4` (before #137), `cee2ecdd` (before #130), `5daa17f7` (before #129), `f79af700` (before #126–#128), `c4913215` (before #125), `126f3945`, `5b4e4c12`, `9b2259bd` |
-| Staging web app | `https://qa-employer-e04.gismate-staging.pages.dev`, serves the QA branch |
+| QA branch | **22 Dec, ~10:00:** `qa/employer-e04` = `3b48d19855d3adb5dae7a6f18d372128ca265aad` = #152 (combined candidate of #149 `368667e8`, #150 `55132fe1`, #146 `74f1923f`) merged at `30c9406d` after 12/12 on that exact SHA; tree `2200f48f` identical to the candidate tree; post-merge 12/12 on `3b48d19`. Before that `54806ce3` = #147 merged at its reviewed head `92a3a5fc` (12/12 incl. GitGuardian and Cloudflare; tree identical). Earlier: `b535e61f` (#142), `845ba939` (#137) |
+| Rollback | `54806ce3` (before #149/#150/#146), `b535e61f` (before #147), `845ba939` (before #142), `8d3c4cf4` (before #137), `cee2ecdd`, `5daa17f7`, `f79af700`, `c4913215` |
+| Staging web app | `https://qa-employer-e04.gismate-staging.pages.dev`, serves the QA branch. **22 Dec (LIVE, read-only):** Cloudflare deployment `2ea538da` for `3b48d19`; the alias serves bundle `index-afae5b7f…` (service worker build `a69a34029fe5de22`) containing the #144 labels (Campusleben, Karriere & Marktplatz), the #141 narrow-layout styles, the #150 launcher focus handler and the #149 whitespace handling. Bundle inspection, not geometry or device evidence |
 | Staging backend | **22 December:** 73 migrations (+ `20261221090000_republish_after_suspension`); `stuora-assistant` v27 from `845ba939` (read back identical; v26 kept as rollback package); `external-data` v34, `delete-account` v20 unchanged |
 | `main`, production | Untouched |
 
@@ -160,17 +160,18 @@ No readiness percentage is given. "Pass criterion" is what turns a row to GO; LI
 | — | Legal | NO-GO | R-01 operator facts, R-02 lawyer | Imprint complete; legal pack approved by a lawyer | Owner, lawyer |
 | — | Security posture | NO-GO | CSP report-only (R-13); no external test (R-08); branch protection (R-07) | CSP enforcing after a clean signed-in run; owner decisions on R-07 and R-08 | Claude, owner |
 
-**Per platform:**
+**Eight separate verdicts (22 Dec, afternoon).** Release strategy approved by the owner on 22 Dec 09:34: controlled web beta → public web GA → signed iOS and Android. No percentages; CI and LOCAL evidence never count as acceptance.
 
-| Platform | Decision | Depends on |
-|---|---|---|
-| Web (controlled beta) | NO-GO | Rows 1, 2, 4, 7 (legal), 8, 10, legal, CSP; the applicable manual accessibility (keyboard, screen reader), security and performance checks; the owner's explicit beta release approval. A feature that is switched off is not a pass for that feature |
-| Web (public) | NO-GO | Web beta plus rows 3, 5, 9 and the owner's launch authorization |
-| Backend (production) | NO-GO | Production untouched by design; migrations and functions only after release authorization, a verified production backup and the gates |
-| Employer platform | NO-GO | Row 3 |
-| iOS | NO-GO | Row 11 and web public |
-| Android | NO-GO | Row 11 and web public |
-| **Public GA** | **NO-GO** | All of the above |
+| # | Verdict | Decision | Severity of what is open | Release impact | Exact commit | Responsible | Required evidence | Acceptance criteria | Remaining blocker | Next action |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | **Controlled web beta** | NO-GO | High | Blocks the beta | QA `3b48d19` (staging) | Claude, owner, lawyer | LIVE end-to-end on staging for registration, confirmation, sign-in/recovery, profile, housing/marketplace, groups/messaging, jobs/events/trips, moderation/reporting, deletion, export; real email delivery; legal drafts reviewed; manual keyboard + screen reader on the core journeys; beta configuration with optional integrations hidden | Every core journey passes LIVE in EN and DE with synthetic accounts; signup/recovery/university mails delivered from gismate.de with SPF/DKIM/DMARC passing; imprint and privacy notice approved by a lawyer; no blocker-level accessibility finding; owner's explicit beta approval | R-01 operator postal address (owner); R-02 legal review (lawyer); domain DNS + sender (owner decision on the DNS proposal); end-to-end LIVE run (needs synthetic-account approval); manual a11y | Owner decisions below; then one approved LIVE end-to-end run |
+| 2 | **Public web GA** | NO-GO | High | Blocks GA | — | Owner, Claude | Beta evidence plus realistic-volume search p95 < 500 ms at 20 readers (R-17), CSP enforcing (R-13), second-machine recovery rehearsal, monitoring alert on the owner's phone, branch protection decision (R-07) | All of the beta criteria plus the listed qualifications; owner's launch authorization | Everything in 1, plus R-17, R-13, R-05, R-07 | After the beta |
+| 3 | **Production backend** | NO-GO | High | Blocks beta and GA | Production untouched; `main` `839f8ca8` | Owner | Release authorization; verified production backup; migrations and functions only through the gates | Same five gates as staging, on production, with a verified backup | Release authorization not given (by design) | At beta release |
+| 4 | **Employer platform** | NO-GO (feature off for the beta unless qualified) | Medium | Not needed for the beta | #145 `72eb8fb4` (held), #151 `0b191598` (held, migration not applied) | Reviewer, owner, lawyer | Re-review of #145 and #151; owner approval and gates for the #151 migration; LIVE revocation through the UI; employer terms reviewed | Verified label only from the server; authoritative provenance never relabels a former vacancy; revocation removes the label LIVE | Reviews; migration approval; employer terms | Re-review #145 and #151 |
+| 5 | **AI assistant** | NO-GO | Medium | Optional for the beta (can stay on keyword search) | Deployed v27 (from `845ba939`); #140 in QA since `54806ce3`; harness #148 `865331f1` (held) | Reviewer, owner, Claude | #148 re-review; fresh G2 backup and gates; deploy #140 to staging (conditionally approved 22 Dec 09:34); 30-call bounded recall run | The 8 gating cases 3/3 each, no integrity failure, no forbidden distractor, no throttling or error (else INVALID, no verdict); v27 kept as rollback | #148 re-review; backup from the owner's laptop | Re-review #148, then backup, deploy, run |
+| 6 | **VBB and external integrations** | NO-GO (off) | Low for the beta | None if kept off and hidden | `VBB_ACCESS_ID` absent; external-data v34 | Owner | Written VBB access-ID limits; qualified budget controls; separate reactivation authorization | Limits confirmed in writing; staging budget tests pass; owner authorizes | VBB answer (draft follow-up only, not sent) | Owner decides whether to send the draft |
+| 7 | **iOS** | NO-GO | Medium | Stage 3 | JS bundles only; EAS guard (#127) | Owner | Apple Developer account status; signed build; real-device checklist | Signed build installed on a real iPhone; core journeys pass | Account status and fees (owner) | Owner states account status |
+| 8 | **Android** | NO-GO | Medium | Stage 3 | JS bundles only | Owner | Google Play account status and its testing requirement for this account; signed build; real-device checklist | Signed build installed on a real Android phone; core journeys pass; Play testing requirement met | Account status and fees (owner) | Owner states account status |
 
 ## 22 December 2026
 
@@ -188,20 +189,20 @@ No readiness percentage is given. "Pass criterion" is what turns a row to GO; LI
 | Monitoring (R-05) | LIVE (partly) | Scheduled task every 6 h pinned to `845ba939`, publishable key only; manual run and failure drill both ran. **Not qualified:** phone delivery and key custody can only be confirmed by the owner (owner evidence, not yet given); connectors still attached; a second recovery rehearsal on another machine is still open |
 | UI/UX audit | LIVE (staging web build of `845ba939`, 22 Dec 01:50–02:30 CET, synthetic accounts) | 32 screens at 320, 390 and 1280 px, EN and DE, signed out, member, verified fixture, moderator; axe WCAG 2.2 A/AA 0 violations (automated only, not a sign-off), 0 console errors; U-01/U-02 positions measured live; findings U-01…U-15. The #141 before/after geometry is LOCAL (staging-equivalent flags). Not covered: real devices, screen readers, keyboard-only, admin and employer screens |
 
-**Pull requests (22 Dec, 10:00):** QA = `54806ce3` with **#147 merged** (#140 R-16 recall, #141 narrow layout, #143 notice punctuation, #144 navigation, plus a reviewed test-only wait). Verdicts were **QA integration only, not acceptance**: #140 not accepted live (recall incomplete by design: 40 newest fragment matches; item codes such as PS5 lose digits); #141 needs LIVE/DEVICE geometry at 320/390 px on the integrated preview and real Tab/tap tests; #144 German labels Hochschule / Campusleben / Karriere & Marktplatz await owner confirmation.
+**Pull requests (22 Dec, afternoon).** Integrated into QA: #147 (#140 R-16 recall, #141 narrow layout, #143 notice punctuation, #144 navigation; QA-only verdicts, not acceptance), then #152 = #149 notice whitespace, #150 assistant launcher (U-04), #146 register. Owner confirmed the navigation labels University/Hochschule, Student Life/Campusleben, Careers & Marketplace/Karriere & Marktplatz (22 Dec 09:34).
 
-| PR | Head | Review 08:27 | State |
-|---|---|---|---|
-| #146 register (this document) | `3645b8d5` + these metadata edits | PASS docs; factual edits need no new full review | Integrating with combined CI |
-| #149 notice whitespace (U-03) | `368667e8` | PASS for QA | Retargeted to QA; integrating with combined CI |
-| #150 launcher (U-04) | `55132fe1` | PASS for QA; not proof of no overlap on phones, not WCAG conformance | Retargeted to QA; integrating with combined CI. Real tap, Tab/Shift-Tab, visible focus and devices still open |
-| #145 employer label (U-15) | `5acf5e79` | **HOLD**: lifecycle (batches while inactive, stale badges on resume) and real account-switch tests | Being corrected |
-| #148 R-16 live recall plan | `3d512c0f` | **HOLD**: exact host pin, fixture validation, quota (5/min, 40/day per student), unknown ids as integrity failures, acceptance criteria | Being corrected; **not run**; needs deployment and synthetic-test authorization |
-| #151 job provenance migration | `26e87d79` | **HOLD**: provenance lost on rollback/reapply; rollout race before the trigger | Being corrected; **not applied** |
+| PR | Head | State |
+|---|---|---|
+| #145 employer label (U-15) | `72eb8fb4` | Lifecycle corrections after the 08:27 re-review (generations, nothing started or published while inactive, labels hidden away, real sign-out/A→B test); waiting for re-review |
+| #148 R-16 live recall harness | `865331f1` | Host pinned, fixtures and identity validated, 30 calls 15 s apart within 5/min and 40/day, unknown ids fail, acceptance fixed in advance; waiting for re-review; **not run** |
+| #151 job provenance migration | `0b191598` | Affirmative immutable ledger kept by rollback, locked rollout with real-PostgreSQL race test; waiting for re-review; **not applied, not authorized** |
+| #153 refresh controls (U-07) | `4e014037` | Six redundant refresh buttons removed; lists reconcile after save/close/republish and on return; new |
+| #154 Needs your attention + staff view (U-06) | `529eafb7` | New; also fixes a late role answer that could show the staff entry to the next account |
+| #139 interim monitoring doc | `326941a0` | Open |
 
-#139 interim monitoring doc open. Merged 22 Dec: #142, #147.
+**Still open from the UI/UX audit:** unified creation entry point; Home/Explore differentiation; search and city-selection consolidation; U-08…U-14 remainder; the kept refresh controls (group members/files/discussion, staff queues); manual keyboard (Tab/Shift-Tab, visible focus), NVDA/VoiceOver and real-device checks at 320–1920 px in EN and DE. U-04 (#150, in QA), U-06 (#154), U-07 (#153) addressed; automated evidence only.
 
-**Still open from the UI/UX audit:** U-04 assistant launcher covering controls; U-06 "Needs your attention" and a separate staff dashboard; U-07…U-14; unified create flow; Home/Explore differentiation; manual keyboard, NVDA/VoiceOver and real-device checks.
+**Domain (gismate.de):** last DNS read 21 Dec 08:28 CET registration and netcup nameservers (`netcup.firstns.cc` …); no MX/SPF/DMARC then. Not re-verified on 22 Dec: this session's tools returned only a cached copy. No DNS change made.
 
 ## Browser tests skipped in the main run
 
