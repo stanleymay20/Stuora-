@@ -15,6 +15,7 @@ import { useStudentVerification } from '../account/verification';
 import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
 import { isPartialPrice, parsePriceCents, priceInputText } from './price';
 import type { MessageKey } from '../i18n/messages';
+import { notifyChanged, useOnChanged, useRefreshOnReturn } from '../backend/dataEvents';
 
 type Row = Database['public']['Tables']['listings']['Row'];
 type Housing = Database['public']['Tables']['housing_details']['Row'];
@@ -106,6 +107,8 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
   const cityQuery = cityFilter === preferredCity ? cityFilter : debouncedCity;
   const priceQuery = useDebouncedValue(maxPrice, 300);
   const [revision, setRevision] = useState(0);
+  useOnChanged('listings', () => setRevision(v => v + 1));
+  useRefreshOnReturn(() => setRevision(v => v + 1));
   const [pages, setPages] = useState(1);
   const [more, setMore] = useState(false);
   const [selected, setSelected] = useState<Item | null>(null);
@@ -269,7 +272,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
         ? await supabase.rpc('save_student_listing_for_audience', { p_audience: audience, ...fields })
         : await supabase.rpc('save_student_listing', { p_id: editing ? selected!.id : null, ...fields });
       if (issue || !savedId) throw issue ?? new Error('Missing listing id');
-      setDraft(blank()); setAudience('members'); setEditing(false); setRevision(v => v + 1);
+      setDraft(blank()); setAudience('members'); setEditing(false); notifyChanged('listings');
       try {
         const item = await fetchItem(savedId);
         replaceItem(item);
@@ -323,7 +326,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
     try {
       const { error: issue } = await supabase.from('listings').update({ status: 'closed' }).eq('id', selected.id).eq('owner_id', userId).eq('status', 'active').select('id').single();
       if (issue) throw issue;
-      setSelected(null); setCloseAction(null); setNotice(closeAction === 'archive' ? 'listing.archived' : kind === 'housing' ? 'listing.closedRoom' : 'listing.closedSold'); setRevision(v => v + 1);
+      setSelected(null); setCloseAction(null); setNotice(closeAction === 'archive' ? 'listing.archived' : kind === 'housing' ? 'listing.closedRoom' : 'listing.closedSold'); notifyChanged('listings');
     } catch { setActionError('listing.closeFailed'); }
     finally { setBusy(false); }
   }
@@ -461,7 +464,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
         <Text style={s.resultsTitle}>{t(savedOnly ? 'listing.headingSaved' : own ? 'listing.headingMine' : 'listing.headingAvailable')}</Text>
         <View style={s.resultsRight}>
           {!loading && !error ? <Text style={s.resultsCaption}>{t('listing.shown', { n: items.length })}{more ? t('listing.more') : ''}</Text> : null}
-          {!preview ? <Pressable accessibilityRole="button" accessibilityLabel={t('listing.refreshLabel')} disabled={loading} onPress={() => setRevision(v => v + 1)} style={({ pressed }) => [s.refresh, loading && s.disabled, pressed && s.pressed]}><Text style={s.refreshText}>{t('listing.refresh')}</Text></Pressable> : null}
+          {/* No manual refresh: saving, closing and republishing reconcile this list, and it reloads on return to the app. */}
         </View>
       </View>
       {loading ? <ActivityIndicator accessibilityLabel={t('listing.loading')} /> : error ? <View><Text accessibilityRole="alert" style={s.error}>{t(error as MessageKey)}</Text><Button variant="secondary" title={t('listing.retry')} onPress={() => setRevision(v => v + 1)} /></View> : <>

@@ -7,6 +7,7 @@ import type { Database } from '../backend/database.types';
 import ReportButton from '../moderation/ReportButton';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useLanguage } from '../i18n/LanguageProvider';
+import { useRefreshOnReturn } from '../backend/dataEvents';
 
 type Person = Pick<Database['public']['Tables']['profiles']['Row'], 'id' | 'display_name' | 'city' | 'bio'>;
 const PER_PAGE = 24;
@@ -22,6 +23,7 @@ export default function PeopleDirectory({ search: searchInput, onAccount }: { se
   const [pages, setPages] = useState(1);
   const [more, setMore] = useState(false);
   const [revision, setRevision] = useState(0);
+  useRefreshOnReturn(() => setRevision(v => v + 1));
   const [cityInput, setCity] = useState('');
   const search = useDebouncedValue(searchInput, 300);
   const city = useDebouncedValue(cityInput, 300);
@@ -104,7 +106,6 @@ export default function PeopleDirectory({ search: searchInput, onAccount }: { se
         <Text accessibilityRole="alert">{t('people.failed')}</Text>
         {button(t('people.retry'), () => setRevision(v => v + 1))}
       </View> : <>
-        <View style={styles.actions}>{button(t('people.refresh'), () => setRevision(v => v + 1))}</View>
         {!people.length ? <View style={styles.empty}><EditorialImage kind="People" style={styles.emptyPhoto} label={t('people.emptyImage')} /><Text style={styles.subheading}>{t('people.empty')}</Text>
           <Text style={styles.muted}>{t('people.emptyHint')}</Text>
         </View> : <View style={styles.grid}>

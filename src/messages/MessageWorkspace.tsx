@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, AppState, BackHandler, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native';
 import { useAuth } from '../account/AuthProvider';
 import { supabase } from '../backend/supabase';
 import { Icon } from '../ui/Brand';
@@ -7,9 +7,14 @@ import { EditorialImage } from '../ui/EditorialImage';
 import ReportButton from '../moderation/ReportButton';
 import { localeTag, useLanguage } from '../i18n/LanguageProvider';
 import type { MessageKey } from '../i18n/messages';
+import { useRefreshOnReturn } from '../backend/dataEvents';
 
 type SafetyState = { closed: boolean; blocked_by_me: boolean; other_member_left: boolean };
 const POLL_MS = 20000;
+// Review of #153: the open chat is live, but a NEW conversation only shows up in the list. While the
+// inbox is open and the app is in the foreground, the list is checked silently at this interval.
+// One small read (at most 50 ids) per member per interval; nothing while in the background.
+export const LIST_CHECK_MS = 30000;
 
 type Conversation = { id: string; title: string; created_at: string };
 type Message = { id: string; conversation_id: string; sender_id: string; body: string; created_at: string };
@@ -40,6 +45,11 @@ export default function MessageWorkspace({ onAccount, preferredConversationId }:
   const [messageIssue, setMessageIssue] = useState<MessageKey | ''>('');
   const [sendIssue, setSendIssue] = useState<MessageKey | ''>('');
   const [revision, setRevision] = useState(0);
+  // No manual refresh: the open conversation is live (Realtime, polling fallback); the list reloads on
+  // return and is checked silently every LIST_CHECK_MS while the inbox is open in the foreground.
+  useRefreshOnReturn(() => setRevision(value => value + 1));
+  const [listTick, setListTick] = useState(0);
+  const silentList = useRef(false);
   const [liveTick, setLiveTick] = useState(0);
   const silentReload = useRef(false);
   const [safety, setSafety] = useState<SafetyState | null>(null);
@@ -59,14 +69,28 @@ export default function MessageWorkspace({ onAccount, preferredConversationId }:
   activeChat.current = { selectedId, userId };
 
   useEffect(() => {
+    if (!userId || !profile) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState !== 'active') return;
+      silentList.current = true;
+      setListTick(value => value + 1);
+    }, LIST_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [userId, profile]);
+
+  useEffect(() => {
     if (!userId || !profile) { setConversations([]); setSelectedId(null); return; }
     const ac = new AbortController();
-    setLoadingThreads(true); setThreadIssue('');
-    const timeout = setTimeout(() => { setThreadIssue('msg.threadsFailed'); setLoadingThreads(false); ac.abort(); }, 15000);
+    // A silent check shows no spinner, and a failed one keeps the current list (no error banner).
+    const quiet = silentList.current;
+    silentList.current = false;
+    if (!quiet) { setLoadingThreads(true); setThreadIssue(''); }
+    // Completion always clears the spinner: a silent check may have replaced a visible load in flight.
+    const timeout = setTimeout(() => { if (!quiet) setThreadIssue('msg.threadsFailed'); setLoadingThreads(false); ac.abort(); }, 15000);
     const query = supabase.from('conversations').select('id,title,created_at').order('created_at', { ascending: false }).order('id').limit(50).abortSignal(ac.signal);
     void Promise.resolve(query).then(({ data, error }) => {
       if (ac.signal.aborted) return;
-      if (error) setThreadIssue('msg.threadsFailed');
+      if (error) { if (!quiet) setThreadIssue('msg.threadsFailed'); }
       else {
         const rows = (data ?? []) as Conversation[];
         setConversations(rows);
@@ -76,9 +100,9 @@ export default function MessageWorkspace({ onAccount, preferredConversationId }:
         setSelectedId(current => applyHandoff ? (rows.some(row => row.id === preferredConversationId) ? preferredConversationId! : null) : current && rows.some(row => row.id === current) ? current : rows[0]?.id ?? null);
       }
       setLoadingThreads(false);
-    }).catch(() => { if (!ac.signal.aborted) { setThreadIssue('msg.threadsFailed'); setLoadingThreads(false); } }).finally(() => clearTimeout(timeout));
+    }).catch(() => { if (!ac.signal.aborted) { if (!quiet) setThreadIssue('msg.threadsFailed'); setLoadingThreads(false); } }).finally(() => clearTimeout(timeout));
     return () => { clearTimeout(timeout); ac.abort(); };
-  }, [userId, profile, revision, preferredConversationId]);
+  }, [userId, profile, revision, listTick, preferredConversationId]);
 
   // Never reuse unsent text from another conversation or show the previous member's messages.
   useEffect(() => { setDraft(''); setMessages([]); setMessagePages(1); setHasOlderMessages(false); setMessageIssue(''); setSendIssue(''); }, [selectedId, userId]);
@@ -180,7 +204,7 @@ export default function MessageWorkspace({ onAccount, preferredConversationId }:
   const showChat = isDesktop || (chatOpen && (!!selected || (!!preferredConversationId && !loadingThreads)));
   const showList = isDesktop || !showChat;
   return <View style={[s.page, !isDesktop && s.pageMobile]}>
-    {showList ? <View style={s.header}><View style={s.headerCopy}><Text accessibilityRole="header" aria-level={1} style={[s.pageTitle, !isDesktop && s.pageTitleMobile]}>{t('msg.title')}</Text><Text style={s.muted}>{t('msg.subtitle')}</Text></View><Button quiet title={t('msg.refresh')} onPress={() => setRevision(value => value + 1)} disabled={loadingThreads || loadingMessages} /></View> : null}
+    {showList ? <View style={s.header}><View style={s.headerCopy}><Text accessibilityRole="header" aria-level={1} style={[s.pageTitle, !isDesktop && s.pageTitleMobile]}>{t('msg.title')}</Text><Text style={s.muted}>{t('msg.subtitle')}</Text></View></View> : null}
     <View style={[s.shell, !isDesktop && s.shellMobile]}>
       {showList ? <View style={[s.threadPane, !isDesktop && s.threadPaneMobile]}>
         {loadingThreads ? <ActivityIndicator accessibilityLabel={t('msg.loadingThreads')} /> : threadIssue ? <View style={s.stack}><Text accessibilityRole="alert" style={s.error}>{t(threadIssue as MessageKey)}</Text><Button title={t('msg.retryThreads')} onPress={() => setRevision(value => value + 1)} /></View> : !conversations.length ? <View style={s.emptyCompact}><EditorialImage kind="EmptyMessages" style={s.emptyImage} cover={false} label={t('msg.emptyImage')} /><Text style={s.emptyTitle}>{t('msg.emptyTitle')}</Text><Text style={s.muted}>{t('msg.emptyBody')}</Text></View> : <ScrollView contentContainerStyle={s.threadList}>{conversations.map(item => <Pressable key={item.id} accessibilityRole="button" accessibilityLabel={t('msg.openThread', { title: item.title || t('msg.fallbackTitle') })} onPress={() => openConversation(item.id)} style={[s.thread, isDesktop && item.id === selectedId && s.threadActive]}><View style={s.threadIcon}><Icon name="messages" size={20} color="#7048FF" /></View><View style={s.threadCopy}><Text numberOfLines={1} style={s.threadTitle}>{item.title || t('msg.fallbackTitle')}</Text><Text style={s.threadDate}>{new Date(item.created_at).toLocaleDateString(localeTag(language))}</Text></View></Pressable>)}</ScrollView>}
@@ -188,7 +212,6 @@ export default function MessageWorkspace({ onAccount, preferredConversationId }:
       {showChat ? <View style={[s.conversationPane, !isDesktop && s.conversationPaneMobile]}>
         {!selected ? <View style={s.empty}>{!isDesktop ? <Button quiet title={t('msg.back')} onPress={() => setChatOpen(false)} /> : null}<Text style={s.muted}>{t(preferredConversationId && !loadingThreads ? 'msg.inaccessible' : 'msg.select')}</Text></View> : <>
           <View style={s.conversationHeader}>{!isDesktop ? <Pressable accessibilityRole="button" accessibilityLabel={t('msg.back')} onPress={() => setChatOpen(false)} style={({ pressed }) => [s.backButton, pressed && s.pressed]}><Icon name="back" size={22} color="#5B34E6" /></Pressable> : <Icon name="messages" size={22} color="#7048FF" />}<View style={s.headerCopy}><Text numberOfLines={1} style={s.conversationTitle}>{selected.title || t('msg.fallbackTitle')}</Text><Text style={s.threadDate}>{t('msg.private')}</Text></View>
-            {!isDesktop ? <Button quiet title={t('msg.refresh')} onPress={() => setRevision(value => value + 1)} disabled={loadingThreads || loadingMessages} /> : null}
             {safety && !safety.other_member_left ? <View style={s.headerActions}>
               <Pressable accessibilityRole="button" accessibilityLabel={t(safety.blocked_by_me ? 'msg.unblockLabel' : 'msg.blockLabel')} disabled={safetyBusy} onPress={() => void toggleBlock()} style={s.safetyButton}><Text style={s.safetyText}>{t(safety.blocked_by_me ? 'msg.unblock' : 'msg.block')}</Text></Pressable>
             </View> : null}
