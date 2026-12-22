@@ -62,8 +62,11 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
   const lost = useRef(onVerificationLost);
   lost.current = onVerificationLost;
   useEffect(() => {
+    // Keyed by USER id, not the session object: a token refresh (new session object, same user) must
+    // not restart this and forget the last confirmed answer, or a revocation seen right after a refresh
+    // would hide the label without re-querying the list.
     setState({ key, verified: new Set(), community: new Set() });
-    if (!enabled || !session || !list) return;
+    if (!enabled || !user || !list) return;
     // Review of #145 (08:27): every lifecycle change starts a new generation. A refresh belongs to
     // one generation; it starts no further batch and publishes nothing once that generation is over.
     let generation = 0;
@@ -148,7 +151,7 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
       if (next === 'active') void refresh();
     });
     return () => { alive = false; stop(); listener.remove(); };
-  }, [key, enabled, list, session]);
+  }, [key, enabled, list, user]);
   return state.key === key ? state : EMPTY;
 }
 const EMPTY = { key: '', verified: new Set<string>(), community: new Set<string>() };

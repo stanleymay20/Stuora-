@@ -317,3 +317,26 @@ test('batched provenance: losing employer status re-queries the list; German lab
   await expect(page.getByText('Verifizierter Arbeitgeber', { exact: true })).toHaveCount(0);
   await expect.poll(() => stats.listingReads).toBeGreaterThan(reads);
 });
+
+// Coverage (not a regression proof: it also passes with the old session-keyed hook, because a token
+// refresh makes the list reload by itself): a revocation seen after a token refresh still ends in a
+// re-queried list and no label.
+test('batched provenance: a token refresh in between does not lose the loss detection', async ({ page }) => {
+  await page.clock.install();
+  // A short-lived token, so the auth client refreshes it within the first minute.
+  await page.addInitScript(value => localStorage.setItem('sb-stuora-test-auth-token', value), JSON.stringify({ ...session(), expires_at: Math.floor(Date.now() / 1000) + 40, expires_in: 40 }));
+  await backend(page);
+  let refreshed = 0;
+  await page.route('https://stuora-test.invalid/auth/v1/token*', route => { if (route.request().url().includes('refresh_token')) refreshed++; return route.fulfill({ json: session() }); });
+  let source = 'employer';
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1')], ids => ids.map(id => ({ listing_id: id, source })));
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
+  const reads = stats.listingReads;
+  source = 'unavailable';
+  await page.clock.fastForward(35_000);                   // token refreshed before the 60 s label check
+  await expect.poll(() => refreshed).toBeGreaterThan(0);
+  await page.clock.fastForward(30_000);                   // the 60 s check sees the loss
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+  await expect.poll(() => stats.listingReads, 'loss after a token refresh still re-queries').toBeGreaterThan(reads);
+});
