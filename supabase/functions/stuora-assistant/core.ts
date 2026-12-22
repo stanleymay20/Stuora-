@@ -119,6 +119,13 @@ export function searchTerms(text: string | null): string[] {
   return out;
 }
 
+/** The student's own words that could name an item ("Fahrrad" included): no place, number, generic shop word or filler. */
+export function queryItemWords(query: string, city: string | null): string[] {
+  let rest = query.toLowerCase().replace(/["“„][^"”“]*["”“]/g, " ").replace(/\d[\d.,:]*/g, " ").replace(/[€$]/g, " ");
+  if (city) rest = rest.split(city.toLowerCase()).join(" ");
+  return rest.split(/[^\p{L}'-]+/u).filter(w => w && !TERM_FILLER.has(w) && !MARKETPLACE_GENERIC.test(w) && !MARKETPLACE_VAGUE.has(w));
+}
+
 /** Most matching fragments first; ties keep the database order (newest first). */
 export function rankByTerms<T extends { title: string }>(rows: T[], terms: string[]): T[] {
   const score = (title: string) => { const t = title.toLocaleLowerCase("de-DE"); return terms.filter(x => t.includes(x)).length; };
@@ -182,7 +189,12 @@ export async function runAssistant(deps: AssistantDeps, rawQuery: unknown, rawSe
   };
   // Quoted text stays an exact phrase; unquoted item words match by fragment (R-16).
   if (!rules.search && intent.search) {
-    const terms = searchTerms(intent.search);
+    // R-16b (live 22 Dec): the model's keywords vary between calls ("Helles Schreibtisch" without
+    // "Lesen"). The student's own item words are added, so recall no longer depends on that choice.
+    // Grounded by construction: every term comes from the request. Places, prices, category words
+    // and filler are left out; the model's words come first, at most five terms in total.
+    const own = domain === "marketplace" && grounded?.keywords ? queryItemWords(query, intent.city) : [];
+    const terms = [...new Set([...searchTerms(intent.search), ...searchTerms(own.join(" "))])].slice(0, 5);
     intent.terms = terms.length ? terms : null;
     // If no safe fragment survives, retain the original grounded literal. The
     // existing ilike path escapes wildcard characters; never silently browse all items.

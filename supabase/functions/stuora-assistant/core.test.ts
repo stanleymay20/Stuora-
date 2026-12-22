@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { groundModelIntent, numbersInQuery, rankByTerms, type ResolvedIntent, runAssistant, searchTerms } from "./core.ts";
+import { groundModelIntent, numbersInQuery, queryItemWords, rankByTerms, type ResolvedIntent, runAssistant, searchTerms } from "./core.ts";
 import { cloudflareProvider, groqProvider, INTENT_SCHEMA, type LlmProvider, SYSTEM_PROMPT } from "./providers.ts";
 
 const provider = (id: "groq" | "cloudflare", output: string | Error): LlmProvider => ({
@@ -207,4 +207,18 @@ Deno.test("R-16: when no safe fragment survives, retain the grounded literal ins
   const generic = deps([]);
   await runAssistant(generic.d, "buy something in Berlin", "");
   assert.equal(generic.searches[0].search, null);
+});
+
+// R-16b (live 22 Dec): Groq returned "Helles Schreibtisch" without "Lesen" in 3 of 4 calls.
+Deno.test("R-16b: the student's own item words join the model's, so a dropped word still matches", async () => {
+  assert.deepEqual(queryItemWords("Ich suche etwas Helles zum Lesen am Schreibtisch", null), ["helles", "lesen", "schreibtisch"]);
+  assert.deepEqual(queryItemWords("Marktplatz Lampe unter 20 Euro in Berlin", "Berlin"), ["lampe"]);
+  assert.deepEqual(queryItemWords("gebrauchtes Fahrrad kaufen", null), ["fahrrad"]);
+  const partial = deps([provider("groq", '{"domain":"marketplace","city":null,"max_price_eur":null,"keywords":"Helles Schreibtisch"}')]);
+  await runAssistant(partial.d, "Ich suche etwas Helles zum Lesen am Schreibtisch", "");
+  assert.deepEqual(partial.searches[0].terms, ["hell", "schreibtis", "lese"]);
+  // Still grounded: invented keywords are dropped, only the student's words remain.
+  const invented = deps([provider("groq", '{"domain":"marketplace","city":null,"max_price_eur":null,"keywords":"Leselampe"}')]);
+  await runAssistant(invented.d, "Ich suche etwas Helles zum Lesen am Schreibtisch", "");
+  assert.ok(!(invented.searches[0].terms ?? []).some(t => t.startsWith("leselamp")));
 });
