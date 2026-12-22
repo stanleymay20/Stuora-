@@ -11,7 +11,12 @@ type Rule = [RegExp, (m: RegExpMatchArray) => string];
 // kept byte-identical; only a sentence end is added after it when it has none. Stored text is not
 // changed (that needs a migration), so this applies in both languages at render time.
 const ENDED = /[.!?\u2026]["'\u201C\u201D\u2019)\]]*$/;
-export const endSentence = (reason: string) => (reason === '' || ENDED.test(reason) ? reason : `${reason}.`);
+// Trailing whitespace (spaces, newlines) is ignored when looking for a sentence end and kept as
+// typed: "spam  " becomes "spam.  ", "spam.  " stays as it is.
+export const endSentence = (reason: string) => {
+  const body = reason.replace(/\s+$/, '');
+  return body === '' || ENDED.test(body) ? reason : `${body}.${reason.slice(body.length)}`;
+};
 const B = '(GISMATE|Stuora)';
 const DISPUTE = ` You can contact ${B} through the Imprint page to dispute this decision\\.`;
 const disputeDe = (brand: string) => ` Über die Impressumsseite kannst du ${brand} kontaktieren, um der Entscheidung zu widersprechen.`;
