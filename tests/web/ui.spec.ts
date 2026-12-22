@@ -10,9 +10,11 @@ test('responsive branding and real empty Housing without invented offers', async
   await expect.poll(async () => page.locator('img[src*="editorial"]').first().evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   if (test.info().project.name === 'mobile-web') {
-    const first = await page.getByRole('button', { name: 'Browse Housing', exact: true }).boundingBox();
-    const fourth = await page.getByRole('button', { name: 'Browse Jobs', exact: true }).boundingBox();
-    expect(Math.abs(first!.y - fourth!.y)).toBeLessThan(2);
+    // Student Life's four categories form a 2 x 2 grid; Careers & Marketplace's two share a row.
+    const box = (name: string) => page.getByRole('button', { name: `Browse ${name}`, exact: true }).boundingBox();
+    const [trips, housing, market, jobs] = await Promise.all(['Trips', 'Housing', 'Marketplace', 'Jobs'].map(box));
+    expect(Math.abs(trips!.y - housing!.y)).toBeLessThan(2);
+    expect(Math.abs(market!.y - jobs!.y)).toBeLessThan(2);
   } else {
     await expect(page.getByText(/Find your people./)).toBeVisible();
     await expect.poll(async () => page.locator('img').evaluateAll(imgs => imgs.every(img => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0))).toBe(true);
@@ -125,7 +127,8 @@ test('illustrated discovery tiles remain real category actions and hero search w
   await expect(page.getByText('No housing listings found.', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Clear search' }).click();
   await expect(page.getByPlaceholder('Search housing…')).toHaveValue('');
-  await page.getByRole('button', { name: 'Browse Marketplace', exact: true }).click();
+  // Housing is in Student Life now; Marketplace is one section switch away.
+  await page.getByRole('button', { name: 'Open Careers & Marketplace section' }).click();
   await expect(page.getByText('Make more of student life with local, secondhand essentials.', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Post marketplace listing' })).toBeVisible();
 });
@@ -280,7 +283,8 @@ test('Housing and Marketplace use one clear discovery toolbar and avoid duplicat
   await expect(page.getByRole('button', { name: 'Clear housing search' })).toBeVisible();
   await page.getByRole('button', { name: 'Clear housing search' }).click();
   await expect(search).toHaveValue('');
-  await page.getByRole('button', { name: 'Browse Marketplace', exact: true }).click();
+  // Housing is in Student Life now; Marketplace is one section switch away.
+  await page.getByRole('button', { name: 'Open Careers & Marketplace section' }).click();
   await expect(page.getByRole('button', { name: 'My listings' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Post marketplace listing' })).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -388,8 +392,15 @@ test('switching Explore categories restores the top of the new category rather t
   await expect(scroll).toBeVisible();
   await scroll.evaluate(node => { node.scrollTop = 400; });
   await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(30);
-  await page.getByRole('button', { name: 'Browse Marketplace', exact: true }).click();
+  // Housing is in Student Life now; Marketplace is one section switch away.
+  await page.getByRole('button', { name: 'Open Careers & Marketplace section' }).click();
   await expect(page.getByText('GISMATE / MARKETPLACE', { exact: true })).toBeVisible();
+  await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBe(0);
+  // Within one section too: Marketplace -> Jobs.
+  await scroll.evaluate(node => { node.scrollTop = 400; });
+  await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBeGreaterThan(30);
+  await page.getByRole('button', { name: 'Browse Jobs', exact: true }).click();
+  await expect(page.getByText('GISMATE / JOBS', { exact: true })).toBeVisible();
   await expect.poll(() => scroll.evaluate(node => node.scrollTop)).toBe(0);
 });
 
@@ -448,17 +459,21 @@ test('professor three-section discovery keeps all seven categories in clear spac
   const campus = page.getByTestId('section-life');
   const marketplace = page.getByTestId('section-business');
   await expect(groups.getByRole('button', { name: 'Browse Groups' })).toBeVisible();
-  for (const category of ['People', 'Events', 'Trips'])
+  for (const category of ['People', 'Events', 'Trips', 'Housing'])
     await expect(campus.getByRole('button', { name: `Browse ${category}` })).toBeVisible();
-  for (const category of ['Marketplace', 'Housing', 'Jobs'])
+  for (const category of ['Marketplace', 'Jobs'])
     await expect(marketplace.getByRole('button', { name: `Browse ${category}` })).toBeVisible();
 
   // Every category retains its existing route and the category-specific content.
   await campus.getByRole('button', { name: 'Browse Events' }).click();
   await expect(page.getByText('GISMATE / EVENTS', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Open Life section' })).toBeVisible();
-  await page.getByRole('button', { name: 'Open Business section' }).click();
+  await expect(page.getByRole('button', { name: 'Open Student Life section' })).toBeVisible();
+  await page.getByRole('button', { name: 'Open Careers & Marketplace section' }).click();
   await expect(page.getByText('GISMATE / MARKETPLACE', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Open Uni section' }).click();
+  await page.getByRole('button', { name: 'Open University section' }).click();
   await expect(page.getByText('GISMATE / GROUPS', { exact: true })).toBeVisible();
+  // Housing moved to Student Life; it keeps its route and content, and no category is lost or doubled.
+  await page.getByRole('button', { name: 'Open Student Life section' }).click();
+  await expect(page.getByRole('button', { name: 'Browse Housing' }).first()).toBeVisible();
+  await expect(marketplace.getByRole('button', { name: 'Browse Housing' })).toHaveCount(0);
 });

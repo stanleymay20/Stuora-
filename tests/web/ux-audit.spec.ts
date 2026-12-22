@@ -80,6 +80,6 @@ test('signed-out visitors get a sign-in action instead of searches that cannot r
 test('Explore shows only the chosen section categories', async ({ page }) => {
   await asStudent(page); await backend(page);
   await page.goto('/?stuora=events');
-  for (const name of ['People', 'Events', 'Trips']) await expect(page.getByRole('button', { name: `Browse ${name}`, exact: true })).toBeVisible();
-  for (const name of ['Housing', 'Marketplace', 'Jobs']) await expect(page.getByRole('button', { name: `Browse ${name}`, exact: true })).toHaveCount(0);
+  for (const name of ['People', 'Events', 'Trips', 'Housing']) await expect(page.getByRole('button', { name: `Browse ${name}`, exact: true })).toBeVisible();
+  for (const name of ['Groups', 'Marketplace', 'Jobs']) await expect(page.getByRole('button', { name: `Browse ${name}`, exact: true })).toHaveCount(0);
 });
