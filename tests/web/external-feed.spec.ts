@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { account, backend, signin } from './account-fixtures';
+import { account, backend, signin, returnToApp } from './account-fixtures';
 
 test.skip(process.env.EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS !== 'enabled', 'Build the isolated test bundle with external feeds enabled.');
 const provider = { id: 'ticketmaster', label: 'Ticketmaster', url: 'https://www.ticketmaster.de/', status: 'ok' };
@@ -94,8 +94,8 @@ test('external jobs: vacancies are attributed, link out, flag partial outages an
   await label.click();
   expect(new URL((await toAdzuna).url()).hostname).toBe('www.adzuna.de');
   const before = bodies.length;
-  // The app is in German at this point; the community refresh button is translated.
-  await page.getByRole('button', { name: 'Einträge aktualisieren' }).click();
+  // No manual refresh button any more: returning to the app reloads the feeds.
+  await returnToApp(page);
   await expect.poll(() => bodies.length).toBeGreaterThan(before);
 });
 

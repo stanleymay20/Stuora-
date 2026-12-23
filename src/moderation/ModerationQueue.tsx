@@ -175,33 +175,43 @@ export function ActivityReviewQueue() {
 }
 
 /** The signed-in student's moderation notices (outcomes of reports, removals, suspensions). */
-export function ModerationNotices({ userId }: { userId: string }) {
+export function ModerationNotices({ userId, onCount }: { userId: string; onCount?: (n: number) => void }) {
   const { t, language } = useLanguage();
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [showEarlier, setShowEarlier] = useState(false);
   useEffect(() => {
     let alive = true;
+    setNotices([]); setShowEarlier(false);
     void supabase.from('moderation_notices').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(20)
       .then(({ data }) => { if (alive && data) setNotices(data); });
     return () => { alive = false; };
   }, [userId]);
+  const unread = notices.filter(n => !n.read_at), earlier = notices.filter(n => n.read_at);
+  // U-06: only unread notices need attention; read ones stay available but folded away.
+  useEffect(() => { onCount?.(unread.length); }, [unread.length, onCount]);
   const markRead = async (id: string) => {
     const readAt = new Date().toISOString();
     const { error } = await supabase.from('moderation_notices').update({ read_at: readAt }).eq('id', id);
     if (!error) setNotices(list => list.map(n => n.id === id ? { ...n, read_at: readAt } : n));
   };
   if (!notices.length) return null;
+  const item = (n: Notice) => (
+    <View key={n.id} style={[styles.item, !n.read_at && styles.unread]}>
+      <Text style={styles.meta}>{new Date(n.created_at).toLocaleString(localeTag(language))}</Text>
+      <Text style={styles.details}>{noticeText(n.message, language)}</Text>
+      {!n.read_at ? (
+        <Pressable accessibilityRole="button" onPress={() => void markRead(n.id)} style={styles.button}><Text style={styles.buttonText}>{t('mod.markRead')}</Text></Pressable>
+      ) : null}
+    </View>
+  );
   return (
     <View style={styles.card} testID="moderation-notices">
       <Text accessibilityRole="header" style={styles.title}>{t('mod.noticesTitle')}</Text>
-      {notices.map(n => (
-        <View key={n.id} style={[styles.item, !n.read_at && styles.unread]}>
-          <Text style={styles.meta}>{new Date(n.created_at).toLocaleString(localeTag(language))}</Text>
-          <Text style={styles.details}>{noticeText(n.message, language)}</Text>
-          {!n.read_at ? (
-            <Pressable accessibilityRole="button" onPress={() => void markRead(n.id)} style={styles.button}><Text style={styles.buttonText}>{t('mod.markRead')}</Text></Pressable>
-          ) : null}
-        </View>
-      ))}
+      {unread.map(item)}
+      {earlier.length ? <Pressable accessibilityRole="button" accessibilityState={{ expanded: showEarlier }} onPress={() => setShowEarlier(v => !v)} style={styles.button}>
+        <Text style={styles.buttonText}>{t(showEarlier ? 'mod.hideEarlier' : 'mod.showEarlier', { n: earlier.length })}</Text>
+      </Pressable> : null}
+      {showEarlier ? earlier.map(item) : null}
     </View>
   );
 }

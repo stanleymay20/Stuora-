@@ -8,6 +8,7 @@ import { catalogueAccess } from './account/studentAccess';
 import { useStudentVerification } from './account/verification';
 import { modalAnimation } from './ui/modalAnimation';
 import { localeTag, useLanguage } from './i18n/LanguageProvider';
+import { useRefreshOnReturn } from './backend/dataEvents';
 type Benefit = Database['public']['Tables']['student_benefits']['Row'];
 // Amounts and dates follow the app language (not the device).
 function euro(cents: number, currency: string, locale: string) { return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 100); }
@@ -26,6 +27,7 @@ export default function StudentSavingsOverlay({ open, onOpenChange }: { open: bo
   const [loading, setLoading] = useState(false);
   const [issue, setIssue] = useState(false);
   const [revision, setRevision] = useState(0);
+  useRefreshOnReturn(() => setRevision(v => v + 1));
   const [pages, setPages] = useState(1);
   const [more, setMore] = useState(false);
   useEffect(() => { if (!open) { setFunding(false); setPages(1); setFilter('all'); setLinkError(false); } }, [open]);
@@ -75,7 +77,6 @@ export default function StudentSavingsOverlay({ open, onOpenChange }: { open: bo
         {linkError && <Text accessibilityRole="alert">{t('save.linkFailed')}</Text>}
         {loading ? <ActivityIndicator accessibilityLabel={t('save.loading')} /> : issue ? <View><Text accessibilityRole="alert">{t('save.failed')}</Text><Pressable accessibilityRole="button" onPress={() => setRevision(v => v + 1)}><Text style={styles.closeText}>{t('save.retry')}</Text></Pressable></View> : <>
           {!benefits.length ? <Text style={styles.emptyText}>{t('save.empty')}</Text> : null}
-          <Pressable accessibilityRole="button" accessibilityLabel={t('save.refreshLabel')} onPress={() => setRevision(v => v + 1)} style={styles.quiet}><Text style={styles.quietText}>{t('save.refresh')}</Text></Pressable>
           {benefits.map(benefit => {
             const priced = benefit.original_price_cents !== null && benefit.student_price_cents !== null;
             const saving = priced ? benefit.original_price_cents! - benefit.student_price_cents! : null;

@@ -256,3 +256,47 @@ test('job cards are labelled in German', async ({ page }) => {
   await page.goto('/?stuora=jobs');
   await expect(page.getByText('Verifizierter Arbeitgeber', { exact: true })).toHaveCount(1);
 });
+// Candidate #159 (22 Dec): a background reload (return to the app) keeps the list visible until the
+// new answer arrives, instead of emptying it; a failed background reload still says so.
+test('job list: a background reload on return keeps the list until the new answer, then updates it', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  let rows = [jobRow('j-1', 'Job 1')];
+  const stats = await jobsBackend(page, () => rows);
+  await answer(page, stats, () => false);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1')).toBeVisible();
+  let release = () => {};
+  await page.route('**/rest/v1/listings?*', async route => {
+    if (route.request().method() !== 'GET' || !route.request().url().includes('kind=eq.job')) return route.fallback();
+    await new Promise<void>(r => { release = r; });
+    return route.fallback();
+  });
+  rows = [jobRow('j-2', 'Job 2'), jobRow('j-1', 'Job 1')];
+  await setVisible(page, false); await setVisible(page, true);
+  await page.waitForTimeout(500);
+  await expect(card(page, 'Job 1'), 'still listed while the reload is pending').toBeVisible();
+  await expect(page.getByRole('progressbar')).toHaveCount(0);
+  release();
+  await expect(card(page, 'Job 2')).toBeVisible();
+});
+// CI 22 Dec (#157 and #164, mobile-web): the label vanished after a revocation but the list was not
+// re-queried. Cause: the label hook restarted (same user) and forgot which cards it had confirmed, so
+// the next 'not verified' answer was not seen as a loss. Here another tab announces a refreshed session
+// for the SAME user between the label appearing and the revocation.
+test('job cards: a revocation is still noticed after the label check restarts for the same user', async ({ page }) => {
+  await page.clock.install();
+  await asStudent(page); await backend(page);
+  let visible = true;
+  const stats = await jobsBackend(page, () => visible ? [jobRow('j-emp', 'Employer vacancy'), jobRow('j-2', 'Other job')] : [jobRow('j-2', 'Other job')]);
+  let verified = true;
+  await answer(page, stats, id => id === 'j-emp' && verified);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Employer vacancy').getByText('Verified employer', { exact: true })).toBeVisible();
+  const readsBefore = stats.listingReads;
+  verified = false; visible = false;
+  await page.evaluate(s => new BroadcastChannel('sb-stuora-test-auth-token').postMessage({ event: 'TOKEN_REFRESHED', session: s }), session());
+  await page.waitForTimeout(500);
+  await page.clock.fastForward(61_000);
+  await expect.poll(() => stats.listingReads).toBeGreaterThan(readsBefore);
+  await expect(card(page, 'Employer vacancy')).toHaveCount(0);
+});

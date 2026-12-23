@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { asStudent, backend } from './account-fixtures';
+import { asStudent, backend, openStaffArea } from './account-fixtures';
 
 // German for the arrival guide, funding, sign-in gate, administration and moderation (register row 21),
 // with axe WCAG 2.2 AA, 320px reflow and the error/fallback states. Mocked backend (evidence class M).
@@ -76,6 +76,7 @@ test.describe('German', () => {
     await page.route('**/rest/v1/rpc/admin_review_institution_request', route => route.fulfill({ status: 400, json: { code: 'P0001', message: 'Domain already listed' } }));
     await page.goto('/');
     await page.getByText('Ich', { exact: true }).click();
+    await openStaffArea(page);
     const panel = page.getByTestId('admin-panel');
     await expect(panel.getByRole('heading', { name: 'GISMATE-Verwaltung' })).toBeVisible();
     await panel.getByRole('button', { name: 'Freigeben' }).click();
@@ -95,6 +96,7 @@ test.describe('German', () => {
     await page.route('**/rest/v1/rpc/review_student_activity', route => route.fulfill({ status: 204, body: '' }));
     await page.goto('/');
     await page.getByText('Ich', { exact: true }).click();
+    await openStaffArea(page);
     const queue = page.getByTestId('moderation-queue');
     await expect(queue.getByText(/^Anzeige · Spam · .* · 2 frühere Meldung\(en\)$/)).toBeVisible();
     await expect(queue.getByRole('button', { name: 'Konto sperren' })).toBeVisible();
