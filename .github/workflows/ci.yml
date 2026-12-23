@@ -150,6 +150,9 @@ jobs:
       - name: Test dependency security failure paths
         run: node --test tests/dependency-security.test.mjs
 
+      - name: Test the overridden css-select in the SVG library's real style path
+        run: node --test tests/svg-css-select.test.mjs
+
       - name: Bound Edge JSON bodies and reject stalled uploads
         run: node --test tests/edge-http.test.mjs tests/employer-notice.test.mjs
 
