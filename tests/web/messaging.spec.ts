@@ -219,6 +219,9 @@ test('an empty inbox left open discovers a new incoming conversation, with bound
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
   await page.getByText('Messages', { exact: true }).first().click();
+  // The empty state shows only after the first list read answered. Without this wait the 31 s clock jump below can
+  // overtake that read, trip its 15 s timeout and show "Could not load conversations" instead (CI run 51194219914).
+  await expect(page.getByText('No conversations yet', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Open conversation / })).toHaveCount(0);
   const before = backend.listReads();
   backend.incoming();
