@@ -65,7 +65,11 @@ export default function AccountDataControls({ userId }: { userId: string }) {
   /** True only while the account that started an action still owns this screen and the session. */
   async function stillOwnedBy(owner: string) {
     if (!alive.current || !owner || owner !== userId) return false;
-    try { return (await supabase.auth.getSession()).data.session?.user.id === owner; } catch { return false; }
+    try {
+      const { data } = await supabase.auth.getSession();
+      // Asked again after the wait: the switch may have happened while the session was being read (F161-01).
+      return alive.current && data.session?.user.id === owner;
+    } catch { return false; }
   }
   const localPhrase = t('data.phrase');
   const [exportState, setExportState] = useState<'idle' | 'busy' | 'done' | 'error' | 'limited'>('idle');

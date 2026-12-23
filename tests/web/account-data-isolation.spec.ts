@@ -108,3 +108,36 @@ test("A's unresolved deletion is not carried to B: no 'Check again' with A's tok
   await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();   // B stays signed in
   expect(log.deletes, 'no second deletion').toEqual([A.id]);
 });
+
+// Review of #161, F161-01: the switch happens while the ownership check itself is waiting. The stored session has
+// expired, so reading it triggers a refresh; B signs in (another tab) before that refresh answers with A's session.
+test('a switch to B while the ownership check is still waiting: A export is not delivered', async ({ page }) => {
+  const log = await world(page);
+  const downloads: string[] = [];
+  page.on('download', d => { downloads.push(d.suggestedFilename()); });
+  let refreshes = 0, releaseRefresh = () => {}, releaseExport = () => {};
+  await page.route('**/auth/v1/token?grant_type=refresh_token', async route => {
+    refreshes++;
+    await new Promise<void>(r => { releaseRefresh = r; });
+    return route.fulfill({ json: session() });
+  });
+  await page.route('**/rest/v1/rpc/export_my_data', async route => {
+    log.exports.push(A.id);
+    await new Promise<void>(r => { releaseExport = r; });
+    return route.fulfill({ json: { account: { id: A.id, email: A.email, note: SECRET } } });
+  });
+  await page.goto('/?stuora=profile'); await signInAs(page, A.email);
+  await page.getByRole('button', { name: /Download my data/ }).click();
+  await expect.poll(() => log.exports.length).toBe(1);
+  await page.evaluate(() => {
+    const key = 'sb-stuora-test-auth-token', s = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...s, expires_at: Math.floor(Date.now() / 1000) - 60 }));
+  });
+  releaseExport();
+  await expect.poll(() => refreshes, 'the ownership check is waiting for the refresh').toBeGreaterThan(0);
+  await page.evaluate(s => new BroadcastChannel('sb-stuora-test-auth-token').postMessage({ event: 'SIGNED_IN', session: s }), session(B.email, B.id));
+  await expect(page.getByText(B.email).first()).toBeVisible();
+  releaseRefresh();
+  await page.waitForTimeout(1_500);
+  expect(downloads, 'A export must not be delivered after B took over the screen').toEqual([]);
+});
