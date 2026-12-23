@@ -419,10 +419,18 @@ test('batched provenance: an open client adopts job_sources after the migration 
   await page.goto('/?stuora=jobs');
   await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
   expect(stats.batches.length).toBe(1);                                   // one probe, then per-card fallback
-  const fallbackChecks = stats.checks;
-  expect(fallbackChecks).toBeGreaterThan(0);
+  // One fallback refresh asks about all 8 cards. The next refresh is only scheduled once this one has
+  // finished, so the clock may not jump before that. Waiting for the first request alone skipped a refresh
+  // on a slow runner (CI 23 Dec, #171), and the probe then never came within the loop.
+  const refreshed = async (from: number) => {
+    await expect.poll(() => stats.batches.length > 1 || stats.checks >= from + rows.length).toBe(true);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { __checks: { now: number } }).__checks.now)).toBe(0);
+    await page.waitForTimeout(100);
+  };
+  await refreshed(0);
+  const first = stats.checks;
   await page.clock.fastForward(61_000);                                   // within the cache: no re-probe
-  await expect.poll(() => stats.checks).toBeGreaterThan(fallbackChecks);
+  await refreshed(first);
   expect(stats.batches.length).toBe(1);
   // The migration is applied on the server while the page stays open.
   await page.unroute('**/rest/v1/rpc/job_sources');
@@ -430,13 +438,12 @@ test('batched provenance: an open client adopts job_sources after the migration 
     const ids = (route.request().postDataJSON()?.p_listings ?? []) as string[]; stats.batches.push(ids);
     return route.fulfill({ json: ids.map(id => ({ listing_id: id, source: id === 'j-1' ? 'employer' : id === 'j-2' ? 'community' : 'unavailable' })) });
   });
-  // Refresh minute by minute (each refresh must finish before the next is scheduled) until the
-  // bounded cache (5 min from the first probe) has expired and the client probes job_sources again.
-  for (let minute = 2; minute <= 6 && stats.batches.length === 1; minute++) {
-    const before = stats.checks + stats.batches.length;
+  // Refresh minute by minute until the bounded cache (5 min from the first probe) has expired and the client
+  // probes job_sources again.
+  for (let minute = 2; minute <= 7 && stats.batches.length === 1; minute++) {
+    const before = stats.checks;
     await page.clock.fastForward(61_000);
-    await expect.poll(() => stats.checks + stats.batches.length).toBeGreaterThan(before);
-    await page.waitForTimeout(300);
+    await refreshed(before);
   }
   await expect(card(page, 'Job 2').getByText('Community post', { exact: true })).toBeVisible();
   await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
