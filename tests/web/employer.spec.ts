@@ -45,8 +45,17 @@ test('employer application sends only the organisation and domain, never a self-
 const jobRow = (id: string, title: string, extra: Record<string, unknown> = {}) => ({ id, owner_id: 'o-' + id, title, city: 'Berlin',
   description: 'Synthetic CI job', price_cents: 0, created_at: '2026-12-22T00:00:00Z', review_status: 'approved', audience: 'members',
   job_details: { company_name: 'Test Employer', compensation_text: 'EUR 20/hour', workplace_mode: 'onsite' }, ...extra });
-async function jobsBackend(page: Page, rows: () => unknown[]) {
-  const stats = { listingReads: 0, checks: 0, inFlight: 0, maxInFlight: 0, bodies: [] as unknown[] };
+async function jobsBackend(page: Page, rows: () => unknown[], sources?: (ids: string[], who: string) => { listing_id: string; source: string }[]) {
+  const stats = { listingReads: 0, checks: 0, bodies: [] as unknown[], batches: [] as string[][], readClientMax: async () => 0 } as { listingReads: number; checks: number; bodies: unknown[]; batches: string[][]; readClientMax: () => Promise<number>; maxInFlight?: number };
+  // Without `sources` the server behaves like stuora-staging today: job_sources does not exist yet
+  // (migration #151 not applied), so the client falls back to per-card is_employer_job checks.
+  await page.route('**/rest/v1/rpc/job_sources', route => {
+    const ids = (route.request().postDataJSON() as { p_listings: string[] }).p_listings;
+    stats.batches.push(ids);
+    if (!sources) return route.fulfill({ status: 404, json: { code: 'PGRST202', message: 'Could not find the function public.job_sources(p_listings) in the schema cache' } });
+    let who = ''; try { who = JSON.parse(Buffer.from((route.request().headers()['authorization'] ?? '').replace(/^Bearer /, '').split('.')[1], 'base64url').toString()).sub; } catch { /* none */ }
+    return route.fulfill({ json: sources(ids, who) });
+  });
   await page.route('**/rest/v1/listings?*', route => {
     if (route.request().method() !== 'GET' || !route.request().url().includes('kind=eq.job')) return route.fallback();
     stats.listingReads++;
@@ -56,9 +65,27 @@ async function jobsBackend(page: Page, rows: () => unknown[]) {
   });
   // In-flight as the browser sees it: a request ends when answered or when the client aborts it.
   const isCheck = (r: { url(): string }) => r.url().includes('/rest/v1/rpc/is_employer_job');
-  page.on('request', r => { if (isCheck(r)) { stats.inFlight++; stats.maxInFlight = Math.max(stats.maxInFlight, stats.inFlight); } });
-  page.on('requestfinished', r => { if (isCheck(r)) stats.inFlight--; });
-  page.on('requestfailed', r => { if (isCheck(r)) stats.inFlight--; });
+  // In-flight = the CLIENT's outstanding checks, counted inside the page from fetch() call to settle
+  // (answered, failed or aborted). Playwright's requestfinished/requestfailed events can arrive after the
+  // page has already started its next batch, which made the earlier event-based count briefly read 7
+  // under load (CI and local, also on QA) although the client never had more than 6 outstanding.
+  // A check the client aborted may still be processed by a real server: client abort is not server
+  // cancellation, so this bounds the client only.
+  void isCheck;
+  await page.addInitScript(() => {
+    const w = window as unknown as { __checks: { now: number; max: number } };
+    w.__checks = { now: 0, max: 0 };
+    const original = window.fetch.bind(window);
+    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!url.includes('/rest/v1/rpc/is_employer_job')) return original(input, init);
+      w.__checks.now++; w.__checks.max = Math.max(w.__checks.max, w.__checks.now);
+      return original(input, init).finally(() => { w.__checks.now--; });
+    };
+  });
+  Object.defineProperty(stats, 'maxInFlight', { get: () => clientMax, enumerable: true });
+  let clientMax = 0;
+  stats.readClientMax = async () => { clientMax = await page.evaluate(() => (window as unknown as { __checks: { max: number } }).__checks.max); return clientMax; };
   return stats;
 }
 async function answer(page: Page, stats: Awaited<ReturnType<typeof jobsBackend>>, decide: (id: string) => boolean | 'error' | 'hang') {
@@ -113,7 +140,7 @@ test('job cards: requests are bounded across pages, batches and slow answers', a
   await page.goto('/?stuora=jobs');
   await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible({ timeout: 20_000 });
   expect(stats.checks).toBeLessThanOrEqual(24);
-  expect(stats.maxInFlight).toBeLessThanOrEqual(6);
+  expect(await stats.readClientMax()).toBeLessThanOrEqual(6);
   // Two more pages: still at most 24 checks per refresh, and later cards get no label.
   await page.getByRole('button', { name: 'Load more listings' }).click();
   await page.getByRole('button', { name: 'Load more listings' }).click();
@@ -123,7 +150,7 @@ test('job cards: requests are bounded across pages, batches and slow answers', a
   await expect.poll(() => stats.checks).toBeGreaterThan(afterPages);
   await page.clock.fastForward(20_000);
   expect(stats.checks - afterPages).toBeLessThanOrEqual(24);
-  expect(stats.maxInFlight).toBeLessThanOrEqual(6);
+  expect(await stats.readClientMax()).toBeLessThanOrEqual(6);
   await expect(card(page, 'Job 30').getByText('Verified employer', { exact: true })).toHaveCount(0);
 });
 
@@ -278,6 +305,146 @@ test('job list: a background reload on return keeps the list until the new answe
   await expect(page.getByRole('progressbar')).toHaveCount(0);
   release();
   await expect(card(page, 'Job 2')).toBeVisible();
+});
+
+// #151 batched client: ONE job_sources call per refresh replaces up to 24 per-card checks; 'Community
+// post' only from an affirmative server answer; any other failure shows nothing and never fans out.
+test('batched provenance: one request per refresh, employer and community labels, unavailable shows nothing', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const rows = Array.from({ length: 30 }, (_, n) => jobRow(`j-${n}`, `Job ${n}`));
+  const stats = await jobsBackend(page, () => rows, ids => ids.map(id => ({ listing_id: id, source: id === 'j-1' ? 'employer' : id === 'j-2' ? 'community' : 'unavailable' })));
+  await answer(page, stats, () => true);   // per-card path must NOT be used when job_sources exists
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
+  await expect(card(page, 'Job 2').getByText('Community post', { exact: true })).toBeVisible();
+  await expect(card(page, 'Job 3').getByText(/Verified employer|Community post/)).toHaveCount(0);
+  expect(stats.batches.length).toBe(1);
+  expect(stats.batches[0].length).toBeLessThanOrEqual(24);
+  expect(stats.checks, 'no per-card fan-out').toBe(0);
+});
+test('batched provenance: a server error shows no labels and does not fall back to per-card checks', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1')], () => { throw new Error('unused'); });
+  await page.unroute('**/rest/v1/rpc/job_sources');
+  await page.route('**/rest/v1/rpc/job_sources', route => { stats.batches.push([]); return route.fulfill({ status: 500, json: { code: 'XX000', message: 'boom' } }); });
+  await answer(page, stats, () => true);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1')).toBeVisible();
+  await expect.poll(() => stats.batches.length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/Verified employer|Community post/)).toHaveCount(0);
+  expect(stats.checks).toBe(0);
+});
+test('batched provenance: answers for ids that were not asked are ignored', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1')], () => [{ listing_id: 'j-1', source: 'community' }, { listing_id: 'j-other', source: 'employer' }]);
+  await answer(page, stats, () => false);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1').getByText('Community post', { exact: true })).toBeVisible();
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+});
+test('batched provenance: losing employer status re-queries the list; German labels', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => localStorage.setItem('gismate:language', 'de'));
+  await asStudent(page); await backend(page);
+  let source = 'employer';
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Werkstudent'), jobRow('j-2', 'Nachhilfe')], ids => ids.map(id => ({ listing_id: id, source: id === 'j-1' ? source : 'community' })));
+  await page.goto('/?stuora=jobs');
+  await expect(page.getByText('Verifizierter Arbeitgeber', { exact: true })).toBeVisible();
+  await expect(page.getByText('Community-Beitrag', { exact: true })).toBeVisible();
+  const reads = stats.listingReads;
+  source = 'unavailable';
+  await page.clock.fastForward(61_000);
+  await expect(page.getByText('Verifizierter Arbeitgeber', { exact: true })).toHaveCount(0);
+  await expect.poll(() => stats.listingReads).toBeGreaterThan(reads);
+});
+
+// Coverage (not a regression proof: it also passes with the old session-keyed hook, because a token
+// refresh makes the list reload by itself): a revocation seen after a token refresh still ends in a
+// re-queried list and no label.
+test('batched provenance: a token refresh in between does not lose the loss detection', async ({ page }) => {
+  await page.clock.install();
+  // A short-lived token, so the auth client refreshes it within the first minute.
+  await page.addInitScript(value => localStorage.setItem('sb-stuora-test-auth-token', value), JSON.stringify({ ...session(), expires_at: Math.floor(Date.now() / 1000) + 40, expires_in: 40 }));
+  await backend(page);
+  let refreshed = 0;
+  await page.route('https://stuora-test.invalid/auth/v1/token*', route => { if (route.request().url().includes('refresh_token')) refreshed++; return route.fulfill({ json: session() }); });
+  let source = 'employer';
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1')], ids => ids.map(id => ({ listing_id: id, source })));
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
+  const reads = stats.listingReads;
+  source = 'unavailable';
+  await page.clock.fastForward(35_000);                   // token refreshed before the 60 s label check
+  await expect.poll(() => refreshed).toBeGreaterThan(0);
+  await page.clock.fastForward(30_000);                   // the 60 s check sees the loss
+  await expect(page.getByText('Verified employer', { exact: true })).toHaveCount(0);
+  await expect.poll(() => stats.listingReads, 'loss after a token refresh still re-queries').toBeGreaterThan(reads);
+});
+// Review of #157 (15:09): only the exact PGRST202 code means "migration absent"; anything else, even with
+// a matching message, shows nothing and never fans out.
+test('batched provenance: a non-PGRST202 error whose message mentions a missing function does not fan out', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1'), jobRow('j-2', 'Job 2')], () => { throw new Error('unused'); });
+  await page.unroute('**/rest/v1/rpc/job_sources');
+  await page.route('**/rest/v1/rpc/job_sources', route => { stats.batches.push([]); return route.fulfill({ status: 500, json: { code: 'XX000', message: 'Could not find the function public.job_sources(p_listings) in the schema cache' } }); });
+  await answer(page, stats, () => true);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1')).toBeVisible();
+  await expect.poll(() => stats.batches.length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/Verified employer|Community post/)).toHaveCount(0);
+  expect(stats.checks, 'no per-card fan-out on a non-PGRST202 error').toBe(0);
+});
+test('batched provenance: malformed rows are never shown as verified or community', async ({ page }) => {
+  await asStudent(page); await backend(page);
+  const stats = await jobsBackend(page, () => [jobRow('j-1', 'Job 1'), jobRow('j-2', 'Job 2'), jobRow('j-3', 'Job 3')],
+    () => [{ listing_id: 'j-1', source: 'EMPLOYER' }, { listing_id: 'j-2', source: 'unavailable' }, { listing_id: 3 as unknown as string, source: 'employer' }, null as unknown as { listing_id: string; source: string }]);
+  await answer(page, stats, () => true);
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 3')).toBeVisible();
+  await expect.poll(() => stats.batches.length).toBeGreaterThan(0);
+  await page.waitForTimeout(500);
+  await expect(page.getByText(/Verified employer|Community post/)).toHaveCount(0);
+  expect(stats.checks).toBe(0);
+});
+// The fallback is a bounded negative cache, not a permanent switch: an open client adopts job_sources
+// by itself once the migration is applied, without a reload, and then stops the per-card checks.
+test('batched provenance: an open client adopts job_sources after the migration appears, without a reload', async ({ page }) => {
+  await page.clock.install();
+  await asStudent(page); await backend(page);
+  const rows = Array.from({ length: 8 }, (_, n) => jobRow(`j-${n}`, `Job ${n}`));
+  const stats = await jobsBackend(page, () => rows);                 // job_sources absent (PGRST202)
+  await answer(page, stats, id => id === 'j-1');
+  await page.goto('/?stuora=jobs');
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
+  expect(stats.batches.length).toBe(1);                                   // one probe, then per-card fallback
+  const fallbackChecks = stats.checks;
+  expect(fallbackChecks).toBeGreaterThan(0);
+  await page.clock.fastForward(61_000);                                   // within the cache: no re-probe
+  await expect.poll(() => stats.checks).toBeGreaterThan(fallbackChecks);
+  expect(stats.batches.length).toBe(1);
+  // The migration is applied on the server while the page stays open.
+  await page.unroute('**/rest/v1/rpc/job_sources');
+  await page.route('**/rest/v1/rpc/job_sources', route => {
+    const ids = (route.request().postDataJSON()?.p_listings ?? []) as string[]; stats.batches.push(ids);
+    return route.fulfill({ json: ids.map(id => ({ listing_id: id, source: id === 'j-1' ? 'employer' : id === 'j-2' ? 'community' : 'unavailable' })) });
+  });
+  // Refresh minute by minute (each refresh must finish before the next is scheduled) until the
+  // bounded cache (5 min from the first probe) has expired and the client probes job_sources again.
+  for (let minute = 2; minute <= 6 && stats.batches.length === 1; minute++) {
+    const before = stats.checks + stats.batches.length;
+    await page.clock.fastForward(61_000);
+    await expect.poll(() => stats.checks + stats.batches.length).toBeGreaterThan(before);
+    await page.waitForTimeout(300);
+  }
+  await expect(card(page, 'Job 2').getByText('Community post', { exact: true })).toBeVisible();
+  await expect(card(page, 'Job 1').getByText('Verified employer', { exact: true })).toBeVisible();
+  const adopted = stats.checks, batches = stats.batches.length;
+  expect(batches).toBeGreaterThan(1);
+  await page.clock.fastForward(61_000);                                   // next refresh: batched only
+  await expect.poll(() => stats.batches.length).toBe(batches + 1);
+  expect(stats.checks, 'no per-card checks once job_sources answers').toBe(adopted);
 });
 // CI 22 Dec (#157 and #164, mobile-web): the label vanished after a revocation but the list was not
 // re-queried. Cause: the label hook restarted (same user) and forgot which cards it had confirmed, so

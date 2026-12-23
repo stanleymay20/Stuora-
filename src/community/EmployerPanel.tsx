@@ -53,9 +53,9 @@ export const CHECK_LIMIT = 24;
 export const CHECK_BATCH = 6;
 export const CHECK_TIMEOUT_MS = 8_000;
 export const CHECK_INTERVAL_MS = 60_000;
-export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerificationLost?: () => void): Set<string> {
+export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerificationLost?: () => void): { verified: Set<string>; community: Set<string> } {
   const { session } = useAuth();
-  const [state, setState] = useState<{ key: string; verified: Set<string> }>({ key: '', verified: new Set() });
+  const [state, setState] = useState<{ key: string; verified: Set<string>; community: Set<string> }>({ key: '', verified: new Set(), community: new Set() });
   const list = ids.slice(0, CHECK_LIMIT).join(',');
   const user = session?.user.id ?? '';
   const key = `${user}|${list}`;
@@ -66,8 +66,11 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
   // user never inherits it.
   const remembered = useRef<{ user: string; ids: Set<string> }>({ user: '', ids: new Set() });
   useEffect(() => {
-    setState({ key, verified: new Set() });
-    if (!enabled || !session || !list) return;
+    // Keyed by USER id, not the session object: a token refresh (new session object, same user) must
+    // not restart this and forget the last confirmed answer, or a revocation seen right after a refresh
+    // would hide the label without re-querying the list.
+    setState({ key, verified: new Set(), community: new Set() });
+    if (!enabled || !user || !list) return;
     // Review of #145 (08:27): every lifecycle change starts a new generation. A refresh belongs to
     // one generation; it starts no further batch and publishes nothing once that generation is over.
     let generation = 0;
@@ -91,13 +94,45 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
         return current(g) && !error && data === true;
       } catch { return false; } finally { clearTimeout(limit); controllers.delete(ac); }
     }
+    // Batched provenance (#151): ONE request for all checked cards. Only when the server does not have
+    // job_sources yet (migration not applied) does it fall back to the per-card verification below.
+    // Any other failure shows no labels and does not fan out into per-card requests.
+    async function batched(all: string[], g: number): Promise<{ verified: Set<string>; community: Set<string> } | 'missing' | null> {
+      const ac = new AbortController();
+      controllers.add(ac);
+      const limit = setTimeout(() => ac.abort(), CHECK_TIMEOUT_MS);
+      try {
+        const { data, error } = await supabase.rpc('job_sources', { p_listings: all }).abortSignal(ac.signal);
+        // Review of #157 (15:09): ONLY PostgREST's exact "function not found" code means the migration
+        // is absent. Any other error, whatever its message says, shows no labels and starts no fan-out.
+        if (error) return error.code === 'PGRST202' ? 'missing' : null;
+        if (!current(g) || !Array.isArray(data)) return null;
+        const verified = new Set<string>(), community = new Set<string>();
+        const asked = new Set(all);
+        for (const row of data) {
+          if (!row || typeof row.listing_id !== 'string' || !asked.has(row.listing_id)) continue;
+          if (row.source === 'employer') verified.add(row.listing_id);
+          else if (row.source === 'community') community.add(row.listing_id);
+        }
+        return { verified, community };
+      } catch { return null; } finally { clearTimeout(limit); controllers.delete(ac); }
+    }
     async function refresh() {
       stop();
       const g = generation;
       if (!current(g)) return;
       const all = list.split(',');
-      const verified = new Set<string>();
-      for (let i = 0; i < all.length; i += CHECK_BATCH) {
+      let verified = new Set<string>();
+      let community = new Set<string>();
+      // Only a server answer starts (or clears) the window; a refresh that merely used the cached
+      // answer must not extend it, or the client would never ask job_sources again.
+      const cached = batchKnownMissing();
+      const answer = cached ? 'missing' : await batched(all, g);
+      if (!current(g)) return;
+      if (!cached && answer === 'missing') rememberBatchMissing();
+      else if (answer && answer !== 'missing') batchMissingUntil = 0;
+      if (answer && answer !== 'missing') { verified = answer.verified; community = answer.community; }
+      else if (answer === 'missing') for (let i = 0; i < all.length; i += CHECK_BATCH) {
         if (!current(g)) return;          // never start another batch for an old or inactive generation
         const part = all.slice(i, i + CHECK_BATCH);
         const answers = await Promise.all(part.map(id => check(id, g)));
@@ -110,7 +145,7 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
       const listed = new Set(all);
       const dropped = [...prior].some(id => listed.has(id) && !verified.has(id));
       remembered.current = { user, ids: verified };
-      setState({ key, verified });
+      setState({ key, verified, community });
       if (dropped) lost.current?.();
       timer = setTimeout(() => { void refresh(); }, CHECK_INTERVAL_MS);
     }
@@ -123,18 +158,31 @@ export function useVerifiedEmployerJobs(ids: string[], enabled: boolean, onVerif
       wasActive = isActive;
       // Not active: stop, and hide the labels (they would be stale on return). Active: check again.
       stop();
-      setState({ key, verified: new Set() });
+      setState({ key, verified: new Set(), community: new Set() });
       if (next === 'active') void refresh();
     });
     return () => { alive = false; stop(); listener.remove(); };
-  }, [key, enabled, list, session]);
-  return state.key === key ? state.verified : EMPTY;
+  }, [key, enabled, list, user]);
+  return state.key === key ? state : EMPTY;
 }
-const EMPTY = new Set<string>();
+const EMPTY = { key: '', verified: new Set<string>(), community: new Set<string>() };
+/**
+ * Bounded negative cache (review of #157, 15:09). After the server answers PGRST202 for job_sources
+ * (migration not applied), the per-card fallback is used for BATCH_REPROBE_MS only; the next refresh
+ * after that asks job_sources again, so a client that is already open adopts the batched RPC on its
+ * own once the migration is applied, without a reload. A successful batched answer clears the cache.
+ */
+export const BATCH_REPROBE_MS = 5 * 60_000;
+let batchMissingUntil = 0;
+function batchKnownMissing() { return Date.now() < batchMissingUntil; }
+function rememberBatchMissing() { batchMissingUntil = Date.now() + BATCH_REPROBE_MS; }
 
-export function VerifiedEmployerLabel({ verified }: { verified: boolean }) {
+export function VerifiedEmployerLabel({ verified, community = false }: { verified: boolean; community?: boolean }) {
   const { t } = useLanguage();
-  return verified ? <Text style={s.sourceEmployer}>{t('employer.card.verified')}</Text> : null;
+  // 'Community post' only from the server's affirmative provenance (job_sources 'community'), never
+  // inferred from a false or missing verification.
+  if (verified) return <Text style={s.sourceEmployer}>{t('employer.card.verified')}</Text>;
+  return community ? <Text style={s.sourceCommunity}>{t('employer.card.community')}</Text> : null;
 }
 
 export function EmployerPanel(props: Props) {
@@ -219,6 +267,7 @@ function AccountPanel(props: Props) {
 
 
 const s = StyleSheet.create({
+  sourceCommunity: { alignSelf: 'flex-start', color: '#3E4559', backgroundColor: '#EEF0F5', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12, fontWeight: '700' },
   sourceEmployer: { alignSelf: 'flex-start', color: '#0B5D3B', backgroundColor: '#E3F4EA', borderRadius: 8, paddingHorizontal: 8, paddingVertical: 4, fontSize: 12, fontWeight: '700' },
   panel: { padding: 14, gap: 10, backgroundColor: '#f1f6fc', borderRadius: 12 },
   title: { color: '#143352', fontWeight: '700', fontSize: 17 },
