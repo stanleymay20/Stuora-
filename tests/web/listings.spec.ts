@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { account, session, signin, asStudent } from './account-fixtures';
+import { account, session, signin, asStudent, returnToApp } from './account-fixtures';
 const userId = session().user.id;
 const SAVED_NOTICE = process.env.EXPO_PUBLIC_STUORA_LISTING_PHOTOS === 'enabled'
   ? 'Listing saved. You can add up to 6 photos below.'
@@ -214,8 +214,8 @@ test('anonymous posting gate, listing read failure, validation and save retry pr
   await page.getByRole('button', { name: 'Publish listing', exact: true }).click();
   await expect(page.getByText(SAVED_NOTICE)).toBeVisible();
   await explore(page, 'Marketplace');
-  await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeEnabled();
-  data.fail('listings'); await page.getByRole('button', { name: 'Refresh listings' }).click();
+  await expect(page.getByRole('button', { name: 'View Desk from Alice' })).toBeVisible();
+  data.fail('listings'); await returnToApp(page);
   await expect(page.getByText(/Could not load listings/)).toBeVisible();
   await page.getByRole('button', { name: 'Retry listings' }).click();
   await expect(page.getByRole('button', { name: 'View Desk from Alice' })).toBeVisible();
@@ -249,7 +249,7 @@ test('stalled listing read times out and retry recovers without stale results', 
   await asStudent(page);
   const data = api(); await data.install(page); await page.clock.install();
   await page.goto('/'); await explore(page, 'Marketplace');
-  await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeEnabled();
+  await expect(page.getByLabel('Loading listings')).toHaveCount(0);
   let held = false;
   let settled = false;
   let release!: () => void;
@@ -260,7 +260,7 @@ test('stalled listing read times out and retry recovers without stale results', 
     await route.fulfill({ json: [{ id: 'late', title: 'Late desk', price_cents: 100, city: 'Berlin', status: 'active', listing_media: [] }] }).catch(() => {});
     settled = true;
   });
-  await page.getByRole('button', { name: 'Refresh listings' }).click();
+  await returnToApp(page);
   await expect.poll(() => held).toBe(true);
   await expect(page.getByLabel('Loading listings')).toBeVisible();
   await page.clock.fastForward(15001);
@@ -277,7 +277,7 @@ test('search changes cancel old listing requests and their timers', async ({ pag
   await asStudent(page);
   const data = api(); await data.install(page); await page.clock.install();
   await page.goto('/'); await explore(page, 'Marketplace');
-  await expect(page.getByRole('button', { name: 'Refresh listings' })).toBeEnabled();
+  await expect(page.getByLabel('Loading listings')).toHaveCount(0);
   let held = false;
   let settled = false;
   let release!: () => void;
@@ -514,4 +514,23 @@ test('a member who is not a verified student is not offered the student-only aud
   await page.getByRole('button', { name: 'Post Marketplace', exact: true }).click();
   await expect(page.getByLabel('Listing title')).toBeVisible();
   await expect(page.getByTestId('audience-choice')).toHaveCount(0);
+});
+
+// U-07: no manual refresh. Returning to the app reloads; a second return within 30 s does not.
+test('listings reload on return to the app, at most once per 30 s, with no refresh button', async ({ page }) => {
+  await asStudent(page);
+  const data = api(); await data.install(page); await page.clock.install();
+  await page.goto('/'); await explore(page, 'Marketplace');
+  await expect(page.getByLabel('Loading listings')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Refresh listings' })).toHaveCount(0);
+  let reads = 0;
+  await page.route('**/rest/v1/listings?**', route => { if (route.request().method() === 'GET') reads++; return route.fallback(); });
+  await returnToApp(page);
+  await expect.poll(() => reads).toBe(1);
+  await returnToApp(page);
+  await page.waitForTimeout(500);
+  expect(reads, 'second return inside 30 s').toBe(1);
+  await page.clock.fastForward(31_000);
+  await returnToApp(page);
+  await expect.poll(() => reads).toBe(2);
 });

@@ -126,9 +126,50 @@ jobs:
       - name: Shared request and token budget under concurrency (B1-B4)
         run: PGBIN=/usr/lib/postgresql/16/bin tests/concurrency/ai-budget-sessions.sh
 
+  # R-13: the browser suite with the content security policy ENFORCED (the deployed header is still report-only).
+  # Fails on any violation, and when the deliberate control violation goes unnoticed. Mocked backend, not live.
+  csp-enforced:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      EXPO_PUBLIC_STUORA_ENV: test
+      EXPO_PUBLIC_SUPABASE_URL: https://stuora-test.invalid
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_test_fixture
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.13.0'
+      - run: npm ci
+      - name: The enforced policy is the deployed one
+        run: node --test tests/csp-policy.test.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Whole suite, default build
+        run: |
+          npm run export:web
+          npx playwright test -c playwright.csp.config.ts
+      - name: Feature flows (feeds, city lookup, employers, assistant)
+        env:
+          EXPO_PUBLIC_STUORA_EXTERNAL_FEEDS: enabled
+          EXPO_PUBLIC_STUORA_CITY_LOOKUP: enabled
+          EXPO_PUBLIC_GISMATE_EMPLOYERS: enabled
+          EXPO_PUBLIC_STUORA_AI_ASSISTANT: enabled
+        run: |
+          npm run export:web
+          npx playwright test -c playwright.csp.config.ts control external-feed journey employer.spec city-lookup bot-ai bot.spec a11y-provider-details legal-de narrow-layout launcher-overlap
+      - name: Listing photo upload
+        env:
+          EXPO_PUBLIC_STUORA_LISTING_PHOTOS: enabled
+        run: |
+          npm run export:web
+          npx playwright test -c playwright.csp.config.ts control listings.spec -g "trusted listing photos|control"
+
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25   # 15 was cancelled twice on 22 Dec at 15:12 and 15:15 while runners were shared; typical run ~12 min
     env:
       EXPO_PUBLIC_STUORA_ENV: test
       EXPO_PUBLIC_SUPABASE_URL: https://stuora-test.invalid
@@ -149,6 +190,9 @@ jobs:
 
       - name: Test dependency security failure paths
         run: node --test tests/dependency-security.test.mjs
+
+      - name: Test the overridden css-select in the SVG library's real style path
+        run: node --test tests/svg-css-select.test.mjs
 
       - name: Bound Edge JSON bodies and reject stalled uploads
         run: node --test tests/edge-http.test.mjs tests/employer-notice.test.mjs

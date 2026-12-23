@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, AppState, Image, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { StuoraMark } from '../ui/Brand';
 import { supabase } from '../backend/supabase';
 import { useAuth } from './AuthProvider';
@@ -46,8 +46,21 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
   const [discoverable, setDiscoverable] = useState(false);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [termsAccepted, setTermsAccepted] = useState(false);
-  const [isModerator, setIsModerator] = useState(false);
-  const [isAdmin, setIsAdmin] = useState(false);
+  // Review of #154: everything account-specific is stored WITH the account it belongs to and only used
+  // when that account is the one rendering. A direct switch A -> B (another tab, no sign-out between)
+  // therefore never renders A's roles, staff view or attention counts, not even for one commit,
+  // before any effect runs. The subtrees below are also keyed by user, so they remount on a switch.
+  const userId = session?.user.id ?? '';
+  const [roles, setRoles] = useState({ user: '', moderator: false, admin: false });
+  const isModerator = roles.user === userId && userId !== '' && roles.moderator;
+  const isAdmin = roles.user === userId && userId !== '' && roles.admin;
+  // U-06: what needs the member now, and the separate staff view (never shown to ordinary members).
+  const [attention, setAttention] = useState({ user: '', notices: 0, republish: 0 });
+  const attentionFor = attention.user === userId ? attention : { notices: 0, republish: 0 };
+  const [staffFor, setStaffFor] = useState('');
+  const staffView = staffFor !== '' && staffFor === userId;
+  const onNoticeCount = useCallback((n: number) => setAttention(a => ({ ...(a.user === userId ? a : { republish: 0 }), user: userId, notices: n })), [userId]);
+  const onRepublishCount = useCallback((n: number) => setAttention(a => ({ ...(a.user === userId ? a : { notices: 0 }), user: userId, republish: n })), [userId]);
   const consentedDiscovery = !!(profile?.is_discoverable && profile.discoverable_consented_at);
   const legacyDiscovery = !!(profile?.is_discoverable && !profile.discoverable_consented_at);
   const [busy, setBusy] = useState(false);
@@ -70,14 +83,44 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
     if (!preserveRecoveryNotice.current) setNotice('');
     setIssue('');
     if (session) { setForgot(false); preserveRecoveryNotice.current = false; }
-    setIsModerator(false);
-    setIsAdmin(false);
-    if (session) {
-      void supabase.rpc('am_i_moderator').then(({ data }) => setIsModerator(data === true), () => setIsModerator(false));
-      // Display hint only; every administration call is checked on the server.
-      void supabase.rpc('am_i_platform_admin').then(({ data }) => setIsAdmin(data === true), () => setIsAdmin(false));
+    setStaffFor('');
+    let current = true;
+    const id = session?.user.id ?? '';
+    setRoles({ user: id, moderator: false, admin: false });
+    if (id) {
+      void Promise.all([supabase.rpc('am_i_moderator'), supabase.rpc('am_i_platform_admin')]).then(([m, a]) => {
+        // A late answer for a previous account is ignored (and could not be used anyway: roles.user).
+        if (current) setRoles({ user: id, moderator: m.data === true, admin: a.data === true });
+      }, () => { if (current) setRoles({ user: id, moderator: false, admin: false }); });
     }
+    return () => { current = false; };
   }, [session?.user.id]);
+  // Revalidate the roles whenever the staff view is opened or the app returns while it is open.
+  const [checkingStaff, setCheckingStaff] = useState(false);
+  async function openStaff() {
+    const id = userId;
+    if (!id) return;
+    setCheckingStaff(true);
+    try {
+      const [m, a] = await Promise.all([supabase.rpc('am_i_moderator'), supabase.rpc('am_i_platform_admin')]);
+      const next = { user: id, moderator: m.data === true, admin: a.data === true };
+      setRoles(current => current.user === id ? next : current);
+      if (next.moderator || next.admin) setStaffFor(id);
+    } catch { /* keep the ordinary account view */ } finally { setCheckingStaff(false); }
+  }
+  useEffect(() => {
+    if (!staffView) return;
+    const id = userId;
+    const sub = AppState.addEventListener('change', next => {
+      if (next !== 'active') return;
+      void Promise.all([supabase.rpc('am_i_moderator'), supabase.rpc('am_i_platform_admin')]).then(([m, a]) => {
+        const roleNow = { user: id, moderator: m.data === true, admin: a.data === true };
+        setRoles(current => current.user === id ? roleNow : current);
+        if (!roleNow.moderator && !roleNow.admin) setStaffFor('');
+      }, () => { /* keep the last known roles; every action is still checked by the server */ });
+    });
+    return () => sub.remove();
+  }, [staffView, userId]);
 
   async function authenticate() {
     const validation = credentialsError(email, password, signup);
@@ -280,15 +323,33 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
       <Text style={styles.description}>{session.user.email}</Text>
       {/* The access line already sits in the profile header once a profile exists. */}
       {!profile ? <Text style={styles.trust}>{t(studentAccessLabel(session, null, verification.verifiedStudent))}</Text> : null}
-      {legacyDiscovery ? (
-        <View style={styles.banner} testID="legacy-discovery-banner">
-          <Text style={styles.bannerText}>{t('account.legacyDiscovery')}</Text>
-          <View style={styles.bannerActions}>
-            <Pressable accessibilityRole="button" disabled={busy || !canEnableDiscovery} onPress={() => void resolveLegacyDiscovery(true)} style={styles.bannerPrimary}><Text style={styles.bannerPrimaryText}>{t('account.showProfile')}</Text></Pressable>
-            <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resolveLegacyDiscovery(false)} style={styles.bannerSecondary}><Text style={styles.bannerSecondaryText}>{t('account.keepPrivate')}</Text></Pressable>
+      {staffView && (isModerator || isAdmin) ? <View key={`staff-${userId}`} style={styles.staffArea} testID="staff-area">
+        <Pressable accessibilityRole="button" onPress={() => setStaffFor('')} style={styles.staffBack}><Text style={styles.staffBackText}>{t('staff.back')}</Text></Pressable>
+        <Text accessibilityRole="header" aria-level={2} style={styles.sectionLabel}>{t('staff.title')}</Text>
+        <Text style={styles.description}>{t('staff.hint')}</Text>
+        {isModerator ? <ModerationQueue key={`mq-${userId}`} /> : null}
+        {isModerator ? <ActivityReviewQueue key={`ar-${userId}`} /> : null}
+        {isAdmin ? <AdminPanel key={`ad-${userId}`} /> : null}
+      </View> : <>
+      {/* U-06: one place for what needs the member now. Hidden when there is nothing to do. */}
+      <View key={`attention-${userId}`} testID="needs-attention" style={(legacyDiscovery || attentionFor.notices || attentionFor.republish) ? styles.attention : undefined}>
+        {(legacyDiscovery || attentionFor.notices || attentionFor.republish) ? <Text accessibilityRole="header" aria-level={2} style={styles.attentionTitle}>{t('attention.title')}</Text> : null}
+        {legacyDiscovery ? (
+          <View style={styles.banner} testID="legacy-discovery-banner">
+            <Text style={styles.bannerText}>{t('account.legacyDiscovery')}</Text>
+            <View style={styles.bannerActions}>
+                <Pressable accessibilityRole="button" disabled={busy || !canEnableDiscovery} onPress={() => void resolveLegacyDiscovery(true)} style={styles.bannerPrimary}><Text style={styles.bannerPrimaryText}>{t('account.showProfile')}</Text></Pressable>
+                <Pressable accessibilityRole="button" disabled={busy} onPress={() => void resolveLegacyDiscovery(false)} style={styles.bannerSecondary}><Text style={styles.bannerSecondaryText}>{t('account.keepPrivate')}</Text></Pressable>
+            </View>
           </View>
-        </View>
-      ) : null}
+        ) : null}
+        <ModerationNotices key={`notices-${userId}`} userId={session.user.id} onCount={onNoticeCount} />
+        <SuspensionClosedListings key={session.user.id} userId={session.user.id} onCount={onRepublishCount} />
+      </View>
+      {isModerator || isAdmin ? <Pressable accessibilityRole="button" disabled={checkingStaff} onPress={() => void openStaff()} style={styles.staffEntry} testID="staff-entry">
+        <Text style={styles.staffEntryTitle}>{t('staff.open')}</Text>
+        <Text style={styles.description}>{t('staff.entryHint')}</Text>
+      </Pressable> : null}
       {profileLoading ? <ActivityIndicator /> : error ? button(t('account.retryProfile'), reloadProfile) : <>
         <Text style={styles.sectionLabel}>{t(profile ? 'account.editProfile' : 'account.buildProfile')}</Text>
         <Text style={styles.label}>{t('account.displayName')}</Text>
@@ -302,12 +363,9 @@ export default function AccountPanel({ onLegal }: { onLegal?: (doc: LegalDocumen
         {button(t(profile ? 'account.saveProfile' : 'account.createProfile'), () => void save())}
       </>}
       {profile ? <UniversityVerification state={verification.state} loading={verification.loading} failed={verification.failed} onChanged={() => void verification.reload()} /> : null}
-      <ModerationNotices userId={session.user.id} />
-      <SuspensionClosedListings key={session.user.id} userId={session.user.id} />
-      {isModerator ? <ModerationQueue /> : null}
-      {isModerator ? <ActivityReviewQueue /> : null}
-      {isAdmin ? <AdminPanel /> : null}
-      <AccountDataControls />
+      {/* Keyed by account: a direct switch drops the previous account's form and deletion state. */}
+      <AccountDataControls key={`data-${session.user.id}`} userId={session.user.id} />
+      </>}
       {/* Sign out is a plain row, apart from Save, so it is not pressed by mistake. */}
       <Pressable accessibilityRole="button" accessibilityLabel={t('account.signOut')} disabled={busy} onPress={() => void logout()} style={({ pressed }) => [styles.signOut, busy && styles.disabled, pressed && styles.pressed]}><Text style={styles.signOutText}>{t('account.signOut')}</Text></Pressable>
     </>}
@@ -325,6 +383,13 @@ const styles = StyleSheet.create({
   passportBio: { fontSize: 14, lineHeight: 20, color: '#252B4A' },
   welcome: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   welcomeSubtitle: { color: '#555C72', fontSize: 14, fontWeight: '700' },
+  attention: { gap: 12, padding: 16, borderRadius: 18, borderWidth: 2, borderColor: '#7048FF', backgroundColor: '#FBFAFF' },
+  attentionTitle: { color: '#11162F', fontWeight: '900', fontSize: 18 },
+  staffEntry: { gap: 4, padding: 14, borderRadius: 14, borderWidth: 1, borderColor: '#D5D7E2', backgroundColor: '#F7F8FB', minHeight: 48 },
+  staffEntryTitle: { color: '#11162F', fontWeight: '800', fontSize: 15 },
+  staffArea: { gap: 14 },
+  staffBack: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
+  staffBackText: { color: '#5B33E6', fontWeight: '800', fontSize: 15 },
   sectionLabel: { color: '#11162F', fontWeight: '900', fontSize: 17, marginTop: 6 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 48 },
   switchTrack: { width: 46, height: 28, borderRadius: 14, backgroundColor: '#D5D7E2', padding: 3, justifyContent: 'center' },

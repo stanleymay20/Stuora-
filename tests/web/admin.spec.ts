@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { asStudent, backend } from './account-fixtures';
+import { asStudent, backend, openStaffArea } from './account-fixtures';
 
 // Platform administration: university requests, domains and revocation. The
 // server checks every call; this checks the screen sends exactly the decisions
@@ -29,6 +29,7 @@ test('administrators review university requests, add domains and revoke addresse
 
   await page.goto('/');
   await page.getByText('You', { exact: true }).click();
+  await openStaffArea(page);
   const panel = page.getByTestId('admin-panel');
   await expect(panel).toBeVisible();
   await expect(panel.getByText('Example University of Applied Sciences')).toBeVisible();
@@ -84,6 +85,7 @@ test('the administration panel stays hidden from members and moderators', async 
   await page.route('**/rest/v1/rpc/admin_list_institution_requests', route => { listed++; return route.fulfill({ status: 403, json: { code: '42501', message: 'Administrator access required' } }); });
   await page.goto('/');
   await page.getByText('You', { exact: true }).click();
+  await openStaffArea(page);
   await expect(page.getByTestId('moderation-queue')).toBeVisible();
   await expect(page.getByTestId('admin-panel')).toHaveCount(0);
   expect(listed).toBe(0);

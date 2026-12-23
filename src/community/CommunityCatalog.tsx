@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { EditorialImage } from '../ui/EditorialImage';
@@ -12,6 +12,7 @@ import ExternalFeed from './ExternalFeed';
 import { features } from '../backend/features';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { StudentOnlyBadge } from '../account/AudienceChoice';
+import { useOnChanged, useRefreshOnReturn } from '../backend/dataEvents';
 
 export type CommunityCategory = 'Trips' | 'Jobs' | 'Events';
 type CommunityKind = 'trip' | 'job' | 'event';
@@ -106,6 +107,8 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   // U-15: server-checked, first page only, verified label only; re-query when one is lost.
   const verifiedJobs = useVerifiedEmployerJobs(category === 'Jobs' ? entries.map(entry => entry.id) : [],
     category === 'Jobs' && features.employerReview, () => setRevision(v => v + 1));
+  useOnChanged('listings', () => setRevision(v => v + 1));
+  useRefreshOnReturn(() => setRevision(v => v + 1));
   const [selected, setSelected] = useState<string | null>(null);
   const [cityOverride, setCity] = useState<string | null>(null);
   const cityInput = cityOverride ?? preferredCity;
@@ -113,11 +116,16 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
   const city = useDebouncedValue(cityInput, 300);
   useEffect(() => { setPages(1); setSelected(null); }, [category, search, city]);
 
+  // A background reload (same query; only `revision` changed: return to the app, a change event, a lost
+  // employer label) keeps the current list until the new answer arrives. Emptying it made the employer
+  // label checks restart twice per return and flashed an empty list (candidate #159 CI, 22 Dec).
+  const loaded = useRef('');
   useEffect(() => {
     const ac = new AbortController();
-    setBusy(true);
+    const requestKey = `${category}|${search}|${city}|${pages}`;
+    const background = loaded.current === requestKey;
+    if (!background) { setBusy(true); setEntries([]); }
     setError(false);
-    setEntries([]);
     const timeout = setTimeout(() => { if (!ac.signal.aborted) { setBusy(false); setError(true); ac.abort(); } }, 15000);
     const detail = DETAIL[category];
     const select = 'id,owner_id,title,description,city,price_cents,created_at,review_status,audience,' +
@@ -136,6 +144,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
       const all = (Array.isArray(result.data) ? result.data : [])
         .map((value: Record<string, unknown>) => normalize(value, detail))
         .filter((value: Entry | null): value is Entry => value !== null);
+      loaded.current = requestKey;
       setEntries(all.slice(0, pages * MAX_PAGE));
       setMore(all.length > pages * MAX_PAGE);
       setSelected(id => id && all.some((entry: Entry) => entry.id === id) ? id : null);
@@ -206,7 +215,6 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
     <View style={styles.filterRow}>
       <TextInput value={cityInput} onChangeText={setCity} accessibilityLabel={t('community.cityLabel')} placeholder={t('community.cityPlaceholder')} placeholderTextColor="#646B80" style={styles.cityInput} />
       {cityInput.trim() ? action(t('community.clearCity'), () => setCity(''), 'quiet') : null}
-      {action(t('community.refresh'), () => setRevision(v => v + 1), 'quiet')}
     </View>
     {category !== 'Trips' ? features.externalFeeds
       ? <ExternalFeed kind={category === 'Jobs' ? 'jobs' : 'events'} city={city.trim()} search={search} refreshKey={revision} />
@@ -232,7 +240,7 @@ export default function CommunityCatalog({ category, search: searchInput, prefer
         onPress={() => setSelected(item.id)} style={styles.card}>
         <Text style={styles.title}>{item.title}</Text>
         <StudentOnlyBadge audience={item.audience} />
-        {category === 'Jobs' ? <VerifiedEmployerLabel verified={verifiedJobs.has(item.id)} /> : null}
+        {category === 'Jobs' ? <VerifiedEmployerLabel verified={verifiedJobs.verified.has(item.id)} community={verifiedJobs.community.has(item.id)} /> : null}
         <ReviewNotice review={item.review} />
         <Text style={styles.detailMeta}>{item.city}</Text>
         {fields(item)}

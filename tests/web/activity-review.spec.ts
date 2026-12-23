@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { asStudent, backend } from './account-fixtures';
+import { asStudent, backend, openStaffArea } from './account-fixtures';
 
 // GISMATE moderators approve or reject student Jobs, Trips and Events before
 // publication. The server enforces it; this checks the moderator screen sends
@@ -27,6 +27,7 @@ test('a staff moderator reviews pending Jobs, Trips and Events with a required r
   });
   await page.goto('/');
   await page.getByText('You', { exact: true }).click();
+  await openStaffArea(page);
   const queue = page.getByTestId('activity-review-queue');
   await expect(queue).toBeVisible();
   await expect(queue.getByText('Barista shifts')).toBeVisible();
@@ -61,6 +62,7 @@ test('students never see the activity review queue or load pending submissions',
   await page.getByText('You', { exact: true }).click();
   await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect(page.getByTestId('activity-review-queue')).toHaveCount(0);
+  await expect(page.getByTestId('staff-entry')).toHaveCount(0);
   expect(queueReads).toBe(0);
 });
 
@@ -80,6 +82,7 @@ test('a double tap sends one moderator decision, not two', async ({ page }) => {
   });
   await page.goto('/');
   await page.getByText('You', { exact: true }).click();
+  await openStaffArea(page);
   await page.getByLabel('Reason for decision on Barista shifts').fill('Employer details confirmed.');
   const approve = page.getByRole('button', { name: 'Approve Barista shifts' });
   await approve.click();

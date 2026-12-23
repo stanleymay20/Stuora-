@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { supabase } from '../backend/supabase';
 import { invokeFunction, ServiceError } from '../backend/externalData';
@@ -50,9 +50,27 @@ function deletionIssue(error: unknown): MessageKey {
   }
 }
 
-/** GDPR Art. 15/20 export and Art. 17 erasure, both self-service. */
-export default function AccountDataControls() {
+/**
+ * GDPR Art. 15/20 export and Art. 17 erasure, both self-service.
+ *
+ * Account isolation (review of #154): the account page mounts this keyed by the signed-in user, so a
+ * direct switch A -> B remounts it and drops A's password, phrase, open form and unresolved deletion
+ * at once. An export started by A delivers nothing unless A still owns this screen AND the session
+ * when the server answers; otherwise A's data is discarded (never downloaded or shared under B).
+ */
+export default function AccountDataControls({ userId }: { userId: string }) {
   const { t } = useLanguage();
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  /** True only while the account that started an action still owns this screen and the session. */
+  async function stillOwnedBy(owner: string) {
+    if (!alive.current || !owner || owner !== userId) return false;
+    try {
+      const { data } = await supabase.auth.getSession();
+      // Asked again after the wait: the switch may have happened while the session was being read (F161-01).
+      return alive.current && data.session?.user.id === owner;
+    } catch { return false; }
+  }
   const localPhrase = t('data.phrase');
   const [exportState, setExportState] = useState<'idle' | 'busy' | 'done' | 'error' | 'limited'>('idle');
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -64,8 +82,11 @@ export default function AccountDataControls() {
   const [unresolved, setUnresolved] = useState<{ userId: string; token: string } | null>(null);
 
   async function exportData() {
+    const owner = userId;
     setExportState('busy');
     const { data, error } = await supabase.rpc('export_my_data');
+    // The account changed while the server was preparing the export: discard it, deliver nothing.
+    if (!(await stillOwnedBy(owner))) return;
     if (error) { setExportState(error.code === 'P0001' ? 'limited' : 'error'); return; }
     const text = JSON.stringify(data, null, 2);
     const name = `stuora-data-${new Date().toISOString().slice(0, 10)}.json`;
