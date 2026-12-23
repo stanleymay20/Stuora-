@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer';
 import { expect, test, type Page } from '@playwright/test';
+import { returnToApp } from './account-fixtures';
 
 const alice = '00000000-0000-0000-0000-000000000001';
 const bob = '00000000-0000-0000-0000-000000000002';
@@ -15,6 +16,7 @@ function authSession() {
 
 async function messagingBackend(page: Page) {
   let started = false;
+  let listReads = 0;
   const messages: Array<Record<string, string>> = [];
   const profile = { id: alice, display_name: 'Alice', city: 'Berlin', bio: 'Student', is_discoverable: true, student_status: 'unverified', account_kind: 'student', avatar_path: null, created_at: '2026-10-11T10:00:00Z', updated_at: '2026-10-11T10:00:00Z' };
   const listing = {
@@ -46,6 +48,7 @@ async function messagingBackend(page: Page) {
       return route.fulfill({ json: conversationId });
     }
     if (url.pathname.endsWith('/conversations') && request.method() === 'GET') {
+      listReads++;
       return route.fulfill({ json: started ? [{ id: conversationId, title: 'Listing: Room near campus', created_at: '2026-10-11T10:00:00Z' }] : [] });
     }
     if (url.pathname.endsWith('/messages') && request.method() === 'GET') return route.fulfill({ json: messages });
@@ -58,6 +61,8 @@ async function messagingBackend(page: Page) {
     }
     return route.fulfill({ status: 404, json: { message: `Unexpected test endpoint: ${request.method()} ${url.pathname}` } });
   });
+  // Another member starts a conversation with this student (server side), and request counts.
+  return { incoming: () => { started = true; }, listReads: () => listReads };
 }
 
 test('signed-in student can start and persist a listing conversation', async ({ page }) => {
@@ -83,7 +88,8 @@ test('signed-in student can start and persist a listing conversation', async ({ 
 });
 
 async function messagesPersisted(page: Page) {
-  await page.getByRole('button', { name: 'Refresh messages', exact: true }).click();
+  await page.reload();  // stronger than the old refresh button: a fresh page must show the stored message
+  await openThread(page, 'Listing: Room near campus');
   await expect(page.getByText('Hi, is this room still available?', { exact: true })).toBeVisible();
 }
 
@@ -150,7 +156,7 @@ test('private inbox clears an unsent draft on thread switch and does not mislabe
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeDisabled();
   failMessages = true;
-  await page.getByRole('button', { name: 'Refresh messages' }).click();
+  await returnToApp(page);
   await expect(page.getByText('Could not load messages. Check your connection and retry.', { exact: true })).toBeVisible();
   await expect(page.getByText('No messages yet. Say hello.', { exact: true })).toHaveCount(0);
 });
@@ -201,3 +207,46 @@ async function openThread(page: Page, title: string) {
   if (await back.count()) await back.click();
   await page.getByRole('button', { name: `Open conversation ${title}` }).click();
 }
+
+// Review of #153: a recipient who keeps an EMPTY inbox open in the foreground sees a new incoming
+// conversation without leaving, reloading or backgrounding; checks are bounded and pause in the background.
+test('an empty inbox left open discovers a new incoming conversation, with bounded checks', async ({ page }) => {
+  await page.clock.install();
+  const backend = await messagingBackend(page);
+  await page.goto('/?stuora=profile');
+  await page.getByLabel('Email', { exact: true }).fill('alice@gisma-student.com');
+  await page.getByLabel('Password', { exact: true }).fill('correct-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
+  await page.getByText('Messages', { exact: true }).first().click();
+  await expect(page.getByRole('button', { name: /^Open conversation / })).toHaveCount(0);
+  const before = backend.listReads();
+  backend.incoming();
+  await page.clock.fastForward(31_000);
+  await expect(page.getByRole('button', { name: 'Open conversation Listing: Room near campus' })).toBeVisible();
+  // No spinner flash for a silent check, and at most one list read per 30 s while open.
+  expect(backend.listReads() - before).toBeLessThanOrEqual(2);
+  const visibleReads = backend.listReads();
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.clock.fastForward(5 * 31_000);
+  expect(backend.listReads(), 'no checks while the app is in the background').toBe(visibleReads);
+});
+
+test('a failed silent check keeps the inbox as it was, without an error banner', async ({ page }) => {
+  await page.clock.install();
+  const backend = await messagingBackend(page);
+  await page.goto('/?stuora=profile');
+  await page.getByLabel('Email', { exact: true }).fill('alice@gisma-student.com');
+  await page.getByLabel('Password', { exact: true }).fill('correct-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByText('Your GISMATE Passport', { exact: true })).toBeVisible();
+  backend.incoming();
+  await page.getByText('Messages', { exact: true }).first().click();
+  await expect(page.getByRole('button', { name: 'Open conversation Listing: Room near campus' })).toBeVisible();
+  await page.route('**/rest/v1/conversations?**', route => route.fulfill({ status: 500, json: { message: 'down' } }));
+  await page.clock.fastForward(31_000);
+  await page.waitForTimeout(300);
+  await expect(page.getByRole('button', { name: 'Open conversation Listing: Room near campus' })).toBeVisible();
+  await expect(page.getByText(/Could not load conversations/)).toHaveCount(0);
+  await expect(page.getByLabel('Loading conversations')).toHaveCount(0);
+});

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { account, backend, signin, asStudent } from './account-fixtures';
+import { account, backend, signin, asStudent, returnToApp } from './account-fixtures';
 test('People requires login and reads opted-in profile fields with retry and reload', async ({ page }) => {
   await backend(page); await page.goto('/');
   await page.getByRole('button', { name: 'Browse People', exact: true }).click();
@@ -42,7 +42,7 @@ test('Savings uses verified backend prices with errors, refresh and no invented 
   await expect(page.getByText('No verified benefits available yet.')).toBeVisible();
   rows = [{ id: 'test-benefit', title: 'Database offer', sponsor_name: 'Real partner record', original_price_cents: 1250, student_price_cents: 850, currency: 'EUR', description: 'From the backend', eligibility_text: 'Student ID', starts_at: null, ends_at: null, terms_url: 'https://example.invalid/terms', verified_at: '2026-10-01T00:00:00Z' }];
   rows.push({ ...rows[0] as object, id: 'future-benefit', title: 'Not started yet', starts_at: '2099-01-01T00:00:00Z' });
-  await page.getByRole('button', { name: 'Refresh benefits' }).click();
+  await returnToApp(page);  // no manual refresh: benefits reload on return to the app
   await expect(page.getByText('Database offer', { exact: true })).toBeVisible();
   await expect(page.getByText('Not started yet')).toHaveCount(0);
   await expect(page.getByText('Funded by Real partner record')).toBeVisible();
