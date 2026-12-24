@@ -23,3 +23,13 @@ nothing was changed in the staging or production application.
 
 netcup CCP > Domains > gismate.de > Nameserver > "Use netcup nameservers" > Save. If a DNSSEC key has been entered at
 netcup by then, remove it first and wait until the DS has expired; otherwise validating resolvers will fail.
+
+## Update, 23 Dec 09:56 UTC to 24 Dec 09:15 UTC
+
+| # | Step | Status | Evidence |
+|---|---|---|---|
+| 1 | Delegation | DONE | 24 Dec: Google and AliDNS return only jim/tori.ns.cloudflare.com, more than 24 h after the switch. |
+| 5 | Email Routing | ROUTING DONE, INBOX NOT SEEN | 23 Dec 08:56 UTC: one real message to each of hello@, support@, privacy@, dmarc@; Cloudflare logged all four "Forwarded". SPF, DKIM, DMARC and ARC "pass" on the one opened (hello@). Gmail hides self-sent copies, so arrival in the inbox still needs a message from another account. |
+| 6 | DNSSEC | READY, WAITING FOR netcup | Zone signed (DNSKEY 257 3 13, key tag 2371, checked by calculation). No DS at .de yet. |
+
+Steps 2, 3, 4, 7 and 8 are unchanged.
