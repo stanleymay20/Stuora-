@@ -8,6 +8,7 @@ import ReportButton from '../moderation/ReportButton';
 import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { useLanguage } from '../i18n/LanguageProvider';
 import { useRefreshOnReturn } from '../backend/dataEvents';
+import { CityFilter } from '../ui/CityFilter';
 
 type Person = Pick<Database['public']['Tables']['profiles']['Row'], 'id' | 'display_name' | 'city' | 'bio'>;
 const PER_PAGE = 24;
@@ -92,15 +93,7 @@ export default function PeopleDirectory({ search: searchInput, onAccount }: { se
           <Text style={styles.subheading}>{t('people.title')}</Text>
           <Text style={styles.muted}>{t('people.optIn')}</Text>
         </View>
-        <TextInput
-          accessibilityLabel={t('people.cityLabel')}
-          placeholder={t('people.cityPlaceholder')}
-          placeholderTextColor="#9198AB"
-          value={cityInput}
-          onChangeText={setCity}
-          style={styles.cityInput}
-        />
-        {city ? button(t('people.clearCity'), () => setCity('')) : null}
+        <CityFilter value={cityInput} onChange={setCity} accessibilityLabel={t('people.cityLabel')} />
       </View>
       {loading ? <ActivityIndicator accessibilityLabel={t('people.loading')} /> : issue ? <View style={styles.panel}>
         <Text accessibilityRole="alert">{t('people.failed')}</Text>
@@ -127,7 +120,6 @@ const styles = StyleSheet.create({
   list: { gap: 16, width: '100%' },
   filters: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 12, padding: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E9EAF1', borderRadius: 18 },
   filterCopy: { flex: 1, minWidth: 185, gap: 4 },
-  cityInput: { minWidth: 140, flexGrow: 1, flexBasis: 150, minHeight: 48, borderRadius: 12, borderWidth: 1, borderColor: '#DDDDEA', paddingHorizontal: 13, fontSize: 15, color: '#11162F', backgroundColor: '#FFFFFF' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
   person: { flexGrow: 1, flexBasis: 210, maxWidth: 430, padding: 17, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E9EAF1', borderRadius: 19, alignItems: 'flex-start', gap: 8 },
   personDesktop: { flexBasis: '30%' },

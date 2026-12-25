@@ -16,6 +16,7 @@ import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider
 import { isPartialPrice, parsePriceCents, priceInputText } from './price';
 import type { MessageKey } from '../i18n/messages';
 import { notifyChanged, useOnChanged, useRefreshOnReturn } from '../backend/dataEvents';
+import { CityFilter } from '../ui/CityFilter';
 
 type Row = Database['public']['Tables']['listings']['Row'];
 type Housing = Database['public']['Tables']['housing_details']['Row'];
@@ -443,10 +444,7 @@ export default function ListingWorkspace({ category, mode = 'browse', search: se
           </View>
           {!narrow || filtersOpen ? <>
             <View style={s.filterFields}>
-              <View style={s.filterField}>
-                <Text style={s.filterLabel}>{t('listing.city')}</Text>
-                <TextInput accessibilityLabel={t('listing.cityFilterLabel')} value={cityFilter} onChangeText={setCityFilter} placeholder={t('listing.allCities')} placeholderTextColor="#646B80" style={s.filterInput} />
-              </View>
+              <CityFilter value={cityFilter} onChange={setCityFilter} accessibilityLabel={t('listing.cityFilterLabel')} />
               <View style={s.filterField}>
                 <Text style={s.filterLabel}>{t(kind === 'housing' ? 'listing.maxRent' : 'listing.maxPrice')}</Text>
                 <TextInput accessibilityLabel={t('listing.maxPriceLabel')} inputMode="decimal" value={maxPrice} onChangeText={value => { if (isPartialPrice(value)) setMaxPrice(value); }} placeholder={t('listing.noMax')} placeholderTextColor="#646B80" style={s.filterInput} />

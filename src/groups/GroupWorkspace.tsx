@@ -14,6 +14,7 @@ import { useStudentVerification } from '../account/verification';
 import { localeTag, translateKnown, useLanguage } from '../i18n/LanguageProvider';
 import type { MessageKey } from '../i18n/messages';
 import { useRefreshOnReturn } from '../backend/dataEvents';
+import { CityFilter } from '../ui/CityFilter';
 
 // A message key, or text a file module produced itself ({ text }), translated at render.
 type Msg = MessageKey | { text: string } | '';
@@ -580,7 +581,7 @@ export default function GroupWorkspace({ onAccount }: { onAccount: () => void })
     </View> : <>
       <View style={styles.filters}>
         <Field label={t('group.search')} value={search} onChange={setSearch} maxLength={100} placeholder={t('group.searchPlaceholder')} />
-        <Field label={t('group.cityFilter')} value={city} onChange={setCity} maxLength={120} placeholder={t('group.allCities')} />
+        <CityFilter value={city} onChange={setCity} accessibilityLabel={t('group.cityFilter')} />
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>{t('group.topicFilter')}</Text>
           <View style={styles.topics}>
